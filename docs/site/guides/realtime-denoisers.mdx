@@ -363,8 +363,7 @@ const mask = shadows.dispatch(
   saves 8 B/px), `clampGeometry` (true; false is ~0.1 ms cheaper and ~1 dB worse),
   `maxHistory` (15), `uniformSnap` (`'change'`: the history snaps to the 5×5 samples
   only where they all agree after a change; `true` snaps wherever they agree, best FLIP;
-  `false` never, best PSNR), `antiLagGain` (64; formerly `antiLag`, still accepted with a
-  deprecation warning), `maxRadius` (48 px at 1080p), `timestamps` (true). Every option is
+  `false` never, best PSNR), `antiLagGain` (64), `maxRadius` (48 px at 1080p), `timestamps` (true). Every option is
   documented on `ShadowDenoiserOptions`.
 - **Give it the exact light, or turn off the analytic terminator.** `terminatorAnalytic` and `horizonSnap` (defaults
   since 2026-10-27) compute the visible fraction of the light near the horizon from `light` and `guides.normal` rather

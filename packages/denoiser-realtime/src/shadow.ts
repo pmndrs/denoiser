@@ -35,7 +35,7 @@ import { storageTex } from './gpu';
 import { writeFrameUniform } from './guides';
 import { FRAME_SIZE } from './shaders/common';
 import {
-  SF_ANISO, SF_CATMULL, SF_SNAP, SF_SNAP_CHANGE, SF_HAS_HIT, SF_MERGE_MIN, SF_NOISE, SF_NO_SKIP, SF_SPHERE, SHADOW_TILES_WGSL, SP_SIZE, shadowStabilizeDebugWgsl,
+  SF_ANISO, SF_CATMULL, SF_SNAP, SF_SNAP_CHANGE, SF_HAS_HIT, SF_MERGE_MIN, SF_NOISE, SF_NO_SKIP, SF_SPHERE, SHADOW_TILES_WGSL, SP_SIZE,
   TR_HAS_HIT, TR_HAS_T, TR_OWN_ANTILAG, TR_OWN_GATE, shadowSpatialWgsl, shadowStabilizeTrWgsl, shadowStabilizeWgsl, shadowTemporalWgsl, shadowTilesWgsl,
   type SpatialVariant, type StabilizeVariant, type TemporalVariant, type TrVariant,
 } from './shaders/shadow';
@@ -77,8 +77,6 @@ export interface ShadowDenoiserOptions {
    * (0 = off). Default 64 (any noticeable clamp restarts the history at 1 frame).
    */
   antiLagGain?: number;
-  /** @deprecated Old name of `antiLagGain` (still accepted; warns once per instance). */
-  antiLag?: number;
   /** Radius factor 1 + freshBoost / (1 + A) for young histories (disocclusions, anti-lag). Default 0. */
   freshBoost?: number;
   /**
@@ -310,33 +308,13 @@ export interface ShadowDenoiserOptions {
    */
   f16Rounding?: F16Rounding;
   /**
-   * Diagnostics (track S phase 1; opaque path with stabilize > 0 only; default off, WGSL unchanged when off): the denoiser
-   * returns 2 + the stabilization pass's blend weight of this frame's spatial output ('weight': 1 = not stabilized) or
-   * 2 + the temporal history length A / maxHistory ('age') in the penumbra tiles, 0 in the tiles the pass skips. The
-   * stabilized output and every history are computed as without it.
-   */
-  debugStabilize?: 'weight' | 'age';
-  /**
-   * Experiment (track S phase 1, our design; default 0 = off, WGSL unchanged): widen the temporal clamp window by
-   * clampHistoryNoise x sigma / sqrt(A + 1), the standard error of the reprojected history (an (A + 1)-sample mean of
-   * 1-ray samples), so the clamp (and the anti-lag restart it triggers) stops firing on statistical disagreement in
-   * static penumbrae. Opaque path only.
-   */
-  clampHistoryNoise?: number;
-  /**
-   * Experiment (track S phase 1, our design; default 0 = off, WGSL unchanged): the temporal anti-lag restart fires only
-   * where the history sits outside the clamp window by more than antiLagNoise x sigma / sqrt(A + 1) (its own standard
-   * error); the clamp itself is unchanged. Opaque path only.
-   */
-  antiLagNoise?: number;
-  /**
    * Significance-gated anti-lag (track S phase 2, our design; default 0 = off, WGSL unchanged; phase 3 candidate 3 with
    * `stabilizeBoxSigma: 1`, not a default: it loses −0.27 dB on golden-G4, tracks/s.md "Phase 3"): the temporal clamp compares
    * two noisy estimates, the 5x5 raw mean and the history (an (A + 1)-sample mean of 1-ray samples). With k > 0 the clamp
    * window also counts the history's standard error, k x sigma / sqrt(A + 1), added in quadrature, and the anti-lag
    * restart fires only where the history is outside that window by more than the same amount. Static penumbrae stop
-   * restarting on chance disagreement (the isolated pops); a real change (a moving shadow) still restarts. One option for
-   * the two phase-1 experiments `clampHistoryNoise` (window) and `antiLagNoise` (restart), which it replaces when set.
+   * restarting on chance disagreement (the isolated pops); a real change (a moving shadow) still restarts. It replaced
+   * the two phase-1 experiments `clampHistoryNoise` (window) and `antiLagNoise` (restart), removed in phase 3.
    * Opaque path only.
    */
   antiLagSignificance?: number;
@@ -360,7 +338,7 @@ export interface ShadowDenoiserOptions {
   uniformFastPath?: boolean;
 }
 
-type Resolved = Required<Omit<ShadowDenoiserOptions, 'light' | 'antiLag' | 'debugStabilize'>> & { light?: ShadowLight; debugStabilize?: 'weight' | 'age' };
+type Resolved = Required<Omit<ShadowDenoiserOptions, 'light'>> & { light?: ShadowLight };
 
 export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
   return {
@@ -372,7 +350,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     clampGeometry: o.clampGeometry ?? true,
     clampMinTaps: o.clampMinTaps ?? 3,
     clampEdgePx: o.clampEdgePx ?? 2,
-    antiLagGain: o.antiLagGain ?? o.antiLag ?? 64,
+    antiLagGain: o.antiLagGain ?? 64,
     antiLagHistory: o.antiLagHistory ?? 0,
     freshBoost: o.freshBoost ?? 0,
     youngMean: o.youngMean ?? 0.75,
@@ -416,8 +394,6 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     floorE: o.floorE ?? 0.05, // q29 (a)
     horizonSnap: o.horizonSnap ?? true, // q24 (a)
     lightMotion: o.lightMotion ?? 0,
-    clampHistoryNoise: o.clampHistoryNoise ?? 0,
-    antiLagNoise: o.antiLagNoise ?? 0,
     antiLagSignificance: o.antiLagSignificance ?? 0,
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
     uniformFastPath: o.uniformFastPath ?? true,   // track S phase 3 (bit-identical to false, cheaper)
@@ -433,7 +409,6 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     timestamps: o.timestamps ?? true,
     f16Rounding: o.f16Rounding ?? 'store',
     ...(o.light ? { light: o.light } : {}),
-    ...(o.debugStabilize ? { debugStabilize: o.debugStabilize } : {}),
   };
 }
 
@@ -551,13 +526,11 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
   private trT?: GPUTexture;                 // packed: tau scratch of the spatial passes
   private trOut?: GPUTexture;
   private visResult?: GPUTexture;
-  private dbgTex?: GPUTexture;              // debugStabilize
   private stabGeo = false;                  // stabilizeBoxSigma: the stabilize pass reads the geometry texture (E)
 
   constructor(device: GPUDevice, options: ShadowDenoiserOptions = {}) {
     this.device = device;
     this.options = resolveShadowOptions(options);
-    if (options.antiLag !== undefined) console.warn('ShadowDenoiser: option `antiLag` is deprecated, use `antiLagGain`');
     const o = this.options;
     if (o.translucency) {
       const wideOk = device.limits.maxStorageTexturesPerShaderStage >= WIDE_STORAGE;
@@ -581,15 +554,12 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
     let spatialKinds: Kind[] = ['u', 'u', 'i', 'f', 'f', 'sbr', 'sbr', 'r32float'];
     if (tr) spatialKinds = tr.packed ? ['u', 'u', 'i', 'i', 'f', 'sbr', 'sbr', 'r32float', 'sbr', 'f', 'rgba16float'] : [...spatialKinds, 'sbr', 'f', 'f', 'rgba16float'];
     let stabKinds: (Kind | null)[] = ['u', 'u', 'f', 'f', 'f', 'f', 'f', 'sbr', 'sbr', 'r32float'];
-    const dbg = !tr && o.stabilize > 0 && o.spatialPasses > 0 ? o.debugStabilize : undefined;
-    if (dbg) stabKinds.push('r32float');
     // stabilizeBoxSigma: E comes from this frame's geometry texture (binding 11); without noiseBlend there is no E
     const withEOpt = o.noiseBlend > 0 || o.noiseYoung > 0;
     if (o.stabilizeBoxSigma > 0 && !withEOpt) console.warn('ShadowDenoiser: stabilizeBoxSigma needs noiseBlend > 0 (ignored)');
     const stabVariant: StabilizeVariant = !tr && withEOpt && o.stabilizeBoxSigma > 0 ? { boxSigma: o.stabilizeBoxSigma } : {};
     if (stabVariant.boxSigma) {
-      if (!dbg) stabKinds.push(null);
-      stabKinds.push('i');
+      stabKinds.push(null, 'i');   // E at binding 11 (10 was the phase-1 debug output, removed)
       this.stabGeo = true;
     }
     if (tr?.packed) stabKinds = ['u', 'u', 'f', 'f', 'f', 'f', 'i', 'sbr', 'sbr', 'rgba16float', 'f'];
@@ -608,8 +578,7 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
         this.lastTauPipe = tr.compose ? this.lastPipe : this.mkPipe('shadows stabilize (translucency, tau tiles)', shadowStabilizeTrWgsl(tr, true), this.layouts.stabilize);
       }
     } else if (o.stabilize > 0 && o.spatialPasses > 0) {
-      const stabCode = shadowStabilizeWgsl(stabVariant);
-      this.stabPipe = this.mkPipe('shadows stabilize', dbg ? shadowStabilizeDebugWgsl(dbg, stabCode) : stabCode, this.layouts.stabilize);
+      this.stabPipe = this.mkPipe('shadows stabilize', shadowStabilizeWgsl(stabVariant), this.layouts.stabilize);
     }
     this.withE = o.noiseBlend > 0 || o.noiseYoung > 0;
     const sv: SpatialVariant = { noiseCap: this.withE && o.noiseCap > 0, noiseCapSettled: this.withE && o.noiseCap > 0 && o.noiseCapSettled, backface: o.backfacePass };
@@ -618,14 +587,7 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
     if (!tr) {
       if (o.horizonSnap) this.temporalVariant.horizonSnap = true;
       if (o.lightMotion > 0) this.temporalVariant.lightMotion = true;
-      if (o.antiLagSignificance > 0) {
-        // one test for both phase-1 experiments: it replaces them
-        this.temporalVariant.significance = o.antiLagSignificance;
-        if (o.clampHistoryNoise > 0 || o.antiLagNoise > 0) console.warn('ShadowDenoiser: antiLagSignificance replaces clampHistoryNoise / antiLagNoise (ignored)');
-      } else {
-        if (o.clampHistoryNoise > 0) this.temporalVariant.historyNoise = o.clampHistoryNoise;
-        if (o.antiLagNoise > 0) this.temporalVariant.antiLagNoise = o.antiLagNoise;
-      }
+      if (o.antiLagSignificance > 0) this.temporalVariant.significance = o.antiLagSignificance;
       if (o.uniformFastPath && o.clampGeometry) this.temporalVariant.fast = true;
     }
     this.tilesPipe = this.mkPipe('shadows tiles', tr ? shadowTilesWgsl(true) : SHADOW_TILES_WGSL, this.layouts.tiles);
@@ -674,8 +636,6 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
     this.tTex = tex('T', 'r32float');
     this.out = tex('output', 'r32float');
     if (this.stabPipe || (tr && !tr.packed && !tr.compose && this.lastPipe)) this.stab = [0, 1].map((i) => tex(`stabilized ${i}`, 'r32float'));
-    this.dbgTex?.destroy();
-    this.dbgTex = this.stabPipe && this.options.debugStabilize && !tr ? tex('debug', 'r32float') : undefined;
     if (tr) {
       const pingPong = !tr.compose && !!this.lastPipe;
       this.fOut = (pingPong ? [0, 1] : [0]).map((i) => tex(`output (translucency) ${i}`, 'rgba16float'));
@@ -800,13 +760,8 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
       result = this.stab[cur];
       pass('stabilize', this.stabPipe, group(d, this.layouts.stabilize, [
         this.frame, this.params, this.out, this.tTex!, this.stab[prev], guides.motion, this.hist[cur], this.list!, this.activeTile!, result,
-        ...(this.dbgTex || this.stabGeo ? [this.dbgTex ?? null] : []),
-        ...(this.stabGeo ? [this.geo[cur]] : []),   // stabilizeBoxSigma: E
+        ...(this.stabGeo ? [null, this.geo[cur]] : []),   // stabilizeBoxSigma: E at binding 11
       ]), 0, 1, true);
-      if (this.dbgTex) {
-        // debug output: 2 + the pass's debug value in the penumbra tiles, 0 elsewhere (never written)
-        result = this.dbgTex;
-      }
     }
     this.visResult = this.stab.length ? this.stab[cur] : this.out;
     if (tr) {
@@ -938,8 +893,7 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
   }
 
   private destroyTargets() {
-    for (const t of [...this.geo, ...this.hist, ...this.stab, ...this.trHist, ...this.fOut, this.tTex, this.out, this.trT, this.trOut, this.dbgTex]) t?.destroy();
-    this.dbgTex = undefined;
+    for (const t of [...this.geo, ...this.hist, ...this.stab, ...this.trHist, ...this.fOut, this.tTex, this.out, this.trT, this.trOut]) t?.destroy();
     this.stab = [];
     this.trHist = [];
     this.fOut = [];

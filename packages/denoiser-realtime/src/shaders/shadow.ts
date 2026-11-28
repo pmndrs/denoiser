@@ -176,14 +176,11 @@ const TILE = 8;
  */
 export interface TemporalVariant {
   horizonSnap?: boolean; lightMotion?: boolean;
-  /** (option clampHistoryNoise, track S phase 1 experiment) clamp window += k x sigma / sqrt(A + 1): k baked into the WGSL. */
-  historyNoise?: number;
-  /** (option antiLagNoise, track S phase 1 experiment) anti-lag restart only beyond the window + k x sigma / sqrt(A + 1). */
-  antiLagNoise?: number;
   /**
-   * (option antiLagSignificance, track S phase 2) both of the above as one test with k = this: the clamp window adds the
-   * history's standard error k x sigma / sqrt(A + 1) in quadrature, and the restart fires only beyond that window by
-   * more than the same amount. Replaces historyNoise / antiLagNoise when set.
+   * (option antiLagSignificance, track S phase 2) the clamp window adds the history's standard error k x sigma /
+   * sqrt(A + 1) in quadrature, and the restart fires only beyond that window by more than the same amount (k baked into
+   * the WGSL). It replaced the phase-1 experiments clampHistoryNoise (window only) and antiLagNoise (restart only),
+   * removed in phase 3.
    */
   significance?: number;
   /**
@@ -636,11 +633,7 @@ ${tv.lightMotion ? `      // (lightMotion, results/SHADOWS-FOLLOWUPS.md, our des
       // step (up to ~0.4 off), so the window grows by up to 1 (no clamp) as the penumbra width
       // falls below clampEdgePx; such pixels keep a short history anyway (cap ~ W_px^2)
       let ${tv.significance ? 'win0' : 'win'} = SP.clampSigma * sigma${clampGeo ? ' * sqrt(25.0 / nS)' : ''} + SP.clampFloor
-        + select(0.0, saturate(1.0 - wPx / SP.clampEdgePx), SP.clampEdgePx > 0.0)${tv.historyNoise ? `
-        // (clampHistoryNoise, track S experiment, our design) the history is itself a noisy (A + 1)-sample mean of the
-        // 1-ray samples: widen the window by its standard error, so statistical disagreement doesn't fire the clamp
-        // (and the anti-lag restart behind it) in static penumbrae
-        + ${tv.historyNoise.toFixed(6)} * sigma * inverseSqrt(max(A, 0.0) + 1.0)` : ''};${tv.significance ? `
+        + select(0.0, saturate(1.0 - wPx / SP.clampEdgePx), SP.clampEdgePx > 0.0);${tv.significance ? `
       // (antiLagSignificance, track S phase 2, our design) the clamp compares two noisy estimates: the 5x5 mean (its
       // standard error is in win0) and the history, an (A + 1)-sample mean of 1-ray samples. Add the history's standard
       // error in quadrature (variance of a difference of independent means), so statistical disagreement doesn't move
@@ -673,10 +666,6 @@ ${fast ? `        }
         let c = ${tv.significance ? `saturate(max(abs(vH - mu) - win - seH, abs(vC - clamp(vH, mu - win, mu + win))) * SP.antiLag);
         // (antiLagSignificance) restart only where the history is outside the window above by more than its own standard
         // error (a real change, not a false alarm); edgeBox's extra move at hard edges still restarts`
-          : tv.antiLagNoise ? `saturate(max(abs(vH - mu) - win - ${tv.antiLagNoise.toFixed(6)} * sigma * inverseSqrt(max(A, 0.0) + 1.0), abs(vC - clamp(vH, mu - win, mu + win))) * SP.antiLag);
-        // (antiLagNoise, track S experiment, our design) restart only where the history sits outside the clamp window by more
-        // than k standard errors of itself (an (A + 1)-sample mean of 1-ray samples): the clamp still moves it, but a
-        // statistical false alarm no longer restarts it (edgeBox's extra move at hard edges still does)`
           : 'saturate(abs(vC - vH) * SP.antiLag);'}
         A = mix(A, min(A, SP.antiLagHistory), c);
       }
@@ -1263,20 +1252,6 @@ export function shadowStabilizeWgsl(v: StabilizeVariant = {}): string {
     let box = SP.stabilizeBox + ${v.boxSigma.toFixed(6)} * f32(textureLoad(geoCur, p, 0).y >> 24u) / 255.0 * inverseSqrt(A + 1.0);
     var a = mix(SP.stabilize, 1.0, saturate((hi - lo - box) / max(box, 1e-4)));
 `);
-}
-
-/**
- * Diagnostic variant of SHADOW_STABILIZE_WGSL (option `debugStabilize`, track S phase 1; never a default): the same pass,
- * plus a debug store (binding 10; 2 + value, so 0 = a tile the pass skipped) of 'weight' = the blend weight a of this frame's spatial output (1 = no stabilization,
- * also where there is no history) or 'age' = the temporal history length A / maxHistory. The stabilized output and its
- * history are untouched (the denoiser returns the debug texture instead). `base`: the pass to instrument (a variant).
- */
-export function shadowStabilizeDebugWgsl(debug: 'weight' | 'age', base = SHADOW_STABILIZE_WGSL): string {
-  return base
-    .replace('var<workgroup> sC', '@group(0) @binding(10) var dbgTex: texture_storage_2d<r32float, write>;\nvar<workgroup> sC')
-    .replace('  var v = cur;\n', '  var v = cur;\n  var dbgW = 1.0;\n')
-    .replace('    v = mix(hc, cur, a);\n', '    v = mix(hc, cur, a);\n    dbgW = a;\n')
-    .replace('  textureStore(outTex, p, vec4f(v, 0.0, 0.0, 0.0));\n}', `  textureStore(outTex, p, vec4f(v, 0.0, 0.0, 0.0));\n  textureStore(dbgTex, p, vec4f(2.0 + ${debug === 'weight' ? 'dbgW' : 'A / SP.maxHistory'}, 0.0, 0.0, 0.0));\n}`);
 }
 
 /**

@@ -680,3 +680,23 @@ row (G2, fast scorecard and knot-boil, 48 frames):
 Cost: phase 2 measured 3–5 % less temporal-pass time (−0.02 … −0.035 ms at 1080p `orbit`); not re-timed here.
 The bench row `shadows.uniformFastPath` is now `default`, `shadows.antiLagSignificance`'s candidate is 3 (values 0 / 1 / 3),
 and `realtime-shadows.html`'s preset 9 is the candidate (`p3`) instead of the fast path.
+
+### Removed in phase 3
+
+Each row: the option, why it went, and what replaces it. "Fixed" = an internal constant at its last default (`FIXED` in
+`src/shadow.ts`); the passes read the same value as before, so output at the defaults is unchanged.
+
+**Prune 1: superseded experiments, debug, deprecated alias**
+
+| option | why | replacement |
+|---|---|---|
+| `clampHistoryNoise` | phase-1 experiment (window half of the significance test), superseded by `antiLagSignificance` (phase 2: one k for window and restart; §4.1, "Phase 2 build") | `antiLagSignificance` (opt-in; candidate 3) |
+| `antiLagNoise` | phase-1 experiment (restart half), same | `antiLagSignificance` |
+| `debugStabilize` | debug only (phase-1 diagnosis of the stabilizer weight / history age); no caller outside track S's own scripts | none (re-add as a local patch if needed; `knot-boil.mjs --debug` reads its old outputs only) |
+| `antiLag` | deprecated alias of `antiLagGain` since 2026-10 (warned on use) | `antiLagGain` |
+
+Prune 1 check: `p3/wgsl-check.mjs` (every temporal / spatial / stabilize / tiles / translucency variant that still exists,
+3739 WGSL texts, HEAD before the prune vs the working tree): 0 differ. `tsc --noEmit` clean for denoiser-realtime,
+denoiser-three, denoiser, three-temporal, realtime-denoiser and rt-capture. Replay byte check: after prune 2, below
+(it covers both prune commits).
+
