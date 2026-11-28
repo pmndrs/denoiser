@@ -53,7 +53,7 @@
 // Settings come from the replay page's URL (?denoiser=accumulate&maxFrames=64 ...).
 import type { TemporalDenoiser } from '../../../packages/denoiser-core/src/temporal';
 // relative source import: works from any page without a package alias or a built dist
-import { FfxReflectionDenoiser, FfxShadowDenoiser } from '../../../packages/denoiser-ffx/src/index';
+import { FfxReflectionDenoiser, FfxShadowDenoiser, Gi1Denoiser } from '../../../packages/denoiser-ffx/src/index';
 import { AccumulateDenoiser } from './accumulate';
 import { EmaAccumulateDenoiser } from './accumulate-ema';
 import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../../../packages/denoiser-realtime/src/index';
@@ -476,4 +476,17 @@ registerDenoiser({
 registerDenoiser({
   id: 'svgf-sh-auto', description: "denoiser/realtime A-SVGF (antiLag 'auto'), SH payload (M7)", signals: ['sh-diffuse', 'sh-specular'],
   create: svgfSh({ antiLag: 'auto' }),
+});
+
+// ---- AMD GI-1.0 port (packages/denoiser-ffx Gi1Denoiser), diffuse only (denoiser shoot-out) ----
+registerDenoiser({
+  id: 'gi1', description: "@pmndrs/denoiser-ffx Gi1Denoiser (AMD GI-1.0 port), diffuse; port defaults (historyClamp 'neighbourhood'); settings gi1.historyClamp, gi1.probeSize", signals: ['diffuse'],
+  create: perSignal((device, _s, st) => new Gi1Denoiser(device, {
+    ...(st['gi1.historyClamp'] ? { historyClamp: st['gi1.historyClamp'] as 'neighbourhood' | 'none' } : {}),
+    ...(st['gi1.probeSize'] ? { probeSize: Number(st['gi1.probeSize']) } : {}),
+  }) as never),
+});
+registerDenoiser({
+  id: 'gi1-capsaicin', description: "Gi1Denoiser with Capsaicin's own history (historyClamp 'none')", signals: ['diffuse'],
+  create: perSignal((device) => new Gi1Denoiser(device, { historyClamp: 'none' }) as never),
 });

@@ -94,7 +94,7 @@ const bm = JSON.parse(JSON.stringify(man));
 bm.scene = `${man.scene}-beauty`;
 bm.generator = `${man.generator} + tools/scorecard/shootout-beauty.mjs`;
 bm.frames = man.frames.slice(0, frames);
-bm.demodulation = { ...(man.demodulation ?? {}), diffuse: 'none', specular: 'none' };
+bm.demodulation = { diffuse: 'none' };
 bm.buffers = man.buffers.filter((b) => keep.includes(b.name) || b.name === 'diffuse' || b.name === 'diffuse_ref');
 bm.extra = { ...(man.extra ?? {}), beauty: 'diffuse * albedo + specular * f0 + emission', source: capName };
 writeFileSync(path.join(beautyDir, 'capture.json'), JSON.stringify(bm));
