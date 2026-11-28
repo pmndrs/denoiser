@@ -152,8 +152,9 @@ it off (turn it on per signal if you prefer calm). `stabilizeAlpha` [0.15], `sta
 [32], `stabilizeAntiLagGain` [1]. +16 B/px per stabilized signal, one full-resolution pass.
 `antiLagRobust` [on where it can run since phase 3; off in `OcclusionDenoiser`]: anti-lag that ignores noise spikes.
 Per signal, `antiLagTemporalNoise` [diffuse 0.25, specular 0] adds the history's own noise to the threshold, and
-`antiLagPersistence` [0] makes a change count fully only if it was there last frame too. With the defaults diffuse gets
-a few % calmer on still and orbiting views and nothing else changes. More persistence is calmer still (diffuse at 0.5:
+`antiLagPersistence` [diffuse 0, specular 0.15] makes a change count fully only if it was there last frame too. With the
+defaults diffuse gets a few % calmer on still and orbiting views, specular 3–5 % calmer under a moving occluder or a pan
+for −0.08 dB. More persistence is calmer still (diffuse at 0.5:
 still Sponza −45 % boil) but costs detail and light-switch accuracy (Bistro −0.6 dB), so it is yours to turn up
 (tracks/d.md "Phase 3").
 History tests (review target 6, results `T6-boundaries.md`): `historyFallback` ['3x3' |

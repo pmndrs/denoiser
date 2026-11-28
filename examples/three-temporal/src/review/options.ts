@@ -451,7 +451,7 @@ export const OPTIONS: ReviewOption[] = [
   {
     id: 'svgf.antiLagPersistence', filter: 'svgf', key: 'antiLagPersistence', targets: ['gi', 'ao'],
     radianceOnly: true, requires: { 'svgf.antiLagRobust': [true] }, tuning: true,
-    values: [-1, 0, 0.15, 0.5, 1], valueLabels: { '-1': 'per signal (0 since phase 3; was 1 diffuse / AO, 0.5 specular)' }, default: -1, status: 'opt-in',
+    values: [-1, 0, 0.15, 0.5, 1], valueLabels: { '-1': 'per signal (0 diffuse / AO, 0.15 specular since phase 3; was 1 / 0.5)' }, default: -1, status: 'opt-in',
     look: '1: a change must show up two frames in a row before the history drops (noise spikes ignored, one frame later on real changes).',
     where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
   },

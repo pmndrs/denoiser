@@ -148,8 +148,9 @@ export interface SvgfOptions {
    * pixel-frames and keeps histories short. With this on, two per-signal parts (antiLagTemporalNoise, antiLagPersistence)
    * make the gradient ignore noise spikes. Default (phase 3, tracks/d.md "Phase 3"): true where it can run (antiLag
    * 'auto' v2, payload 'radiance'), with the per-signal values below (diffuse: the history's noise at 0.25, a few %
-   * calmer on still and orbiting Sponza at no cost elsewhere); OcclusionDenoiser keeps it off unless asked. Structural;
-   * +8 B per 3x3 stratum per signal with persistence.
+   * calmer on still and orbiting Sponza at no cost elsewhere; specular: persistence 0.15, 3-5 % calmer under a moving
+   * occluder and a pan for -0.08 dB pooled); OcclusionDenoiser keeps it off unless asked. Structural; +8 B per 3x3
+   * stratum per signal with persistence.
    */
   antiLagRobust?: boolean;
   /**
@@ -162,8 +163,8 @@ export interface SvgfOptions {
   /**
    * antiLagRobust: how much a stratum's change must persist: its term becomes min(t, max(t_prev, (1 - this) t)), t_prev
    * the same stratum's term last frame. 1 = a change counts only from its second frame (one frame later reaction to
-   * real changes), 0 = off. Per signal. Default (-1) since phase 3: 0 (diffuse and AO: 0.5 cost 0.6 dB on the G4
-   * light switch; was 1 / 0.5 for diffuse / specular; tracks/d.md "Phase 3").
+   * real changes), 0 = off. Per signal. Default (-1) since phase 3: 0 for diffuse and AO (0.5 cost 0.6 dB on the G4
+   * light switch), 0.15 for specular and SO (0.25 / 0.5 cost 0.13 / 0.28 dB pooled); was 1 / 0.5 (tracks/d.md "Phase 3").
    */
   antiLagPersistence?: number;
   /**
@@ -487,13 +488,14 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
 /**
  * antiLagRobust per-signal values (-1 = the kind's default), phase 3 (tracks/d.md "Phase 3"): diffuse-kind signals
  * (diffuse, AO) temporal 0.25 (G3 orbit / hold a few % calmer, G4 / G5 unchanged) and persistence 0 (0.5 cost 0.6 dB
- * on the G4 light switch); specular-kind ones (specular, SO) 0 / 0 (unchanged). Phase 2's starting values were 1 / 1
- * (diffuse) and 1 / 0.5 (specular). A signal with both at 0 runs the plain anti-lag (no robust code at all when every
- * signal is at 0 / 0).
+ * on the G4 light switch); specular-kind ones (specular, SO) temporal 0 (0.5 moved nothing) and persistence 0.15 (a
+ * moving highlight enters new strata every frame, so only a light persistence: calmer under a moving occluder and a pan
+ * for -0.08 dB pooled; 0.25 / 0.5 cost 0.13 / 0.28 dB). Phase 2's starting values were 1 / 1 (diffuse) and 1 / 0.5
+ * (specular). A signal with both at 0 runs the plain anti-lag (no robust code at all when every signal is at 0 / 0).
  */
 export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
   temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 0.25,
-  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : 0,
+  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0.15 : 0,
 });
 
 /** Track R F2: the mirror variant of the temporal pass is on (specularMinAlpha / specularMirrorHistory). */
