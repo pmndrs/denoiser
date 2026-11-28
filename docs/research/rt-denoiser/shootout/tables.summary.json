@@ -1,0 +1,146 @@
+[
+ {
+  "scene": "pt-sponza-lamps-still",
+  "signal": "diffuse",
+  "best": "SVGF (paper, pinned)",
+  "bestFlip": 0.2944761518395324,
+  "worst": "accumulate-32",
+  "worstFlip": 0.6778225763009855,
+  "raw": 0.8552020879061332
+ },
+ {
+  "scene": "pt-sponza-lamps-still-beauty",
+  "signal": "diffuse",
+  "best": "A-SVGF (antiLag auto)",
+  "bestFlip": 0.274845721580871,
+  "worst": "accumulate-32",
+  "worstFlip": 0.6308164401391271,
+  "raw": 0.7680654632280626
+ },
+ {
+  "scene": "pt-sponza-lamps-orbit",
+  "signal": "diffuse",
+  "best": "AMD GI-1.0 (port) diffuse",
+  "bestFlip": 0.529882557305465,
+  "worst": "SVGF (paper, pinned)",
+  "worstFlip": 0.5692738006537083,
+  "raw": 0.6941660622952309
+ },
+ {
+  "scene": "pt-sponza-lamps-orbit-beauty",
+  "signal": "diffuse",
+  "best": "AMD GI-1.0 (port) diffuse",
+  "bestFlip": 0.4826088092579151,
+  "worst": "OIDN 2 (fast, async)",
+  "worstFlip": 0.5511774612776066,
+  "raw": 0.6093001172522167
+ },
+ {
+  "scene": "pt-sponza-lamps-switch",
+  "signal": "diffuse",
+  "best": "A-SVGF (antiLag auto)",
+  "bestFlip": 0.15909126903979884,
+  "worst": "accumulate-32",
+  "worstFlip": 0.6602148856126105,
+  "raw": 0.47766130248116184
+ },
+ {
+  "scene": "pt-sponza-lamps-switch-beauty",
+  "signal": "diffuse",
+  "best": "A-SVGF (antiLag auto)",
+  "bestFlip": 0.1452442371256099,
+  "worst": "accumulate-32",
+  "worstFlip": 0.5866604305300349,
+  "raw": 0.4126742707438938
+ },
+ {
+  "scene": "pt-sponza-glossy-still",
+  "signal": "diffuse",
+  "best": "A-SVGF (antiLag auto)",
+  "bestFlip": 0.1035232784255629,
+  "worst": "accumulate-32",
+  "worstFlip": 0.2180005766215232,
+  "raw": 0.3282947233341517
+ },
+ {
+  "scene": "pt-sponza-glossy-still",
+  "signal": "specular",
+  "best": "SVGF (paper, pinned)",
+  "bestFlip": 0.028771007554305148,
+  "worst": "accumulate-32",
+  "worstFlip": 0.06645524467818215,
+  "raw": 0.0701031857211093
+ },
+ {
+  "scene": "pt-sponza-glossy-still-beauty",
+  "signal": "diffuse",
+  "best": "SVGF (paper, pinned)",
+  "bestFlip": 0.10713664966342913,
+  "worst": "accumulate-32",
+  "worstFlip": 0.22872395243015753,
+  "raw": 0.3263834657255931
+ },
+ {
+  "scene": "pt-sponza-glossy-orbit",
+  "signal": "diffuse",
+  "best": "SVGF (paper, pinned)",
+  "bestFlip": 0.1843044985065074,
+  "worst": "AMD GI-1.0 (port) diffuse",
+  "worstFlip": 0.20196793530617044,
+  "raw": 0.33007629974134184
+ },
+ {
+  "scene": "pt-sponza-glossy-orbit",
+  "signal": "specular",
+  "best": "recurrent",
+  "bestFlip": 0.050594938193272106,
+  "worst": "accumulate-32",
+  "worstFlip": 0.06717951442817903,
+  "raw": 0.06782785562007439
+ },
+ {
+  "scene": "pt-sponza-glossy-orbit-beauty",
+  "signal": "diffuse",
+  "best": "recurrent",
+  "bestFlip": 0.18772222345318682,
+  "worst": "accumulate-32",
+  "worstFlip": 0.21569289310271436,
+  "raw": 0.32610184179163426
+ },
+ {
+  "scene": "pt-cornell-still",
+  "signal": "diffuse",
+  "best": "A-SVGF (antiLag auto)",
+  "bestFlip": 0.04861498945725857,
+  "worst": "accumulate-32",
+  "worstFlip": 0.15815404447924208,
+  "raw": 0.4486838029636612
+ },
+ {
+  "scene": "pt-cornell-still-beauty",
+  "signal": "diffuse",
+  "best": "recurrent",
+  "bestFlip": 0.04087455136894039,
+  "worst": "accumulate-32",
+  "worstFlip": 0.13116360557347767,
+  "raw": 0.3709009489743451
+ },
+ {
+  "scene": "pt-cornell-orbit",
+  "signal": "diffuse",
+  "best": "A-SVGF (antiLag auto)",
+  "bestFlip": 0.06080343489029571,
+  "worst": "accumulate-32",
+  "worstFlip": 0.10661624733790039,
+  "raw": 0.44869148594679165
+ },
+ {
+  "scene": "pt-cornell-orbit-beauty",
+  "signal": "diffuse",
+  "best": "A-SVGF (antiLag auto)",
+  "bestFlip": 0.050913557113274416,
+  "worst": "accumulate-32",
+  "worstFlip": 0.08889281759963678,
+  "raw": 0.37306639409604575
+ }
+]

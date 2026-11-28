@@ -8,12 +8,14 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 const [out, ...inputs] = process.argv.slice(2);
 const f = (v, d = 3) => (v == null || !Number.isFinite(v) ? 'n/a' : Number(v).toFixed(d));
 const lines = [];
+const BEAUTY = { accumulate: 'accumulate-32', svgf: 'SVGF (paper, pinned)', asvgf: 'A-SVGF (antiLag auto)', recurrent: 'recurrent', gi1: 'AMD GI-1.0 (port) diffuse', 'gi1+asvgf': 'GI-1.0 diffuse + A-SVGF specular', 'asvgf+ffx': 'A-SVGF diffuse + FFX reflections', oidn2: 'OIDN 2 (fast, async)' };
+const s_id = (sc) => sc.id;
 const summary = [];   // machine-readable best / worst per table
 for (const spec of inputs) {
   const [jf, gf] = spec.split('|');
   const j = JSON.parse(readFileSync(jf, 'utf8'));
   const gpu = Object.assign({}, ...(gf ? gf.split('+') : []).filter(existsSync).map((x) => JSON.parse(readFileSync(x, 'utf8'))));   // several files joined with +
-  const ALIAS = { accumulate: 'accumulate-32', asvgf: 'svgf-auto', recurrent: 'recurrent-diffuse' };   // beauty row names -> replay folders
+  const ALIAS = { accumulate: ['accumulate-32'], asvgf: ['svgf-auto'], recurrent: ['recurrent-diffuse', 'recurrent-specular'], 'gi1+asvgf': ['gi1', 'svgf-auto'], 'asvgf+ffx': ['svgf-auto', 'ffx-reflections'] };   // beauty pairing -> replay folders whose GPU ms add up (svgf-auto is joint: diffuse + specular)
   for (const s of j.scenes) {
     for (const [sig, d] of Object.entries(s.signals)) {
       const ev = s.events ?? [];
@@ -23,13 +25,14 @@ for (const spec of inputs) {
       const table = [];
       for (const r of d.rows) {
         const lagE = (r.lag ?? []).find((l) => l.kind !== 'start') ?? (r.lag ?? [])[0];
-        const g = gpu[r.id] ?? gpu[r.rowKey] ?? gpu[ALIAS[r.id]];
+        const parts = (ALIAS[r.id] ?? []).map((k) => gpu[k]?.gpuMs).filter((v) => v != null);
+        const g = gpu[r.id] ?? gpu[r.rowKey] ?? (parts.length ? { gpuMs: parts.reduce((a, b) => a + b, 0) } : undefined);
         const c = r.calm ?? {};
-        const row = { arm: r.id === 'raw' ? 'raw (1 spp)' : r.label, flip: r.detail?.flip, psnr: r.detail?.psnrPooled, moving: c.moving?.boil, still: c.static?.boil, lag: lagE?.lag, lagNote: lagE?.note, bias: r.bias?.levels, gpu: g?.gpuMs };
+        const row = { arm: r.id === 'raw' ? 'raw (1 spp)' : (BEAUTY[r.id] ?? r.label), flip: r.detail?.flip, psnr: r.detail?.psnrPooled, moving: c.moving?.boil, still: c.static?.boil, lag: lagE?.lag, lagNote: lagE?.note, bias: r.bias?.levels, gpu: g?.gpuMs };
         table.push(row);
         lines.push(`| ${row.arm} | ${f(row.flip)} | ${f(row.psnr, 1)} | ${f(row.moving, 4)} | ${f(row.still, 4)} | ${row.lag == null ? (row.lagNote ? 'n/a' : 'n/a') : row.lag} | ${f(row.bias, 2)} | ${row.gpu == null ? '-' : f(row.gpu, 2)} |`);
       }
-      const rc = d.reference?.regions;
+      for (const n of /beauty/.test(s_id(s)) ? ['native NRD REBLUR', 'native NRD RELAX', 'OIDN 3'] : ['native NRD REBLUR', 'native NRD RELAX']) lines.push(`| ${n} | not run | | | | | | |`);
       lines.push('', `Reference's own boil (the floor): moving ${f(d.reference?.regions?.moving?.boil, 4)}, still ${f(d.reference?.regions?.static?.boil, 4)}. Pixels per frame: ${JSON.stringify(d.reference?.regionPixelsPerFrame ?? {})}.`, '');
       const den = table.filter((r) => r.arm !== 'raw (1 spp)' && r.flip != null);
       den.sort((a, b) => a.flip - b.flip);
