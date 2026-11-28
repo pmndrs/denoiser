@@ -153,13 +153,13 @@ export interface SvgfOptions {
   /**
    * antiLagRobust: noise floor from the pixel's temporal luminance variance (its history moments) as well as from this
    * frame's 9 samples: per-sample variance = max(spatial, this x temporal). 0 = spatial only (today). Per signal.
-   * Default (-1): 1 for diffuse and AO, 0 for specular and SO (track R sets those). Tune list.
+   * Default (-1): 1 for every signal (specular and SO: track R's starting value). Tune list.
    */
   antiLagTemporalNoise?: number;
   /**
    * antiLagRobust: how much a stratum's change must persist: its term becomes min(t, max(t_prev, (1 - this) t)), t_prev
    * the same stratum's term last frame. 1 = a change counts only from its second frame (one frame later reaction to
-   * real changes), 0 = off. Per signal. Default (-1): 1 for diffuse and AO, 0 for specular and SO (track R). Tune list.
+   * real changes), 0 = off. Per signal. Default (-1): 1 for diffuse and AO, 0.5 for specular and SO (track R's starting value). Tune list.
    */
   antiLagPersistence?: number;
   /**
@@ -477,10 +477,15 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
 }
 
 /** The specular reflection-tracking variant of the temporal pass is on (reflectionReprojection / reflectionHitTest). */
-/** antiLagRobust per-signal values (-1 = the kind's default: diffuse-kind 1, specular-kind 0 until track R tunes them). */
+/**
+ * antiLagRobust per-signal values (-1 = the kind's default). Diffuse-kind: 1 and 1 (track D). Specular-kind (specular,
+ * SO): temporal 1 (1-spp GGX is heavy-tailed like the GI D measured: the history's moments see the rare bright samples
+ * one frame's 9 don't) and persistence 0.5 (a moving highlight enters new strata every frame, so full persistence would
+ * delay every reaction to it by a frame; half keeps a lone spike at half strength). Track R's starting values, tune list.
+ */
 export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
-  temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 1,
-  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0 : 1,
+  temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : 1,
+  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0.5 : 1,
 });
 
 /** Track R F2: the mirror variant of the temporal pass is on (specularMinAlpha / specularMirrorHistory). */
