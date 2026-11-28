@@ -415,19 +415,19 @@ export const OPTIONS: ReviewOption[] = [
   // ---- shadows, phase 2 (track S, tracks/s.md "Phase 2 build") --------------------------------------------------
   {
     id: 'shadows.antiLagSignificance', filter: 'shadows', key: 'antiLagSignificance', targets: ['shadows'],
-    values: [0, 1, 2], default: 0, candidate: 1, status: 'opt-in',
-    look: 'Still soft shadows: 1 removes most of the single-pixel pops (a pixel restarting and jumping for a frame); check that a moving shadow still keeps up.',
+    values: [0, 1, 3], default: 0, candidate: 3, status: 'opt-in',
+    look: 'Still soft shadows: 3 (with stabilizeBoxSigma 1) removes most single-pixel pops (a pixel restarting and jumping for a frame) and is sharper too; check that a moving shadow and a panning camera still keep up (it lost a little on the G4 pan).',
     where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the floor shadows of the table and chair, and the knot's wall shadow" },
   },
   {
     id: 'shadows.stabilizeBoxSigma', filter: 'shadows', key: 'stabilizeBoxSigma', targets: ['shadows'],
     values: [0, 1, 2], default: 0, candidate: 1, status: 'opt-in',
-    look: 'Soft penumbrae under a moving camera: 1 keeps more of them stabilized (less shimmer); hard edges should stay as crisp as with 0.',
+    look: 'Soft penumbrae under a moving camera: 1 keeps more of them stabilized (less shimmer); hard edges should stay as crisp as with 0. Use it with antiLagSignificance 3: alone, 2 smears newly revealed areas.',
     where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', note: 'soft floor and wall shadows while the camera moves; then the hard contact edges' },
   },
   {
     id: 'shadows.uniformFastPath', filter: 'shadows', key: 'uniformFastPath', targets: ['shadows'],
-    values: [false, true], default: false, candidate: true, status: 'opt-in',
+    values: [false, true], default: true, changes: [{ on: '2026-11-29', from: false, by: 'track S phase 3' }], status: 'default',
     look: 'Byte-identical by design (it only skips work in fully lit / fully shadowed areas): the difference view must stay black at any gain; anything else is a bug.',
     where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', view: 'diff' },
   },

@@ -507,6 +507,14 @@ const out = shadows.dispatch(
   wherever the 5×5 samples agree: best FLIP), `'change'` (default: only after a change) or `false` (+0.18 dB pooled on v2). Every one is documented in `src/shadow.ts`; M4.md has
   the measurements behind them.
 
+### Calmer penumbrae (opt-in) and the fast path (2026-11-29)
+
+- `uniformFastPath` is on by default: it skips work in fully lit or fully shadowed tiles and gives the same image bit
+  for bit (checked on NVIDIA; a Metal check is still owed). `false` turns it off.
+- `{ antiLagSignificance: 3, stabilizeBoxSigma: 1 }` is the candidate for calmer soft shadows: on the moving-occluder
+  capture it is calmer than FFX (fewer single-pixel pops) and sharper than today's default (+0.55 dB, FLIP −8 %), but
+  it loses 0.27 dB on a panning capture, so it is not the default yet. Try it on your scene.
+
 ### Shadow defaults since 2026-10-27, and the exact-light requirement
 
 Dennis approved three measured changes together (q23, q24, q29; results `SHADOWS-MOTION.md`, `SHADOWS-FOLLOWUPS.md`):

@@ -330,7 +330,8 @@ export interface ShadowDenoiserOptions {
    */
   antiLagNoise?: number;
   /**
-   * Significance-gated anti-lag (track S phase 2, our design; default 0 = off, WGSL unchanged): the temporal clamp compares
+   * Significance-gated anti-lag (track S phase 2, our design; default 0 = off, WGSL unchanged; phase 3 candidate 3 with
+   * `stabilizeBoxSigma: 1`, not a default: it loses −0.27 dB on golden-G4, tracks/s.md "Phase 3"): the temporal clamp compares
    * two noisy estimates, the 5x5 raw mean and the history (an (A + 1)-sample mean of 1-ray samples). With k > 0 the clamp
    * window also counts the history's standard error, k x sigma / sqrt(A + 1), added in quadrature, and the anti-lag
    * restart fires only where the history is outside that window by more than the same amount. Static penumbrae stop
@@ -344,14 +345,17 @@ export interface ShadowDenoiserOptions {
    * gate (`stabilizeBox`) grows by stabilizeBoxSigma x E / sqrt(A + 1), the leftover noise of the temporal estimate (E =
    * the accumulated H18 noise estimate, A = history length). Noisy penumbrae, where the boil is, stay stabilized; clean
    * hard edges (E = 0 with `stepTest`) keep the constant box and aren't blurred. Needs `noiseBlend` > 0 (E is only
-   * computed then; the default) and `stabilize` > 0. Opaque path only. +4 B/px read in the stabilize pass.
+   * computed then; the default) and `stabilize` > 0. Opaque path only. +4 B/px read in the stabilize pass. Use it with
+   * `antiLagSignificance` >= 2: alone at k >= 2 it opens the box on short histories and smears disocclusions.
    */
   stabilizeBoxSigma?: number;
   /**
-   * Uniform-tile fast path in the temporal pass (track S phase 2, our design; default false, WGSL unchanged): in 8x8 tiles
-   * whose raw samples (with the 2-px halo) are all 0 or all 1, the clamp statistics, the noise estimate and the edge box
-   * are known and not computed, and wherever the four history taps agree the Catmull-Rom fetch is skipped. Exact
-   * shortcuts: the output is bit-identical to false. Needs `clampGeometry` (default true; ignored otherwise). Opaque path only.
+   * Uniform-tile fast path in the temporal pass (track S phase 2, our design): in 8x8 tiles whose raw samples (with the
+   * 2-px halo) are all 0 or all 1, the clamp statistics, the noise estimate and the edge box are known and not computed,
+   * and wherever the four history taps agree the Catmull-Rom fetch is skipped. Exact shortcuts: the output is
+   * bit-identical to false (checked on NVIDIA / D3D12: golden-G2-occluder 64 frames, three-knot-orbit 40; a Metal check is
+   * still owed), 3-5 % less temporal-pass time. Default true since track S phase 3 (2026-11-29); false is the escape
+   * hatch if a compiler ever makes the two differ. Needs `clampGeometry` (default true; ignored otherwise). Opaque path only.
    */
   uniformFastPath?: boolean;
 }
@@ -416,7 +420,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     antiLagNoise: o.antiLagNoise ?? 0,
     antiLagSignificance: o.antiLagSignificance ?? 0,
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
-    uniformFastPath: o.uniformFastPath ?? false,
+    uniformFastPath: o.uniformFastPath ?? true,   // track S phase 3 (bit-identical to false, cheaper)
     backfacePass: o.backfacePass ?? true,
     terminatorRadius: o.terminatorRadius ?? 16,
     translucency: o.translucency ?? false,

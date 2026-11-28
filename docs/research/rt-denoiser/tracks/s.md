@@ -648,3 +648,35 @@ vs 36.39, FLIP 0.0179 vs 0.0195; G4: 23.16 vs 23.43 dB). The bench rows' candida
 `realtime-shadows.html` now point at it (defaults unchanged). What would settle it: split G4's −0.27 dB by region and by
 frame (is it the pan's moving edges, the light-on event, or the disocclusions at the frame edge?), then Dennis's eye on
 `knot-orbit` and a G4-like pan with the candidate on.
+
+### Defaults commit: `uniformFastPath` on (the only flip)
+
+`uniformFastPath: false → true`. Byte check on this machine (NVIDIA / D3D12), replays from the frozen HEAD src
+(`p3/replay.sh`, `p3/cmp.sh`), all frames:
+
+```sh
+tools/gpu-lock.sh "P3-S fastpath byte check" timeout 600 bash -c "bash p3/replay.sh <src-head> golden-G2-occluder 64 def:denoiser=shadows \
+  fast:'denoiser=shadows&sh.uniformFastPath=true' cand:'...&sh.antiLagSignificance=3&sh.stabilizeBoxSigma=1' candfast:'...&sh.uniformFastPath=true' \
+  && bash p3/replay.sh <src-head> three-knot-orbit 40 def:denoiser=shadows fast:'denoiser=shadows&sh.uniformFastPath=true'"
+```
+
+| pair | identical frames |
+|---|---|
+| golden-G2-occluder, defaults vs + `uniformFastPath` | **64 / 64** |
+| golden-G2-occluder, candidate (`s3b1`) vs candidate + `uniformFastPath` | **64 / 64** |
+| three-knot-orbit (moving camera), defaults vs + `uniformFastPath` | **40 / 40** |
+| control: golden-G2-occluder defaults vs candidate | 1 / 64 (the compare does see differences) |
+
+So the new default's output is the shipped output bit for bit on this machine, and the before / after rows are the same
+row (G2, fast scorecard and knot-boil, 48 frames):
+
+| row | calm static boilG / p99 / moving boilG (knot-boil) | calm k = 8 smooth · dense · moving | FLIP | PSNR | lag | bias |
+|---|---|---|---|---|---|---|
+| shipped before | 0.0054 / 0.0177 / 0.0108 | 0.0030 · 0.0106 · 0.0229 | 0.0195 | 36.39 | 2 | −0.19 |
+| new default (`uniformFastPath` on) | identical bytes: 0.0054 / 0.0177 / 0.0108 | 0.0030 · 0.0106 · 0.0229 | 0.0195 | 36.39 | 2 | −0.19 |
+| FFX | 0.0047 / 0.0100 / 0.0084 | 0.0030 · 0.0102 · 0.0190 | 0.0480 | 28.57 | 0 | +0.04 |
+| best candidate `s3b1` (not flipped) | 0.0035 / 0.0093 / 0.0056 | 0.0025 · 0.0090 · 0.0200 | 0.0179 | 36.94 | 2 | −0.19 |
+
+Cost: phase 2 measured 3–5 % less temporal-pass time (−0.02 … −0.035 ms at 1080p `orbit`); not re-timed here.
+The bench row `shadows.uniformFastPath` is now `default`, `shadows.antiLagSignificance`'s candidate is 3 (values 0 / 1 / 3),
+and `realtime-shadows.html`'s preset 9 is the candidate (`p3`) instead of the fast path.
