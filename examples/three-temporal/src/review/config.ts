@@ -63,7 +63,8 @@ export interface NodeOptions {
 
 /** The `denoiser` options of each node of a side: every applicable override, nothing else (defaults stay the package's). */
 export function nodeOptions(cfg: SideConfig): NodeOptions {
-  const out: NodeOptions = { gi: { diffuse: {}, specular: {} }, ao: {}, shadows: {} };
+  // timestamps: the SVGF core's per-pass GPU timestamps are opt-in since track D's D5; the bench and the golden engine show GPU ms
+  const out: NodeOptions = { gi: { timestamps: true, diffuse: {}, specular: {} }, ao: { timestamps: true }, shadows: {} };
   for (const [id, v] of Object.entries(cfg)) {
     const o = optionById.get(id);
     // a side showing OIDN keeps its real-time nodes running unseen with their options (no rebuild when switching back)

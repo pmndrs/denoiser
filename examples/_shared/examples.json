@@ -117,6 +117,12 @@
       "tags": ["real-time (ours)", "three.js"], "deployed": false
     },
     {
+      "id": "three-temporal-explain", "section": "realtime", "href": "three-temporal/explain.html",
+      "title": "What the new realtime options do",
+      "description": "One card per new denoiser/realtime option: the same noisy frames denoised with the option off and on, behind a draggable divider, with the one line that turns it on.",
+      "tags": ["real-time (ours)", "three.js"], "deployed": false
+    },
+    {
       "id": "three-temporal", "section": "realtime", "href": "three-temporal/",
       "title": "three.js SSR: FidelityFX vs recurrentDenoise",
       "description": "three's SSR denoise example with the ffxReflections() TSL node swapped in, split-screen against three's own denoiser.",

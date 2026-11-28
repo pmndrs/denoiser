@@ -1,0 +1,29 @@
+---
+title: New realtime options
+description: The newest opt-in options of denoiser/realtime in one table. What each one fixes, what it costs, and whether it is on by default.
+nav: 27.6
+---
+
+These options are new and **off by default**. With the defaults the picture is exactly what it was before. Turn one on
+when you see the problem in the first column of its row. Each one goes into the `denoiser` options of the node, for
+example `realtimeShadows(visibility, { ...guides, denoiser: { antiLagSignificance: 1 } })`.
+
+To see what each one does, open the explainer page: run `yarn workspace three-temporal review` and open
+`http://127.0.0.1:5262/explain.html`. Every card shows the same frames with the option off on the left and on on the right.
+
+| option | signal | what it trades | default |
+|---|---|---|---|
+| `stabilize` | diffuse, specular, AO | A still picture goes calm instead of shimmering. After a change it takes a few frames longer to catch up. | `false` |
+| `stabilizeAlpha`, `stabilizeClip`, `stabilizeMaxHistory`, `stabilizeAntiLagGain` | same | Tuning for `stabilize`: how long it averages, how much old picture it keeps, and how fast a light change flushes it. | `0.1`, `1`, `32`, `1` |
+| `antiLagRobust` | diffuse, specular, AO | Anti-lag stops mistaking plain noise for a light change, so still views get less grain. Real small changes can be one or two frames slower. Needs `antiLag: 'auto'`. | `false` |
+| `antiLagTemporalNoise`, `antiLagPersistence` | same | Tuning for `antiLagRobust`: how much the history's own noise counts, and how many frames in a row a change must show up. | per signal |
+| `antiLagSignificance` | shadows | Single pixels stop popping in soft shadow edges, because history restarts only when the change is bigger than chance. The shadow can be a touch softer. | `0` (off) |
+| `stabilizeBoxSigma` | shadows | Soft shadow edges stay stabilized while the camera moves, so they shimmer less. Hard edges are left as they were. | `0` (off) |
+| `uniformFastPath` | shadows | Same picture, less GPU time: fully lit and fully dark tiles skip the filter work. Checked on NVIDIA only so far. | `false` |
+| `timestamps` | diffuse, specular, AO (SVGF) | Per-pass GPU ms in `denoiser.gpuTimings`, at the price of CPU time every frame. Turn it on to read timings, leave it off to ship. | `false` (it used to be on) |
+
+`timestamps` changed its default for the SVGF filter, so any code that shows GPU ms needs `timestamps: true` now. The
+recurrent filter and the shadow denoiser keep it on by default.
+
+Reflections on mirror-like surfaces are being reworked and are not in this table yet. `specularMinAlpha` and
+`specularMirrorHistory` exist, are off by default, and will get a row here when they settle.
