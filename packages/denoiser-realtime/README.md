@@ -142,6 +142,20 @@ pass through unfiltered; 0.001 matches three's GGX sampler, which never traces a
 surfaces rougher than that. `specularMirrorHistory` [1 = off] keeps at least this many frames (e.g. 8) where camera
 motion would cut the history shorter, and clips that extra history to the current frame's 3×3 so slid reflections and
 screen-space hit / miss flips don't linger.
+Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
+`OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the
+à-trous filter averages the finished picture over time (reprojected, clipped to this frame's 3×3 neighbourhood).
+Still and moving views of diffuse light boil 15–50 % less on the golden Sponza captures, FLIP and PSNR get a little
+better there, and the Bistro light switch settles in 4 frames instead of 6; the turntable loses 0.3 dB (a little
+smoothing on the moving object). Specular and AO lose 0.6–1.5 dB of detail with it at every setting tried, so they keep
+it off (turn it on per signal if you prefer calm). `stabilizeAlpha` [0.15], `stabilizeClip` [0.75 σ], `stabilizeMaxHistory`
+[32], `stabilizeAntiLagGain` [1]. +16 B/px per stabilized signal, one full-resolution pass.
+`antiLagRobust` [on where it can run since phase 3; off in `OcclusionDenoiser`]: anti-lag that ignores noise spikes.
+Per signal, `antiLagTemporalNoise` [diffuse 0.25, specular 0] adds the history's own noise to the threshold, and
+`antiLagPersistence` [0] makes a change count fully only if it was there last frame too. With the defaults diffuse gets
+a few % calmer on still and orbiting views and nothing else changes. More persistence is calmer still (diffuse at 0.5:
+still Sponza −45 % boil) but costs detail and light-switch accuracy (Bistro −0.6 dB), so it is yours to turn up
+(tracks/d.md "Phase 3").
 History tests (review target 6, results `T6-boundaries.md`): `historyFallback` ['3x3' |
 'off' | 'strict'] (the SVGF paper's 3×3 fallback when the 2×2 footprint fails; 'off' wins on the test bed but loses
 on Bistro / Sponza AO; measured, not adopted), `normalTest` ['soft' since 2026-10-27 (Dennis q31 (a)) | 'center' |

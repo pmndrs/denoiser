@@ -237,11 +237,11 @@ function svgfJoint(defaults: SpecularSvgfOptions): DenoiserEntry['create'] {
  * package defaults that changed since M1 are pinned to their M1 values, so these ids keep meaning "the paper's SVGF"
  * (antiLagChroma needs antiLag 'auto', so it is off here anyway). URL settings still override.
  */
-export const SVGF_PINNED: SpecularSvgfOptions = { antiLag: 'off', youngNormalPower: 0, normalTest: 'center', f16Rounding: 'store' };
+export const SVGF_PINNED: SpecularSvgfOptions = { antiLag: 'off', youngNormalPower: 0, normalTest: 'center', f16Rounding: 'store', stabilize: false, antiLagRobust: false };
 
 registerDenoiser({
   id: 'svgf', description: 'denoiser/realtime SVGF (diffuse + specular, joint dispatch)', signals: ['diffuse', 'specular'],
-  create: svgfJoint(SVGF_PINNED), // pinned: package defaults are 'auto' (q02), youngNormalPower 16 (q18), normalTest 'soft' (q31), f16Rounding 'nearest' (q25)
+  create: svgfJoint(SVGF_PINNED), // pinned: package defaults are 'auto' (q02), youngNormalPower 16 (q18), normalTest 'soft' (q31), f16Rounding 'nearest' (q25), diffuse stabilize and antiLagRobust on (phase 3)
 });
 registerDenoiser({
   id: 'svgf-auto', description: "denoiser/realtime A-SVGF (antiLag 'auto'), diffuse + specular", signals: ['diffuse', 'specular'],

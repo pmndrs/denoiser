@@ -766,7 +766,11 @@ ${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i)
  * Per signal: blend floor (stabilizeAlpha), clip width in standard deviations (stabilizeClip), history cap
  * (stabilizeMaxHistory) and the anti-lag lambda's gain (stabilizeAntiLagGain; 1 or absent = lambda as is).
  */
-export interface StabilizeVariant { alpha: number[]; clip: number[]; maxHistory: number[]; lambdaGain?: number[] }
+export interface StabilizeVariant {
+  alpha: number[]; clip: number[]; maxHistory: number[]; lambdaGain?: number[];
+  /** Per signal: stabilize this one (default all). A signal that is off gets no bindings and no code in the pass. */
+  on?: boolean[];
+}
 
 /**
  * Temporal stabilization of the filtered output (track D experiment, tracks/d.md; our design after the TAA literature:
@@ -782,13 +786,15 @@ export function stabilizePass(kinds: SignalKind[], sv: StabilizeVariant): PassDe
   b.add('geoPrev', 'texture_2d<u32>', 'i');
   b.add('motionTex', 'texture_2d<f32>', 'f');
   b.add('motionZTex', 'texture_2d<f32>', 'f');
+  const on = (i: number) => sv.on?.[i] ?? true;
   kinds.forEach((_, i) => {
+    if (!on(i)) return;
     b.add(`cur${i}`, 'texture_2d<f32>', 'f');
     b.add(`hist${i}`, 'texture_2d<f32>', 'f');
     b.add(`grad${i}`, 'texture_2d<f32>', 'f');
     b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
   });
-  const I = kinds.map((_, i) => i);
+  const I = kinds.map((_, i) => i).filter(on);
   const k6 = (x: number) => x.toFixed(6);
   const code = /* wgsl */ `
 ${header(b)}

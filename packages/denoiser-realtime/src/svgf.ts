@@ -146,20 +146,24 @@ export interface SvgfOptions {
    * Noise-robust anti-lag (track D phase 2, item D2; our design, tracks/d.md §5.2 and "Phase 2 build"). On still views of
    * heavy-tailed GI (sun through gaps: single samples many times the mean) 'auto' anti-lag fires on noise on 40-70 % of
    * pixel-frames and keeps histories short. With this on, two per-signal parts (antiLagTemporalNoise, antiLagPersistence)
-   * make the gradient ignore noise spikes. Default false (today's anti-lag, unchanged). Needs antiLag 'auto' (v2) and
-   * payload 'radiance'. Structural; +8 B per 3x3 stratum per signal with persistence.
+   * make the gradient ignore noise spikes. Default (phase 3, tracks/d.md "Phase 3"): true where it can run (antiLag
+   * 'auto' v2, payload 'radiance'), with the per-signal values below (diffuse: the history's noise at 0.25, a few %
+   * calmer on still and orbiting Sponza at no cost elsewhere); OcclusionDenoiser keeps it off unless asked. Structural;
+   * +8 B per 3x3 stratum per signal with persistence.
    */
   antiLagRobust?: boolean;
   /**
    * antiLagRobust: noise floor from the pixel's temporal luminance variance (its history moments) as well as from this
-   * frame's 9 samples: per-sample variance = max(spatial, this x temporal). 0 = spatial only (today). Per signal.
-   * Default (-1): 1 for every signal (specular and SO: track R's starting value). Tune list.
+   * frame's 9 samples: per-sample variance = max(spatial, this x temporal). 0 = spatial only. Per signal. Default (-1)
+   * since phase 3: 0.25 for diffuse and AO (a few % calmer on G3, nothing elsewhere), 0 for specular and SO (0.5 moved
+   * nothing measurable); was 1 (tracks/d.md "Phase 3").
    */
   antiLagTemporalNoise?: number;
   /**
    * antiLagRobust: how much a stratum's change must persist: its term becomes min(t, max(t_prev, (1 - this) t)), t_prev
    * the same stratum's term last frame. 1 = a change counts only from its second frame (one frame later reaction to
-   * real changes), 0 = off. Per signal. Default (-1): 1 for diffuse and AO, 0.5 for specular and SO (track R's starting value). Tune list.
+   * real changes), 0 = off. Per signal. Default (-1) since phase 3: 0 (diffuse and AO: 0.5 cost 0.6 dB on the G4
+   * light switch; was 1 / 0.5 for diffuse / specular; tracks/d.md "Phase 3").
    */
   antiLagPersistence?: number;
   /**
@@ -288,22 +292,23 @@ export interface SvgfOptions {
    * pass after the a-trous filter re-accumulates the filtered output over time. The previous stabilized output is
    * reprojected (same plane / normal test as the history), clipped to this frame's 3x3 neighbourhood (mean +-
    * stabilizeClip standard deviations, YCoCg) and blended with weight max(stabilizeAlpha, 1 / n), raised toward 1 by
-   * the anti-lag lambda. The filter's own history never sees the stabilized image (no feedback loop). Cuts the boil the
-   * a-trous filter leaves on detail (still views -40…-75 % static boil in phase 1) for +1…+6 frames of lag after small
-   * light changes as measured in phase 1 (stabilizeAntiLagGain is the knob for that). Default false (pipeline
-   * unchanged). Payload 'radiance' without remodulate. Structural: a joint diffuse + specular pipeline stabilizes both
-   * signals (per-signal values below; `specular: { stabilize: false }` splits the pipeline in two). +16 B/px per signal.
+   * the anti-lag lambda. The filter's own history never sees the stabilized image (no feedback loop).
+   * Default (phase 3, tracks/d.md "Phase 3"): on for diffuse with payload 'radiance' and without remodulate (calmer still
+   * and moving views, better FLIP / PSNR on the golden G3 captures, light-switch lag 6 -> 4 frames on G4); off for
+   * specular and for OcclusionDenoiser (AO / SO), where it cost 0.6-1.5 dB of detail at every value tried. Per signal:
+   * a joint diffuse + specular pipeline stabilizes only the signals that have it on. Needs payload 'radiance' without
+   * remodulate. +16 B/px per stabilized signal.
    */
   stabilize?: boolean;
-  /** stabilize: blend floor of the current filtered frame (1 / the longest window). Default 0.1. Per signal. Tune list. */
+  /** stabilize: blend floor of the current filtered frame (1 / the longest window). Default 0.15 (phase 3; was 0.1). Per signal. */
   stabilizeAlpha?: number;
-  /** stabilize: clip half-width in standard deviations of the 3x3 neighbourhood (YCoCg). Default 1. Per signal. Tune list. */
+  /** stabilize: clip half-width in standard deviations of the 3x3 neighbourhood (YCoCg). Default 0.75 (phase 3; was 1). Per signal. */
   stabilizeClip?: number;
-  /** stabilize: history length cap (frames). Default 32. Per signal. Tune list. */
+  /** stabilize: history length cap (frames). Default 32. Per signal. */
   stabilizeMaxHistory?: number;
   /**
    * stabilize with anti-lag: the stabilizer's blend uses min(1, this x lambda) instead of lambda, so a small light change
-   * (lambda 0.1-0.3) flushes the stabilized history faster. Default 1 (as phase 1 measured). Per signal. Tune list.
+   * (lambda 0.1-0.3) flushes the stabilized history faster. Default 1 (as phase 1 measured). Per signal.
    */
   stabilizeAntiLagGain?: number;
   /**
@@ -385,9 +390,11 @@ export interface SpecularSvgfOptions extends SvgfOptions, SpecularShOptions {
   specularMirrorHistory?: number;
 }
 
-export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve'> & {
+export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve' | 'stabilize'> & {
   /** 'auto' = the signal's default (shResolveOf). */
   resolve: 'none' | 'fused' | 'auto';
+  /** 'auto' = the signal's default (stabilizeOf). */
+  stabilize: boolean | 'auto';
 };
 
 /**
@@ -432,7 +439,7 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     // q26 (a): on where it can run ('auto' v2, radiance payload; it throws elsewhere)
     antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && antiLagVersion === 2 && o.payload !== 'sh'),
     antiLagGain: Math.max(0, o.antiLagGain ?? 1),
-    antiLagRobust: o.antiLagRobust ?? false,
+    antiLagRobust: o.antiLagRobust ?? (antiLag === 'auto' && antiLagVersion === 2 && o.payload !== 'sh'),   // phase 3: per-signal values below
     antiLagTemporalNoise: o.antiLagTemporalNoise === undefined || o.antiLagTemporalNoise < 0 ? -1 : o.antiLagTemporalNoise,
     antiLagPersistence: o.antiLagPersistence === undefined || o.antiLagPersistence < 0 ? -1 : Math.min(1, o.antiLagPersistence),
     remodulate: o.remodulate ?? false,
@@ -467,9 +474,9 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     normalSoftHistory: o.normalSoftHistory === undefined || o.normalSoftHistory < 0 ? -1 : Math.max(1, o.normalSoftHistory),
     historyNormal: o.historyNormal ?? 'normal',
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
-    stabilize: o.stabilize ?? false,
-    stabilizeAlpha: o.stabilizeAlpha ?? 0.1,
-    stabilizeClip: o.stabilizeClip ?? 1,
+    stabilize: o.stabilize ?? 'auto',
+    stabilizeAlpha: o.stabilizeAlpha ?? 0.15,
+    stabilizeClip: o.stabilizeClip ?? 0.75,
     stabilizeMaxHistory: o.stabilizeMaxHistory ?? 32,
     stabilizeAntiLagGain: Math.max(0, o.stabilizeAntiLagGain ?? 1),
     passFusion: o.passFusion ?? true,
@@ -478,20 +485,29 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
 
 /** The specular reflection-tracking variant of the temporal pass is on (reflectionReprojection / reflectionHitTest). */
 /**
- * antiLagRobust per-signal values (-1 = the kind's default). Diffuse-kind: 1 and 1 (track D). Specular-kind (specular,
- * SO): temporal 1 (1-spp GGX is heavy-tailed like the GI D measured: the history's moments see the rare bright samples
- * one frame's 9 don't) and persistence 0.5 (a moving highlight enters new strata every frame, so full persistence would
- * delay every reaction to it by a frame; half keeps a lone spike at half strength). Track R's starting values, tune list.
+ * antiLagRobust per-signal values (-1 = the kind's default), phase 3 (tracks/d.md "Phase 3"): diffuse-kind signals
+ * (diffuse, AO) temporal 0.25 (G3 orbit / hold a few % calmer, G4 / G5 unchanged) and persistence 0 (0.5 cost 0.6 dB
+ * on the G4 light switch); specular-kind ones (specular, SO) 0 / 0 (unchanged). Phase 2's starting values were 1 / 1
+ * (diffuse) and 1 / 0.5 (specular). A signal with both at 0 runs the plain anti-lag (no robust code at all when every
+ * signal is at 0 / 0).
  */
 export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
-  temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : 1,
-  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0.5 : 1,
+  temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 0.25,
+  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : 0,
 });
 
 /** Track R F2: the mirror variant of the temporal pass is on (specularMinAlpha / specularMirrorHistory). */
 export const mirrorOn = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.specularMinAlpha > 0 || o.specularMirrorHistory > 1);
 
 export const reflVariant = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.reflectionReprojection !== 'surface' || o.reflectionHitTest);
+
+/**
+ * Effective `stabilize` of a signal: the option, else (phase 3 default) on for diffuse with payload 'radiance' and
+ * without remodulate, off for specular. OcclusionDenoiser passes false for AO / SO unless asked.
+ */
+export function stabilizeOf(kind: SignalKind, o: ResolvedOptions): boolean {
+  return o.stabilize === 'auto' ? kind === 'diffuse' && o.payload === 'radiance' && !o.remodulate : o.stabilize;
+}
 
 /** Effective SH resolve of a signal: the option, else 'none' for diffuse and 'fused' for specular (SPEC M7-11). */
 export function shResolveOf(kind: SignalKind, o: ResolvedOptions): ShResolve {
@@ -564,7 +580,6 @@ export function structuralKey(o: ResolvedOptions) {
   if (o.normalTest !== 'center') k.push(`nt-${o.normalTest}`);
   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
-  if (o.stabilize) k.push('stab');
   if (o.antiLagRobust) k.push('rob');
   return k.join('|');
 }
@@ -602,6 +617,8 @@ export class SvgfPipeline {
   private fusePair = false;
   /** D4: its last iteration and the lambda max run as one pass ('gatrouslam') */
   private fuseLambda = false;
+  /** stabilize per signal (stabilizeOf); the pass runs when any is on */
+  private stab: boolean[];
   /** antiLagRobust with persistence on some signal: the lambda pass reads / writes SignalState.robT */
   private persist = false;
   /** D4: a-trous iteration 0 also does the variance estimation (no 'variance' pass) */
@@ -610,6 +627,7 @@ export class SvgfPipeline {
   constructor(private device: GPUDevice, signals: { kind: SignalKind; opts: ResolvedOptions }[], private label: string) {
     const d = device;
     this.sigs = signals.map((s) => new SignalState(d, s.kind, s.opts, signals.length > 1 ? `${label} ${s.kind}` : label));
+    this.stab = signals.map((s) => stabilizeOf(s.kind, s.opts));
     this.opts = signals[0].opts;
     const o = this.opts;
     const kinds = signals.map((s) => s.kind);
@@ -629,7 +647,8 @@ export class SvgfPipeline {
     this.kinds = kinds;
     this.sh = o.payload === 'sh';
     // antiLagGain is per signal (not structural): each signal's value is baked into the shared lambda pass
-    const rob = o.antiLagRobust ? signals.map((s) => robustOf(s.kind, s.opts)) : undefined;
+    const rob0 = o.antiLagRobust ? signals.map((s) => robustOf(s.kind, s.opts)) : undefined;
+    const rob = rob0?.some((r) => r.temporal > 0 || r.persist > 0) ? rob0 : undefined;   // all 0 / 0: the plain anti-lag
     this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1) || rob
       ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain),
         ...(rob ? { robust: { temporal: rob.map((r) => r.temporal), persist: rob.map((r) => r.persist) } } : {}) } : undefined;
@@ -727,10 +746,11 @@ export class SvgfPipeline {
         if (this.fuseLambda) make('gatrouslam', gradientAtrousLambdaPassV2(kinds.length, this.gradVariant));
       }
     }
-    if (o.stabilize) {
-      if (this.sh || signals.some((s) => s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
+    if (this.stabilizes) {
+      if (this.sh || signals.some((s, i) => this.stab[i] && s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
       make('stabilize', stabilizePass(kinds, { alpha: signals.map((s) => s.opts.stabilizeAlpha), clip: signals.map((s) => s.opts.stabilizeClip),
-        maxHistory: signals.map((s) => s.opts.stabilizeMaxHistory), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain) }));
+        maxHistory: signals.map((s) => s.opts.stabilizeMaxHistory), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain),
+        ...(this.stab.every(Boolean) ? {} : { on: this.stab }) }));
     }
     if (o.antiLag !== 'off' && this.sh) {
       make('gatrous', gradientAtrousPassV2(kinds.length));
@@ -794,7 +814,7 @@ export class SvgfPipeline {
         if (this.gradVariant?.chroma) s.grad.push(tex('ca', 'rg32uint', this.gw, this.gh), tex('cb', 'rg32uint', this.gw, this.gh));
         if (this.persist) s.robT = [tex('robust t0', 'r32float', this.gw, this.gh), tex('robust t1', 'r32float', this.gw, this.gh)];
       }
-      if (this.opts.stabilize) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
+      if (this.stab[this.sigs.indexOf(s)]) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
       this.writeParams(s);
     }
     this.cur = 0;
@@ -828,6 +848,9 @@ export class SvgfPipeline {
     }
     this.device.queue.writeBuffer(s.params, 0, f);
   }
+
+  /** The stabilize pass runs (some signal has `stabilize` on). */
+  get stabilizes(): boolean { return this.stab.some(Boolean); }
 
   /** Outputs of the last frame, one per signal. */
   get outputs(): (GPUTexture | undefined)[] { return this.sigs.map((s) => s.final ?? s.out); }
@@ -913,7 +936,7 @@ export class SvgfPipeline {
       const ch = !!this.gradVariant?.chroma;
       runPass(enc, timer, name('gradient_create'), this.pipes.gcreate, this.group('gcreate', per((s, f) => ({
         input: f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
-        ...(ch ? { outC: s.grad[3] } : {}), ...(o.antiLagRobust ? { momentsPrev: s.moments[c ^ 1] } : {}),
+        ...(ch ? { outC: s.grad[3] } : {}), ...(this.gradVariant?.robust ? { momentsPrev: s.moments[c ^ 1] } : {}),
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
       const G = o.gradientIterations;
@@ -973,11 +996,11 @@ export class SvgfPipeline {
       runPass(enc, timer, name(fused ? 'variance_atrous_0' : `atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);
       src ^= 1;
     }
-    if (o.stabilize) {
-      runPass(enc, timer, name('stabilize'), this.pipes.stabilize, this.group('stabilize', per((s, _f, i) => ({
+    if (this.stabilizes) {
+      runPass(enc, timer, name('stabilize'), this.pipes.stabilize, this.group('stabilize', per((s, _f, i) => (this.stab[i] ? {
         cur: s.out!, hist: s.stab[c ^ 1], grad: gradResult[i], dst: s.stab[c],
-      }))), gx, gy);
-      this.sigs.forEach((s) => { s.final = s.stab[c]; });
+      } : {}) as Record<string, Res>)), gx, gy);
+      this.sigs.forEach((s, i) => { if (this.stab[i]) s.final = s.stab[c]; });
     }
   }
 
