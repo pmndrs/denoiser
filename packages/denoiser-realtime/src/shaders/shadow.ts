@@ -389,7 +389,9 @@ ${stepBits.join('\n')}
 }
 // E of this frame: 0 at a clean step (E = 0 already in uniform windows: no test there)
 fn stepE(e: f32, l: vec2u) -> f32 { if (e > 0.0 && cleanStep(l)) { return 0.0; } return e; }
-` : ''}fn rawVis(p: vec2i) -> f32 { return clamp(textureLoad(visTex, clampPix(p), 0).r, 0.0, 1.0); }
+` : ''}// raw visibility in [0, 1] with -0.0 and NaN as +0.0 (clamp may keep -0.0, and the tile maximum wgHi compares f32 bits,
+// where -0.0 = 0x80000000 beats every positive value: a lit tile would read as all 0)
+fn rawVis(p: vec2i) -> f32 { let v = textureLoad(visTex, clampPix(p), 0).r; return select(0.0, min(v, 1.0), v > 0.0); }
 ${packed ? `
 // packed history (rgba32uint, 8 f16): v from .x; Catmull-Rom from 16 loads (not filterable)
 fn histV(q: vec2i) -> f32 { return unpack2x16float(textureLoad(histPrev, clampPix(q), 0).x).x; }
@@ -446,8 +448,9 @@ ${tr ? `  // translucency (M8): raw T of the shared tile (each thread its own te
     trAny = trAny || (sV[i] > 0.0 && min3(t) < 1.0);
   }
   if (trAny) { atomicOr(&wgTr, 1u); }
-` : ''}${clampGeo ? `  atomicMax(&wgHi, bitcast<u32>(tHi));
-  atomicMax(&wgLoInv, bitcast<u32>(1.0 - tLo));
+` : ''}${clampGeo ? `  // sign bit off: f32 bits of values >= 0 order as the values, and a -0.0 (max(+0.0, -0.0) may return it) reads as 0
+  atomicMax(&wgHi, bitcast<u32>(tHi) & 0x7FFFFFFFu);
+  atomicMax(&wgLoInv, bitcast<u32>(1.0 - tLo) & 0x7FFFFFFFu);
   workgroupBarrier();
   if (li == 0u) { wgMixed = select(0u, 1u, bitcast<f32>(atomicLoad(&wgHi)) > 1.0 - bitcast<f32>(atomicLoad(&wgLoInv)));${fast ? `
     // (uniformFastPath) every raw sample of the shared tile is 0, or every one is 1 (binary: the shortcuts below are exact)
@@ -782,7 +785,7 @@ ${young ? `      // young history (our design): on a fresh pixel the 1-spp sampl
       pixW = g.z * SP.pixScale + SP.pixOrtho;` : ''}
 
       // ---- tile stats
-      if (nWn > 0.0) { atomicMin(&wgMinG, bitcast<u32>(max(gAcc, 0.0))); }
+      if (nWn > 0.0) { atomicMin(&wgMinG, bitcast<u32>(max(gAcc, 0.0)) & 0x7FFFFFFFu); }   // (sign bit: as wgHi)
       var fl = 0u;
       if (vAcc > 1e-3 && vAcc < 0.999) { fl |= 1u; }
       if (vRaw < 0.999) { fl |= 2u; }
