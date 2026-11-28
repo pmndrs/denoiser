@@ -1,3 +1,4 @@
+_Open rows triaged 2026-11-28: see [TRIAGE-2026-11-28.md](TRIAGE-2026-11-28.md) (outcome tag in italics at the end of each row)._
 # Tasks: the shared board for agents on this project
 
 _Started 2026-10-24 (overnight run). Owner of this file's structure: the orchestrator
@@ -152,7 +153,7 @@ Status legend: `[ ]` open · `[~]` in progress (agent name) · `[x]` done (commi
       against feedback-on SVGF). Same-page rerun vs today's defaults (results/M2-M3.md): recurrent
       diffuse 38.44 dB mean vs SVGF 39.00 / A-SVGF auto 39.27, wins only `glossy`; weaker in disoccluded regions. 2.92 ms at 1080p (diffuse), over
       budget for diffuse + specular (5.22 ms). Left open: registry entry (below), budget,
-      M2 go/no-go vs native._
+      M2 go/no-go vs native._ _(triage 2026-11-28: TUNE, recurrent list)_
 - [x] recurrent-spec (a787b20, 25c80aa, 1b49e75, 6fa9274 + results) **T3 Recurrent specular** (virtual motion, lobe kernels), then the joint budget.
       _Implemented, provisional (SPEC v0/v0.1): virtual motion with curvature-corrected distance,
       confidence, clamp, α-space blend; M1's mirror over-blur and glossy-floor ghosting fixed
@@ -233,10 +234,10 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       (no `f0`, no in-denoiser demodulation), `dispatchBoth()` for two outputs._
 - [ ] Capture format: `*_hitt = 0` means both "miss" and "lobe not sampled"; SPEC C-4 treats
       0 as miss. If probabilistic lobe selection is ever captured, give "not sampled" its
-      own value (proposed: negative) — found by spec-author, owner CAPTURE-FORMAT (capture-io)
+      own value (proposed: negative) — found by spec-author, owner CAPTURE-FORMAT (capture-io) _(triage 2026-11-28: LATER)_
 - [ ] A-SVGF renderer contract (SPEC §4.6 S-8): the test bed's tracer must split primary
       visibility and shading, and re-shade requested pixels at the previous surface point
-      with the previous seed — found by spec-author, owner `examples/realtime-denoiser` (T0.3/T1.4)
+      with the previous seed — found by spec-author, owner `examples/realtime-denoiser` (T0.3/T1.4) _(triage 2026-11-28: LATER)_
 - [x] (e5e3932, recurrent: 1.03 ms → 0.96 ms both signals; SPEC v0.1 §10.3) M2 first step: time the 8-pass recurrent skeleton with trivial kernels at 1080p
       (SPEC §10.3 says the 4 ms target is at risk) — found by spec-author, owner T2
 
@@ -257,7 +258,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] A-SVGF re-shading (SPEC S-8) not built in T0.3: the tracer's 1-spp samples are already
       deterministic per (pixel, `u.frame`, signal salt) (`noisySeed` in `src/scene.ts`), so a
       `reshade` entry that evaluates a forward-projected pixel's sample with frame − 1's seed at
-      the current surface point is the missing piece. — found by testbed, owner T1.4
+      the current surface point is the missing piece. — found by testbed, owner T1.4 _(triage 2026-11-28: LATER)_
 - [x] (13dea6c, results) Test-bed sampling is white noise (PCG); the renderer contract in `sources/shadows-specular.md`
       asks for blue noise animated per frame. Add a `sampler=bluenoise` option before tuning
       spatial filters on it (provisional until then). — found by testbed, owner `examples/realtime-denoiser`
@@ -292,7 +293,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] `denoiser/ffx` (and therefore `denoiser/realtime`, which re-exports it) throws on import
       outside WebGPU (Node / SSR): `packages/denoiser-ffx/src/{shadows,reflections}.ts` read
       `GPUTextureUsage` at module load (`const STORAGE_TEX = …`). Make it lazy (a function or
-      numeric flags); `@pmndrs/denoiser-realtime` itself imports fine. — found by svgf, owner `packages/denoiser-ffx`
+      numeric flags); `@pmndrs/denoiser-realtime` itself imports fine. — found by svgf, owner `packages/denoiser-ffx` _(triage 2026-11-28: DONE, 3b113c7)_
 
 - [x] (8911a08, testbed-v1: `frames[i].lights` is part of v1) CAPTURE-FORMAT v1: per-frame lights. Test-bed captures move/resize the light (path
       `light`) and move the sphere (`object`); v0 has one capture-level `lights`, so the test
@@ -306,13 +307,13 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       entry falls back to per-signal classes when created for one signal); only replay
       exercises `DiffuseSpecularDenoiser.dispatchBoth` (identical PSNR, ~12 % cheaper at
       960×540). Share one instance across a denoiser's signal pairs in `src/main.ts` if live
-      timings of the joint path are wanted — found by wiring, owner `examples/realtime-denoiser`
+      timings of the joint path are wanted — found by wiring, owner `examples/realtime-denoiser` _(triage 2026-11-28: LATER)_
 - [ ] Windows: the runners (`examples/realtime-denoiser/run-headless.mjs`,
       `tools/rt-capture/run-headless.mjs`, shared `tools/rt-capture/lib/headless.mjs`) are
       untested there: Chrome discovery, headless WebGPU on D3D12, Browser.close / kill and
       temp-profile cleanup, `--serve` starting Vite. First run on the RTX machine:
       `--set=roundtrip`, then check `validate.mjs` and the round-trip numbers against
-      RESULTS.md — found by wiring, owner harness builder (report only)
+      RESULTS.md — found by wiring, owner harness builder (report only) _(triage 2026-11-28: SPRINT, W2)_
 
 - [x] recurrent (24ffe6f) **SVGF defaults from M1** (results/M1.md §4, 1080p test bed, blue noise): set
       `feedback: false` (+0.6…+2.6 dB diffuse on all 7 paths, FLIP −24…−44 %, energy loss
@@ -353,13 +354,13 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       vs `...&temporalAlpha=0.1` (same numbers); try `&antiLagNoiseFloor=3`. — found by results, owner `packages/denoiser-realtime`
 - [~] (svgf-antilag: with anti-lag v2 the specular young-history estimate is 3×3, joint variance 1.10 → 0.51 ms; cause = many specular pixels with n < 4 under motion take the 7×7/5×5 spatial path) Specular `variance` pass is 0.66 ms at 1080p (0.95 with anti-lag) vs 0.23 for diffuse
       (README measured 0.37 on the dev scene); worth a profile, it is the largest single
-      specular pass (M1.md §6). — found by results, owner `packages/denoiser-realtime`
+      specular pass (M1.md §6). — found by results, owner `packages/denoiser-realtime` _(triage 2026-11-28: REPLACED by D4)_
 - [ ] Windows: the standard capture set was regenerated with blue-noise sampling
       (2026-10-25 ~01:00, same names and sizes, `extra.testbed.sampling: "blue"`); copy the
-      new set before the native M1 replay. Old white-noise captures are obsolete. — found by results, owner harness builder (report only)
+      new set before the native M1 replay. Old white-noise captures are obsolete. — found by results, owner harness builder (report only) _(triage 2026-11-28: SPRINT, W3)_
 - [ ] `RT_REALTIME_SRC=<dir>` on the test-bed Vite server pins `denoiser/realtime` to a frozen
       `git archive` copy (examples/realtime-denoiser/vite.config.ts); use it for results runs while
-      someone edits the package. — found by results, owner any agent (FYI)
+      someone edits the package. — found by results, owner any agent (FYI) _(triage 2026-11-28: DONE, examples/realtime-denoiser/vite.config.ts:8)_
 
 - [x] (0715551, recurrent-spec: `recurrent` = both recurrent, `recurrent-svgfspec`, `recurrent-diffuse`, `recurrent-specular`; settings `r.` / `t.` / `d.` / `s.`) Register `recurrent` in `tools/rt-capture/src/denoisers.ts` (test bed + replay): the
       SVGF pattern works unchanged, options with `filter: 'recurrent'`: (1) `recurrent-diffuse`:
@@ -409,7 +410,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] Dev page vs test bed disagree for the recurrent filter: the dev page's direct point
       lights with hard shadows favour SVGF (luminance-weighted à-trous) by ~2 dB, the test
       bed's path-traced GI favours recurrent by ~0.5–1 dB. Tune recurrent on the test bed (or
-      captures), sanity-check on the dev page — found by recurrent, owner T1.5 / T3
+      captures), sanity-check on the dev page — found by recurrent, owner T1.5 / T3 _(triage 2026-11-28: TUNE, recurrent list)_
 
 - [x] (reviewer, `reviews/shadows-provenance.md`) Second review of the shadows PROVENANCE rows marked "yes" (pointers came from
       `sources/shadows-specular.md`, whose author read NRD README prose; the implementer re-read
@@ -427,7 +428,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       unfiltered r32float copies (T and out) that only inactive tiles need; pass 2 could read the
       history for taps landing in inactive tiles and drop one copy; `shader-f16` — found by shadows, owner T4 follow-up
 - [~] (shadows-v2, 67bcfd6, M4 §10.7: stand-in test `sh.light=directional` behaves; a real sun capture is still open, owner `examples/realtime-denoiser`) Shadows: directional-light path untested on images (no capture has a directional light);
-      add a sun to a test-bed path or a synthetic capture — found by shadows, owner `examples/realtime-denoiser`
+      add a sun to a test-bed path or a synthetic capture — found by shadows, owner `examples/realtime-denoiser` _(triage 2026-11-28: DONE, Sponza / Bistro sun captures)_
 - [x] (shadows-v2, 808177e) Shadows section in `packages/denoiser-realtime/README.md` (usage: `new ShadowDenoiser(device)`,
       `dispatch({ visibility, hitDistance, light }, guides, camera)`, options, M4 numbers); not written
       by the shadows agent because the README is being edited by the recurrent agent — found by shadows, owner `packages/denoiser-realtime`
@@ -487,12 +488,12 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       4.05 ms (−0.07 dB diffuse, +5 % flicker); `shader-f16` taps −0.11 ms but −0.2 dB on HDR
       input. Not tried: fold the (now 0.10 ms) prepass into pre-blur; half-res fast history
       (also the memory cut 105.5 → 93.5 B/px); temporal is the largest pass (1.20 ms, of which
-      the specular virtual fetch ≈ 0.45) — found by recurrent-spec, owner T2/T3 (whoever continues)
+      the specular virtual fetch ≈ 0.45) — found by recurrent-spec, owner T2/T3 (whoever continues) _(triage 2026-11-28: TUNE, recurrent list)_
 - [ ] Recurrent specular's remaining gap to A-SVGF auto is at mid/high roughness on
       static-camera paths (`light` / `object` r < 0.6: −0.9 / −1.8 dB) and in flicker under motion
       (+15…40 %); ~20 knobs moved it ≤ ±0.2 dB (results/M2-M3.md §5). Candidates not tried: a
       variance-guided (measured, not predicted) luminance weight in the blur, short-history +
-      wide spatial mode for r ≥ 0.35 — found by recurrent-spec, owner unassigned
+      wide spatial mode for r ≥ 0.35 — found by recurrent-spec, owner unassigned _(triage 2026-11-28: TUNE, recurrent list)_
 - [x] shadows-v2 (shadows agent, 2026-10-25 night; 72abd13, 090db19, 67bcfd6, 55d0827, c6734c6, 808177e, 03679f9):
       provisional (SPEC not reviewed). New defaults: kernel radius = mean of the occluder-sized and the
       H18 noise-sized radius (`noiseBlend` 0.5, `noiseRadius` 32), geometry-weighted 5×5 mean in the
@@ -507,7 +508,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       item 6 numbers (6a mostly resolved, 6b at target, 6c snap now costs −0.18 dB) — found by shadows,
       owner spec-author (SPEC.md §7, §12)
 - [ ] Shadows: a real directional-light (sun) path or capture in the test bed (today only the
-      `sh.light=directional` stand-in, M4 §10.7) — found by shadows, owner `examples/realtime-denoiser`
+      `sh.light=directional` stand-in, M4 §10.7) — found by shadows, owner `examples/realtime-denoiser` _(triage 2026-11-28: DONE, same as the sun-capture row above)_
 
 - [x] (spec-author, SPEC v0.2 §8 rewritten as built, §10, §12 items 1 and 6) Occlusion (M5) vs SPEC v0.1 §8, deviations for the spec author (fast test bed, 7 paths, mean pooled
       PSNR AO / SO; results/M5.md §4): (1) O-2 packing: one **r32float per signal** instead of one rgba16float
@@ -527,12 +528,12 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] Recurrent occlusion-only mode is only ~35 % cheaper than recurrent radiance diffuse (1.32 vs 2.02 ms
       at 1080p): geometry taps dominate. Untried levers: bilinear history instead of the 16-load Catmull-Rom
       (temporal 0.47 ms), 4-tap blur, fast history as r32float for a single signal (−8 B/px) — found by
-      occlusion, owner whoever continues M5
+      occlusion, owner whoever continues M5 _(triage 2026-11-28: TUNE, recurrent list)_
 - [ ] Windows harness / native occlusion: no new capture buffer (ao/so are derived from `*_hitt`), so the
       harness feeds `diffuse_hitt` / `specular_hitt` through native's own hit-distance normalization helper
       with its own parameters. Native's normalized AO is then on a different curve than our test-bed
       references (h/(h + 1 + 0.05·d), per-sample mean), so PSNR against our references is not a fair
-      comparison until probe P3 returns native's curve — found by occlusion, owner harness builder (report only)
+      comparison until probe P3 returns native's curve — found by occlusion, owner harness builder (report only) _(triage 2026-11-28: WINDOWS, N1)_
 
 - [x] (spec-author, SPEC v0.2 §4.1–4.6, §10, §12 item 2) SPEC deviations from anti-lag v2 (results/M1.md §12; for the spec author, SPEC §4.6 S-7b, §4.3,
       §4.5, §10.2, §10.3, §12 item 2): (1) λ's noise floor uses var δ × ΣK² of the composite
@@ -548,10 +549,10 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       reconstruction, unmeasured (no producer) — found by svgf-antilag, owner spec-author
 - [ ] `'off'` specular could use `spatialVarianceRadius: 1` too: +0.03 dB pooled (33.46 → 33.49) and a
       cheaper variance pass. Not changed (keeps `'off'` bit-identical); a defaults call — found by
-      svgf-antilag, owner `packages/denoiser-realtime` / Dennis
+      svgf-antilag, owner `packages/denoiser-realtime` / Dennis _(triage 2026-11-28: TUNE, specular list)_
 - [ ] Joint SVGF timings: `std1080-orbit` has 8 frames, so a warmed replay times frames where every
       pixel is younger than 4 frames (spatial-variance path); use the test-bed solo bench (orbit, 100
-      frames) or a longer capture for cost tables — found by svgf-antilag, owner results / rt-capture
+      frames) or a longer capture for cost tables — found by svgf-antilag, owner results / rt-capture _(triage 2026-11-28: SPRINT, T1)_
 
 - [x] (remeasure, results/REMEASURE-2026-10-25.md, package at 7782074; comments dda6596) **remeasure**: the SPEC v0.2
       re-measure items below in one pass at 1080p, 7 paths, one page per comparison, pinned to HEAD of
@@ -585,7 +586,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] The recurrent filter's cost depends on the bench scene: dev page 4.44 ms vs test-bed solo bench 3.99 ms
       (every pass 7–18 % higher on the dev page), while SVGF reads the same on both (4.02 / 4.00). The README /
       M2-M3 §4 budget table is on the dev page; re-time recurrent levers on the test-bed bench before citing
-      them against SVGF — found by remeasure, owner `packages/denoiser-realtime` README / results
+      them against SVGF — found by remeasure, owner `packages/denoiser-realtime` README / results _(triage 2026-11-28: TUNE, recurrent list)_
 
 - [x] (shadows-reset, ff04c8a; results/M4.md §11: frame 2 now above frame 1 overall in all 4 real-scene configs, +0.23 … +0.42 dB, was −0.73 … −1.24; 1080p 7 paths 38.12 / 29.05 / FLIP 0.0129 vs v2 37.11 / 28.57 / 0.0182; reset windows +1.40 std540 mean, +1.22 std1080-orbit; cost +0.07 … 0.14 ms, see the follow-up) ShadowDenoiser frame 2 after a reset is worse than frame 1 on the real scene in every configuration (−0.8 … −1.3 dB
       overall, −1.0 … −2.2 dB penumbra; FFX ahead at frame 2 on the wide shot). Repro: `examples/three-temporal`
@@ -604,10 +605,10 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] Shadows: anti-lag restarts in static penumbrae cost a −0.15 … −0.3 dB step at frame 5 on the real scene (v2 and
       v2.1; `antiLag: 0` is monotone) and keep static scenes below what the history could give (clamp off: 33.6 vs
       32.3 dB at frame 8, wide). Candidate: a window that also counts the history's own uncertainty,
-      σ·√(1/(A+1) + 1/25); risk: lag on moving shadows (screen on the 96-frame paths) — found by shadows-reset, owner shadows
+      σ·√(1/(A+1) + 1/25); risk: lag on moving shadows (screen on the 96-frame paths) — found by shadows-reset, owner shadows _(triage 2026-11-28: REPLACED by S1)_
 - [ ] Shadows: a plane-distance test on top of the normal test in the clamp window measured 0 dB on the test bed but
       +0.06 … 0.28 dB on the real scene (frame 16), for ~0.05–0.1 ms; revisit if the real scene becomes a tuning scene
-      (SPEC §12 item 7) — found by shadows-reset, owner shadows
+      (SPEC §12 item 7) — found by shadows-reset, owner shadows _(triage 2026-11-28: TUNE, shadows list)_
 - [x] (real-scene-motion, commits: three-temporal + results) Real-scene moving-camera numbers: scripted 64-frame camera
       path (`src/realtime/path.ts`, slow orbit + fast pan, `?path=orbit` on both realtime pages); `realtime-gi.html?path=orbit&ref=1`
       writes CAPTURE-FORMAT v0 captures with a converged reference per pose (`node run-realtime.mjs capture --set=moving`:
@@ -617,10 +618,10 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       input). results/M6-real-scene.md "Moving camera", examples/three-temporal/CAPTURES.md — found by m6
 - [ ] Real-scene captures: a BVH-traced specular signal (demodulated, true hit distance) in the capture mode instead of
       SSR, so the specular SVGF-vs-recurrent swap on `three-orbit` / `three-pan` can be told apart from SSR's input
-      (results/M6-real-scene.md "Moving camera") — found by real-scene-motion, owner `examples/three-temporal`
+      (results/M6-real-scene.md "Moving camera") — found by real-scene-motion, owner `examples/three-temporal` _(triage 2026-11-28: REPLACED by B2)_
 - [ ] Native NRD replay of `three-orbit` / `three-pan` (Windows harness; specular is not demodulated, AO reference is
       the extra `ao_ref` buffer, light is the equal-area sphere of a rectangular panel: examples/three-temporal/CAPTURES.md)
-      — found by real-scene-motion, owner harness builder
+      — found by real-scene-motion, owner harness builder _(triage 2026-11-28: WINDOWS, N3)_
 - [x] (m6-docs, `docs/site/guides/realtime-denoisers.mdx`, nav 27.5 after the FFX page; listed in `docs/README.md`) M6 docs
       page for `denoiser/realtime` + the `denoiser/three` realtime nodes (PLAN §7 M6; the guides live under
       `pmndrs.github.io/denoiser/docs/guides/`). Marked experimental, documents today's class defaults; every snippet
@@ -650,7 +651,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       `signal` (overloads) — found by m6-docs, owner `packages/denoiser-three`
 - [ ] three-temporal realtime pages: per-pass ms on the light realtime-shadows page read 2–3× the test bed (slow GPU clock);
       the same ShadowDenoiser reads 0.59 ms at 1080p on the busier GI page (test bed 0.55). For cost tables use the
-      split view (same clock for both) or a busier page — found by m6, owner any agent (FYI)
+      split view (same clock for both) or a busier page — found by m6, owner any agent (FYI) _(triage 2026-11-28: LATER)_
 - [x] (decided by Dennis 2026-10-25, q09: they stay local, `deployed: false`; SPEC §12 header) Deploying the experimental realtime pages (question for Dennis, one line for SPEC §12 "API items"):
       `three-temporal/realtime-shadows.html` / `realtime-gi.html` are in `examples/_shared/examples.json` with
       `deployed: false` (local `yarn examples` only) and in the three-temporal Vite build; flip `deployed` + add a shot when
@@ -679,11 +680,11 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] `bistro-move` shadows: shipped ShadowDenoiser 24.38 dB = the raw input (24.42), OIDN high 26.83 (E2b), FFX 19.65
       (scorecard); loses on dense geometry (23.1 vs raw 31.4 dB, bias +1.5 levels) from frame 0, so the spatial filter on
       Bistro's thin geometry under a small moving light, not lag. Also `golden-G4-pan-light-on` shadows −0.27 vs OIDN high
-      (light switching on). — found by e2b, owner shadows
+      (light switching on). — found by e2b, owner shadows _(triage 2026-11-28: TUNE, shadows list)_
 - [ ] Frame-0 (no history) AO and shadows on the asset scenes: OIDN high leads our first frame on AO in 8/8 real
       captures (+0.2…2.1 dB) and shadows on `three-knot-static` (+1.8) / `sponza-move` (+0.5) (E2b "Conclusion").
       Candidate: a stronger first-frame spatial pass for occlusion / shadows (recurrent's historyFixDense is the diffuse
-      analogue). — found by e2b, owner unassigned
+      analogue). — found by e2b, owner unassigned _(triage 2026-11-28: LATER)_
 - [x] (moving-shadows, d02613d e573a04 033a869 + docs commit; results/M4.md §12) **moving-shadows**: the rotating knot's shadow
       boiled with ours. Measured: knot captures `three-knot-static` / `-orbit` / `-still` (control), dynamic-region and boil
       metrics (compare.mjs, test bed). Cause: wide soft penumbrae boil whether the knot moves or not (anti-lag restarts in
@@ -697,16 +698,16 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       flip; `stabilizeBox` 0.03 or a higher anti-lag gain untested at 1080p); `thin` at 0.72 ms; dynamic-region flicker
       +2.5 % over FFX on the 16-frame std540-object replay. The anti-lag v3 candidates (MegaLights p.35 etc.) should be
       measured with the knot captures' boil and the frozen control, not only the dynamic region — found by moving-shadows,
-      owner shadows
+      owner shadows _(triage 2026-11-28: REPLACED by S2)_
 - [ ] Native SIGMA on `three-knot-static` / `three-knot-still` (Windows harness): compare boil (compare.mjs) — the
-      captures carry object motion for the knot (`static: false`) — found by moving-shadows, owner harness builder
+      captures carry object motion for the knot (`static: false`) — found by moving-shadows, owner harness builder _(triage 2026-11-28: WINDOWS, new N5)_
 - [ ] OIDN LDR route on 1-spp scalars brightens dark regions (E2-oidn-baseline "Inputs": shadows 19.3 vs 30.3 dB via
       HDR weights on std540-orbit, AO no better than noisy; an umbra at 0.11 came out 0.77). Check `Denoiser.denoiseTextures({ hdr: false })`
       on a float binary-dither image against native `oidnDenoise` (LDR, srgb on/off): LDR network behaviour, or the
       package's LDR texture path (float inputs skip the sRGB transfer upstream applies to linear LDR)? The E-2 adapter
-      routes scalars through the HDR weights meanwhile — found by e2, owner: OIDN package (`packages/denoiser-core`)
+      routes scalars through the HDR weights meanwhile — found by e2, owner: OIDN package (`packages/denoiser-core`) _(triage 2026-11-28: LATER, unclear: one native oidnDenoise LDR run on a float dither image would settle it)_
 - [ ] OIDN 3 real-time model (PLAN §1): when it lands in `denoiser/realtime`, register it in `tools/rt-capture` beside
-      `oidn` and score it on the E-2 captures/table (bar: A-SVGF with history, flicker ≤ ~0.004–0.006) — found by e2, owner unassigned
+      `oidn` and score it on the E-2 captures/table (bar: A-SVGF with history, flicker ≤ ~0.004–0.006) — found by e2, owner unassigned _(triage 2026-11-28: REPLACED by O3)_
 - [x] release audit → sources/nrd-releases.md (release auditor, rule 3b)
 - [x] public research 2022–2026 → sources/nrd-public-2022-2026.md
 - [x] change-magnitude audit → sources/nrd-change-magnitude.md (change auditor, rule 3c)
@@ -715,13 +716,13 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       SIGGRAPH 2025 p.35); Philippi et al. EGSR 2023 noise-vs-bias blend weight (CC BY); AMD GI-1.0
       asymmetric darken-fast / brighten-slow. Measure against v2.2 on knot captures + `light`/`object`
       with the dynamic-region and boil metrics. Implementer must not be the public researcher
-      (PROVENANCE rule-7 note). — orchestrator, owner: unassigned
+      (PROVENANCE rule-7 note). — orchestrator, owner: unassigned _(triage 2026-11-28: REPLACED by S1)_
 - [~] (svgf-cost, cffb00e: the cost goal is met another way, A-SVGF joint 4.31 → 3.81 ms byte-identically (results/SVGF-COST.md);
       neither lever below built: the MegaLights pass changes output and pipeline shape, Dolp et al.'s full text is still not
       obtained; our contiguous-tile result is the access-order lever measured (interleaved strided tiles were 1.8–3× slower at
       stride ≥ 4)) SVGF cost levers from public sources: single rotated sparse spatial pass only where relative
       variance is high (MegaLights); à-trous access reordering (Dolp et al. I3D 2024, full text not
-      yet obtained). — orchestrator, owner: unassigned
+      yet obtained). — orchestrator, owner: unassigned _(triage 2026-11-28: LATER)_
 - [x] (shadows, 1a2861a, results/SHADOWS-LOOK.md: not the stabilization: `uniformSnap: 'change'` (default since 255a06a, never measured with v2.2) leaves a grey veil next to fine shadow detail on moving cameras, Bistro edge sharpness 0.680 → 0.595, −0.68 dB; `stabilize: 0` changes sharpness ±0.002; fix `snapHardPx: 2` + `backfacePass`, flip proposed below) **Shadows v2.2 look** (Dennis, 2026-10-25, live `realtime-shadows.html`): no more boiling, but
       the look is worse than before (likely softer / smeared penumbrae from the output
       stabilization or the radius blend). Refine later: compare v2.1 / v2.2 / FFX side by side on
@@ -756,10 +757,10 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       floor half (output exactly 0) and, for the resolved reference, `refGuardFrac`; the output's guard fraction needs the
       payload. Proposal: an optional `ReplayDenoiser.payloads?()` returning the M7-8 payload texture (rgba32uint, 8 × f16)
       that the test bed / replay then reads. — found by testbed-v1, owner `examples/realtime-denoiser` + `tools/rt-capture`
-      (on request of m7-sh)
+      (on request of m7-sh) _(triage 2026-11-28: LATER)_
 - [ ] Specular SH payload for c = D_s·ω < 0: the test bed's `specular_sh_ref` keeps β = 2 there (exact and bounded,
       CAPTURE-FORMAT v1); SPEC M7-2 only defines c ≥ 0. If the denoiser's encode-on-load does something else for c < 0,
-      align one of the two (only matters for comparing against `specular_sh_ref`). — found by testbed-v1, owner m7-sh / spec-author
+      align one of the two (only matters for comparing against `specular_sh_ref`). — found by testbed-v1, owner m7-sh / spec-author _(triage 2026-11-28: LATER)_
 - [x] m8-translucency (7ba1871, 354e46c … 76c707c, 6491f81, 895dccb, a71881a; results/M8.md) **M8 steps 2, 3, 5**:
       `ShadowDenoiser({ translucency: true })` (wide path 6 storage textures / 80 B/px, packed 4 / 88 B/px), `realtimeShadows({ translucency })`,
       registry `shadows-translucent`, page `three-temporal/realtime-glass.html`. Gate: T ≡ 1 → v byte-identical to v2.2 on 7 paths +
@@ -787,21 +788,21 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] Shadows (opaque): rgba16float history stores truncate on the M5 Pro (LESSONS, m8), so v's history (re-stored every frame
       with weight A/(A+1)) may carry a small negative bias in penumbrae (estimate up to ~0.5 ulp × (A+1) ≈ −0.002 … −0.004 at
       A = 15). Measure: r32float v history or a +0.5 ulp compensation, on the 7 paths and the knot captures — found by
-      m8-translucency, owner shadows
+      m8-translucency, owner shadows _(triage 2026-11-28: DONE, f16Rounding option)_
 - [ ] M8: static coloured penumbrae boil more than the grey baseline (`v1-glass-still` static-penumbra boil 0.012 vs
       `shadows-lumt` 0.009; the opaque v channel is at v2.2's level): τ's own noise in coloured penumbrae. Candidates: a
       longer τ history where the clamp doesn't fire, S stabilization without S's anti-lag in static regions, a per-channel
-      box gate. Dennis to judge the look on `realtime-glass.html` first — found by m8-translucency, owner shadows
+      box gate. Dennis to judge the look on `realtime-glass.html` first — found by m8-translucency, owner shadows _(triage 2026-11-28: TUNE, shadows list)_
 - [x] (spec-author, 8f578d0: listed, `deployed: false`, id `three-temporal-realtime-glass` as its `mountShell` uses; the capture half is split into the next item) `examples/three-temporal/realtime-glass.html` (M8 step 5, a71881a) is not in `examples/_shared/examples.json` (listing
       policy, SPEC §12 item 9) and has no captures yet (a `glass` capture set with per-pose references would let
       compare.mjs score it like the knot) — found by m8-translucency, owner orchestrator / three-temporal
 - [ ] A `glass` capture set with per-pose references for `examples/three-temporal/realtime-glass.html` (static and
       `?moving=1`), so compare.mjs scores it like the knot captures (boil, dynamic region, tint) — split from the listing
-      item by spec-author, owner three-temporal
+      item by spec-author, owner three-temporal _(triage 2026-11-28: LATER)_
 - [ ] M8 temporal-pass cost (results/M8.md §6): +0.11 ms full screen with no transmittance (τ history taps + store, output
       store), +0.04 for the raw T tile, +0.22 in tiles with glass (per-channel 5×5 stats + normal tile). Levers: skip the τ history
       taps where last frame's tile flags say τ ≡ 1 (dilated for motion), τ stats only for pixels with lit attenuated taps, a
-      cheaper τ history format; target ≤ 0.9 ms on the glass paths (M5 Pro guide) — found by m8-translucency, owner shadows
+      cheaper τ history format; target ≤ 0.9 ms on the glass paths (M5 Pro guide) — found by m8-translucency, owner shadows _(triage 2026-11-28: REPLACED by S3)_
 - [x] (spec-author, 8f578d0: comment fixed; it also notes the page's own `antiLag` default `'off'` vs the package's `'auto'`) `packages/denoiser-realtime/dev/main.ts` header comment still says `filter=recurrent&signal=both` defaults to "recurrent
       diffuse + SVGF antiLag 'auto' specular"; since 6be4f23 it runs both signals recurrent (pass `specularFilter=svgf` for the
       mix). Comment only — found by apply-decisions, owner package dev page (M7 agent's file)
@@ -812,7 +813,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       apply-decisions, owner Dennis / occlusion
 - [ ] Real-scene pages: `realtime-gi.html`'s AO (`realtimeOcclusion()` with class defaults) switched from recurrent to SVGF
       `'auto'`, so results/M6-real-scene.md's AO rows labelled "default" describe the old default — found by apply-decisions,
-      owner results / three-temporal (FYI). (The occlusion-antilag-off flip to `'off'` was reverted: the class default is `'auto'` = M6's `occlusion-svgf-auto` rows.)
+      owner results / three-temporal (FYI). (The occlusion-antilag-off flip to `'off'` was reverted: the class default is `'auto'` = M6's `occlusion-svgf-auto` rows.) _(triage 2026-11-28: LATER)_
 - [x] (spec-author, 546c777: SPEC §8.5 as-built table (a)–(i), measured results, cost / memory in §8.5.5, §9, §10.3) **SPEC §8.5 deviations from the M7 build** (results/M7.md §8) — found by m7-sh, owner spec author:
       (a) M7-5: the à-trous luminance weight evaluates every tap's payload at the **centre's** direction (normal, or
       the dominant direction for specular), not the tap's own (cheaper, +0.01–0.02 dB dev page); temporal and
@@ -831,13 +832,13 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [~] (distance-long: option `f16Rounding` built in 73358ce for SVGF, recurrent, shadows and the occlusion normalizer; measured per filter in results/DISTANCE-LONG.md §3.3 / §6; flip proposed for SVGF + recurrent under target D, shadows keep 'store' because truncation cancels part of their bright penumbra bias) **Plain SVGF loses ~0.1–0.16 dB to f16 truncation** on Metal: `rgba16float` storage writes round toward zero
       (LESSONS), `pack2x16float` to nearest. A half-ulp bias before each store (or packing by hand) is likely a free
       gain for every rgba16float history/ping-pong in the package (SVGF, recurrent, occlusion, shadows); measure per
-      filter, it breaks bit-identity. — found by m7-sh, owner svgf / filter owners
+      filter, it breaks bit-identity. — found by m7-sh, owner svgf / filter owners _(triage 2026-11-28: TUNE, diffuse list)_
 - [ ] **SVGF `antiLag` default is now `'auto'` (64a1123, Dennis q02)**: everything that relied on the implicit default runs
       `'auto'` now: registry `svgf`, `svgf-diffuse`, `svgf-specular`, `svgf-plain`, `svgf-plain-smooth` (so `svgf` = `svgf-auto` in
       new runs; pin `antiLag: 'off'` there if the ids should keep their meaning), and `OcclusionDenoiser({ filter: 'svgf' })`
       (its own defaults pass no `antiLag`). `svgf-sh` pins `'off'`. — found by m7-sh, owners registry / occlusion.
       _SPEC: §4.5 / §4.6 / §8.3 / §12 item 2 show the `'auto'` default and the reverted occlusion `'off'` since v0.5 (546c777); the registry part stays open._
-      _Occlusion part: settled. `'off'` was tried as the occlusion default and reverted (results/OCCLUSION-ANTILAG.md), so `OcclusionDenoiser` inherits `'auto'` on purpose._
+      _Occlusion part: settled. `'off'` was tried as the occlusion default and reverted (results/OCCLUSION-ANTILAG.md), so `OcclusionDenoiser` inherits `'auto'` on purpose._ _(triage 2026-11-28: DONE, tools/rt-capture/src/denoisers.ts pins svgf to antiLag "off")_
 - [x] (reviews/nrd-review-targets-review.md) **Clean review of `sources/nrd-review-targets.md`** (c94934a): all 8
       targets, the evaluation agreement and the no-action list pass; no redactions; the five public references check
       out. Implementers may read it. Non-blocking notes for the evaluator: entry 1 says to test the recurrent option
@@ -914,7 +915,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       `historyFix: 'spatial'` (6 dispatch). — found by t1, owners svgf / recurrent / testbed
       **(e) fixed** with the q19 flip (`recurrentPassCount`: 6 with `'spatial'`, 7 with `'mips'`, one fewer for occlusion);
       **(c) and (d) done** (t1b, results/T1b-spatial-repair.md: cause, `historyFixDense` proposal, reveal paths `rv-*`
-      and the fixed-set scorer `data/t1b-reveal.mjs`).
+      and the fixed-set scorer `data/t1b-reveal.mjs`). _(triage 2026-11-28: TUNE, diffuse list)_
 - [x] (bistro-sponza; commits ab3f4d7, f96caa0, 1303313 + results) **Bistro and Sponza as scoring scenes** (SPEC §12
       item 7): `realtime-gi.html?scene=sponza|bistro` (models loaded by path from outside git, `$RT_SCENE_ASSETS`, default
       `examples/three-temporal/scene-assets` (Git LFS since 2026-10-26); Sponza = Cryengine Limited License, Bistro = CC BY 4.0), sun + local
@@ -927,14 +928,14 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       raw 1-ray input 24.42 dB pooled / FLIP 0.017 beats `shadows` 22.69 / 0.050 and `ffx-shadows` 19.65 / 0.109; ours
       already loses at frame 0 (spatial blur of near-hard edges) and trails the moving edges (bias +0.058). Penumbra
       and dynamic region are fine (13.7 vs 8.1, 13.3 vs 9.8). Repro: `mode=replay&capture=bistro-move&denoiser=shadows`
-      (results/scenes-bistro-sponza.md) — found by bistro-sponza, owner shadows
+      (results/scenes-bistro-sponza.md) — found by bistro-sponza, owner shadows _(triage 2026-11-28: TUNE, shadows list)_
 - [ ] SVGF / A-SVGF temporal noise on heavy-tailed GI: diffuse boil 1.7× (Sponza) / 2.3× (Bistro) the reference's own,
       AO 1.9× / 2.7×, where the corner and the test bed stay below the floor; recurrent is calm but −0.6…1.1 dB diffuse,
       −4…5 dB AO. Candidate for an option (rule 9), scored with `score-captures.mjs` boil on `sponza-*` / `bistro-*`
-      (results/scenes-bistro-sponza.md) — found by bistro-sponza, owner svgf
+      (results/scenes-bistro-sponza.md) — found by bistro-sponza, owner svgf _(triage 2026-11-28: REPLACED by D2)_
 - [ ] (shadows, results/SHADOWS-MOTION.md: `rotationStep: 0` measured: static-penumbra boil −6 % on the 11 real captures (sponza-move −10 %, bistro-move −14 %, knot −22 %), motion-compensated boil −13 %, ±0.02 dB; part of the proposed flip below) (shadows, measured in results/SHADOWS-LOOK.md: v22 +8…23 % over FFX at +3.7…5.2 dB static-penumbra PSNR, v2.1 was +18…32 %; `bfsh2` adds 1–3 %, `noiseCap` 5–18 %; not fixed, `rotationStep: 0` untested on the sun captures) Shadows: static-penumbra boil 8–23 % above FFX's under the wide sun penumbrae of Sponza / Bistro (ours still
       +3…5 dB penumbra PSNR); the corner and test bed show ours level or lower. Look at it with any boil work on
-      shadows (results/scenes-bistro-sponza.md) — found by bistro-sponza, owner shadows
+      shadows (results/scenes-bistro-sponza.md) — found by bistro-sponza, owner shadows _(triage 2026-11-28: REPLACED by S1 + S2)_
 - [ ] Native NRD replay of the Bistro / Sponza captures (Windows harness): `sponza-orbit|pan|move`,
       `bistro-orbit|pan|move` (copy from the M5 Pro's `tools/rt-capture/captures/`, 19.7 GB; or regenerate with
       CAPTURES.md "Bistro and Sponza", which needs the two models placed by hand). Notes for the harness: `lights[0]` is
@@ -942,7 +943,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       where it is a `sphere` that **moves every frame** (use `frames[i].lights`); `sponza-move` has object motion
       (`static: false`); specular is SSR, not demodulated (`demodulation.specular: "none"`); AO reference is the extra
       `ao_ref` (ĥ = h/(h + 1 + 0.05·(−viewz))). Score with `compare.mjs` + `score-captures.mjs` like ours — found by
-      bistro-sponza, owner harness builder
+      bistro-sponza, owner harness builder _(triage 2026-11-28: WINDOWS, N3)_
 - [x] (shadows: correction note under M4 §10 item 1) **Doc/code mismatch, shadows radius formula** (found while writing SPEC v0.5 §7.5): SPEC v0.2 §7.5 and results/M4.md
       §10 write `R = ½·0.75·W·shrink + ½·32 px·E` (noise term unscaled); `shadowSpatialWgsl` blends first,
       `R = lerp(lightSize·g, 32 px·E, noiseBlend)`, then multiplies by `radiusScale` 0.75 × `lerp(1, historyShrink, A/maxHistory)`
@@ -979,7 +980,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       kept variant (fresh pixels keep the noise radius; capping them cost the reset windows 1.5–4.8 dB at frame 0, the
       occluder radius there is one sample and the 3×3-tile minimum). `minRadius: 0.5` + `mergeMin: false` win the 960×540
       replays (+2.3 dB `bistro-move`) but lose 0.16 dB at 1080p (`thin` −0.57). Candidate: a hard-edge test from the raw
-      5×5 (a step with agreeing sides, not noise) instead of E or the tile minimum — found by shadows, owner shadows
+      5×5 (a step with agreeing sides, not noise) instead of E or the tile minimum — found by shadows, owner shadows _(triage 2026-11-28: TUNE, shadows list)_
 - [x] (shadows, 9c00359: `edgeSharpness` in compare.mjs, reproduces 0.595 / 0.680 within 0.01; per region in `tools/rt-capture/shadow-regions.mjs`) compare.mjs: an edge-sharpness column (mean |∇out| / |∇ref| where |∇ref| > 0.1; results/SHADOWS-LOOK.md) —
       boil and PSNR barely see the `'change'` veil, sharpness does (0.680 vs 0.595) — found by shadows, owner results
 - [x] (shadows, flip commit) `packages/denoiser-realtime/README.md` shadows options: `snapHardPx`, `backfacePass`, `noiseCap`,
@@ -1027,23 +1028,23 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       `m8-glass-moving` gains +0.08 / +0.09 dB (visibility / shadow-rgb) but its static-penumbra boil rises +6.4 / +6.5 %
       (above the reference's and the old default's; the opaque path showed −1 %); `m8-glass-still` +0.16 / +0.11 dB, boil
       +2.6 %. Only `stepTest` / `edgeBox` / `rotationStep: 0` reach the translucency path. Split which one, and pin it off
-      for `translucency: true` if it is one of them — found by apply-decisions, owner shadows
+      for `translucency: true` if it is one of them — found by apply-decisions, owner shadows _(triage 2026-11-28: TUNE, shadows list)_
 - [ ] Shadows: move the history along the shadow's motion under a moving light instead of dropping it (`lightMotion`'s
       better form): shadow motion vectors from the blocker and light positions (Zeng et al. 2021, TRMV §4.1 Eq. 3); we have h
       and the light per occluded sample, so the blocker point is known for a sphere or directional light. Measure on
       `sm-hard-light`, `sm-sun-light`, `bistro-move`, std540-light (results/SHADOWS-FOLLOWUPS.md §3) — found by shadows,
-      owner shadows
+      owner shadows _(triage 2026-11-28: LATER)_
 - [ ] Shadows `horizonSnap`: check per pixel whether its static-penumbra boil rise on the moving-camera Bistro / Sponza
       captures (+22 % bistro-orbit, below the reference's own) comes from guide normals that disagree with the renderer's
-      horizon test (SH-7), e.g. by replaying with `normal_geom` where the capture has it — found by shadows, owner shadows
+      horizon test (SH-7), e.g. by replaying with `normal_geom` where the capture has it — found by shadows, owner shadows _(triage 2026-11-28: LATER)_
 - [ ] Shadows: quality after a light stops (results/SHADOWS-MOTION.md hold check): 15 frames after a moving sun returns, 2.7 dB
       below the frozen control at the same frames (hard light 1.0 dB); camera / occluder paths recover fully. Anti-lag
       restarts leave short histories; measure the anti-lag v3 candidates (below) on `sm-sun-light` / `sm-hard-light` holds —
-      found by shadows, owner shadows
+      found by shadows, owner shadows _(triage 2026-11-28: REPLACED by S1)_
 - [ ] Test bed: the `sh.light=directional` stand-in hands over the direction from the world origin; the test bed renders a
       sphere light, so per-pixel directions differ (up to 0.03 rad on `sm-sun-*`, distance 100). Filtering doesn't notice,
       analytic terms do (`terminatorAnalytic`). A true directional light in the test bed (the open sun item above) would
-      remove the caveat — found by shadows, owner `examples/realtime-denoiser`
+      remove the caveat — found by shadows, owner `examples/realtime-denoiser` _(triage 2026-11-28: LATER)_
 - [x] reflection-motion (5053015 test bed, 409be4f + 222bec2 options, docs commit) **Review target 2 / target D (c): isolated reflection-motion tests.**
       Reflect build + 16 `rm-*` paths (plane / convex / concave / rippled mirrors, grazing; camera-, reflected-object- and
       reflector-only motion, stop / hold, cut, roughness sweep), an independent CPU oracle of the markers' mirror images
@@ -1066,7 +1067,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] `src/capture.ts` `isStatic` looks only at the movable sphere (marker 1 in the reflect build): reflect-build captures
       with a moving mirror (`rm540-refl-turn`) or marker 2 are written `static: true`. No consumer reads the flag
       today; fold `FrameState.reflect` (reflector pose, marker 2) into the test when it matters — found by
-      reflection-motion, owner `examples/realtime-denoiser`
+      reflection-motion, owner `examples/realtime-denoiser` _(triage 2026-11-28: LATER)_
 - [x] (timing evaluator, 69676e5; [results/REMEASURE-2026-10-26.md](results/REMEASURE-2026-10-26.md)) _10-25 protocol at
       f649a50, 9 clean runs per config: joint A-SVGF default **4.40 ms** (`youngNormalPower: 16` +0.28 ms / +6.8 %; exactly the
       4 ms + 10 % edge), recurrent default **4.06** (`'spatial'` + dense 4 +0.17 vs `'mips'`, T6 +0.02), SVGF `'off'` 3.86;
@@ -1085,10 +1086,10 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] **Doc mismatch, native/results/ROUND3.md §3 (P6)**: the bullet "RELAX-SH SG resolve is native's best on
       `v1-bumpy`" contradicts the table above it, where REBLUR-SH colour at A = 0.01 scores 33.34 vs RELAX-SH SG 33.09 on
       `v1-bumpy` (RELAX-SH SG is best in the bump region, 30.98, and the "+3.3 dB over native's best" headline uses
-      33.34). SPEC v0.6 §8.5.5 quotes the table. — found by spec-author, owner harness builder
+      33.34). SPEC v0.6 §8.5.5 quotes the table. — found by spec-author, owner harness builder _(triage 2026-11-28: LATER)_
 - [ ] README (`packages/denoiser-realtime`): document the specular options `reflectionHitTest` and
       `reflectionReprojection` ('virtual' measured as a loss; 'dual' for glossy mirrors under camera motion), their cost
-      and the rule-9 result (results/REFLECTION-MOTION.md §6) — found by reflection-motion, owner `packages/denoiser-realtime`
+      and the rule-9 result (results/REFLECTION-MOTION.md §6) — found by reflection-motion, owner `packages/denoiser-realtime` _(triage 2026-11-28: SPRINT, new row)_
 
 - [x] (t6, a7ef4a8 + docs; [results/T6-boundaries.md](results/T6-boundaries.md)) **Review target 6: silhouettes, thin
       objects, surface boundaries.** _Boundary region added (test bed `boundary` / `boundary-young` / `boundary-temporal`,
@@ -1131,7 +1132,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] **Recurrent virtual distance error: far image leads on `rm-cam-plane`** (results/T6-boundaries.md §7): 5.3 px ahead
       with `virtualHitTest` (5.6 without); the footprint is self-consistent, so the R-9 distance itself is off: the fast
       ĥ that sizes it blends the marker's and the background's distances at the image edge. Candidate: size R-9 from the
-      pixel's own (un-blurred) ĥ or a min-distance over the 3×3. — t6, owner recurrent
+      pixel's own (un-blurred) ĥ or a min-distance over the 3×3. — t6, owner recurrent _(triage 2026-11-28: TUNE, recurrent list)_
 - [x] (orchestrator: README SVGF options, recurrent options and shadows options now list them) **Doc/code mismatch, README (`packages/denoiser-realtime/README.md`) misses T6's options** (found writing SPEC v0.7):
       the recurrent defaults changed in f649a50 (`normalThreshold` 0 → 0.95, `normalTest` `'center'` → `'relative'`,
       `virtualHitTest` false → true; `OcclusionDenoiser`'s recurrent mode keeps 0 / `'center'` / false), but the README's
@@ -1143,7 +1144,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       "+4 B/px per signal at 1/9 resolution (two rg32uint per signal)", but `src/svgf.ts` allocates two rg32uint textures
       per signal at the gradient resolution ⌈W/3⌉ × ⌈H/3⌉, i.e. 16 B per stratum ≈ 1.8 B/px per signal (anti-lag v2's own
       state is the 4 B/px). SPEC v0.7 §4.6 / §10.2 quote the allocation and point here; the T3 line needs a check or a
-      correction note. — found by spec-author, owner results (T3) / svgf
+      correction note. — found by spec-author, owner results (T3) / svgf _(triage 2026-11-28: LATER)_
 
 - [x] (svgf-cost, cffb00e + docs; [results/SVGF-COST.md](results/SVGF-COST.md)) **SVGF cost: shipped A-SVGF joint default back under
       the 4 ms guide** (brief: it sat at 4.40 = the guide's edge after `youngNormalPower: 16`). Same-session clean bench (M5 Pro,
@@ -1157,7 +1158,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       occlusion A-SVGF 2.67, + q26 3.97; same-session baselines 4.31 / 3.80 / 2.84 / 4.49), §10.2 (`outputAliasing` built:
       140 → 124 B/px joint `'auto'`; SPEC's "132 → 124" counts one signal; young flags +0.06 B/px), §12 item 4 (c) status and
       item 20 (q26 now fits). Native round 4 should re-time `svgf-auto` (ratio was 1.18× at 4.40-equivalent cost). — found by
-      svgf-cost, owner spec author / harness
+      svgf-cost, owner spec author / harness _(triage 2026-11-28: LATER)_
 - [x] (orchestrator, applied 2026-10-27; byte checks on std540-orbit: svgf-auto and occlusion-svgf-auto identical before/after; the SH payload keeps false (can't alias), OcclusionDenoiser pins false (not verified there); denoiser/three copies every output into its own texture, so the changing texture object is safe; run-realtime gi checks pass) **Config proposal (orchestrator): `outputAliasing: true` as the SVGF default** (radiance payload; results/SVGF-COST.md §4–5).
       Dennis decided SPEC §12 item 4 (c) "if it measures clean": byte-identical outputs, cost ±0, −16 B/px joint (140 → 124).
       The only behaviour change: the returned texture is one of the à-trous ping-pong textures (the same object every frame
@@ -1167,7 +1168,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       orchestrator → `packages/denoiser-realtime`
 - [ ] SVGF SH payload (`svgf-sh.ts`, payload 'sh') has the same à-trous structure (16 B/px f16 ping-pong + a detail normal):
       the contiguous workgroup tiles and the shared depth weight should carry over byte-identically (packed colours are already
-      u32 there). Not done (the SH payload is not a shipped default). — found by svgf-cost, owner `packages/denoiser-realtime`
+      u32 there). Not done (the SH payload is not a shipped default). — found by svgf-cost, owner `packages/denoiser-realtime` _(triage 2026-11-28: LATER)_
 
 - [ ] (dropout-guard, 2026-10-28, v1 bd8110a: Dennis asked for a mirror fix that leaves clean input alone) **Option
       `dropoutGuard` (recurrent, specular), default false, built.** Default WGSL byte-identical to HEAD (temporal and history-fix
@@ -1189,7 +1190,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       Still opt-in. Ablation (tune `dropoutParts`): keeping the virtual tolerances strict does not remove the two
       losses (−1.48 / −1.25 dB); they come from the detector / history fix, while the SSR gain needs the relaxed hit
       test. Stopped (rule 8). Open: Dennis to decide whether to keep it as an SSR-only opt-in; workbench motion review
-      (orbit, guard on vs off) since nothing measures SSR ghosting.
+      (orbit, guard on vs off) since nothing measures SSR ghosting. _(triage 2026-11-28: REPLACED by R4)_
 
 - [ ] (orchestrator, 2026-10-28, Dennis) **Restart reflections from the reflection bench; match FFX first.** Ben's PR #35228
       work is paused: his scene's boil is three's stochastic SSR march (per-frame step noise + thickness gate 0.03),
@@ -1199,7 +1200,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       **dropoutGuard paused** (opt-in, default off, tuned on Ben's scene: don't build on it). Findings, the "taint" check
       (no default changed this session) and the phased plan (0: bench into this branch + headless runner + metrics +
       timings; 1: find the gap to FFX on traced input; 2: hybrid-aware input contract; 3: beat FFX) are in
-      [results/REFLECT-BENCH.md](results/REFLECT-BENCH.md).
+      [results/REFLECT-BENCH.md](results/REFLECT-BENCH.md). _(triage 2026-11-28: REPLACED by R2, R1, R4)_
 - [~] (wgsl-sgm session, 2026-11-18, branch `feat/wgsl-sgm-v2`, merged 2026-11-25) **OIDN WGSL runtime: subgroup-matrix
       kernel v2** (pathtracer P5 "coop-matrix denoiser"; not the realtime denoiser, listed here because the Windows
       machine reads this board). Done on the Mac: generic M x N x K / type kernel, several subgroups per workgroup via
@@ -1209,7 +1210,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       **Open, Windows RTX 3060:** run `dawn-net.mjs` on Vulkan (fp16 f16 -> f32 16x16x16 tensor cores vs the portable
       kernel, 720p / 1080p, per-layer profile, max |Δ| vs the fp32 oracle), retune the 16-wide tiling, then propose
       whether `subgroupMatrix: 'auto'` should take fp16 models on f16 -> f32 configs (today: fp32 models only). Steps in
-      `docs/specs/runtimes.md` "Subgroup matrices on Windows". — owner unassigned (packages/denoiser-wgsl)
+      `docs/specs/runtimes.md` "Subgroup matrices on Windows". — owner unassigned (packages/denoiser-wgsl) _(triage 2026-11-28: WINDOWS, N4)_
 
 ## Probes for the Windows harness
 
@@ -1258,7 +1259,7 @@ harness builder runs them and returns images/metrics only.)_
       `-cam-convex`, `-cam-concave`, `-cam-plane-r10`. Compare outputs: the marker images against the path's oracle
       positions (`src/reflect-oracle.ts`; frame index = path frame), trails behind the moving marker and the turning
       mirror's far image, duplicates, lag at r 0.1. Question: does native show A-SVGF's 3–6 px zero-parallax trails, or
-      the recurrent filter's leading ghost? — reflection-motion, owner harness builder
+      the recurrent filter's leading ghost? — reflection-motion, owner harness builder _(triage 2026-11-28: WINDOWS, N2)_
 - [x] (answered 01c9292, native/results/ROUND3.md §3: ours `svgf-sh-auto` +3.3 / +4.2 dB over native's best readout, native band energy 0.14–0.34, cost 1.68× REBLUR-SH; folded into SPEC v0.6 §8.5.5, e594d0e — spec-author) **P6: native SH variants on directional captures** (SPEC v0.3 §8.5.7, M7-13). Captures: CAPTURE-FORMAT v1 `bumpy`
       and two standard paths with `diffuse_dir` / `normal_geom`. Run `REBLUR_DIFFUSE_SH` and `RELAX_DIFFUSE_SH` (input packed
       by native's front end from `diffuse` + `diffuse_dir`). Return (a) the colour-extraction output scored against
@@ -1276,7 +1277,7 @@ harness builder runs them and returns images/metrics only.)_
       `youngNormalPower=16` vs default (T1 candidate awaiting a quiet-GPU cost check); (3) P6 / P7 after
       rewriting `--set=v1`. Jitter units: confirmed (pixel units, PHASE4-5.md). (4) after those: native replay of the six Bistro / Sponza captures
       (models now in git LFS, 1a3dc42; copy the 19.7 GB of captures over the NAS or regenerate them per CAPTURES.md
-      "Bistro and Sponza"; `lights[0]` is directional on sun captures and a per-frame moving sphere on `bistro-move`). — orchestrator
+      "Bistro and Sponza"; `lights[0]` is directional on sun captures and a per-frame moving sphere on `bistro-move`). — orchestrator _(triage 2026-11-28: WINDOWS, N1)_
 
 - [x] (distance-long, 73358ce + docs; [results/DISTANCE-LONG.md](results/DISTANCE-LONG.md)) **Review target D: distance information degrading over long histories** (Dennis, 2026-10-26; lead = a public
       blog's "what", relayed by Dennis, no code or technique: distance feeds both filtering and reflection tracking,
@@ -1319,12 +1320,12 @@ harness builder runs them and returns images/metrics only.)_
       tools/rt-capture/captures, 2.0 GB), build the loops and run the probe matrix on the RTX machine: commands in
       results/DISTANCE-LONG.md §8. Expected if D3D12 rounds f16 stores to nearest: `'store'` = `'nearest'` byte for byte,
       the §3.3 deltas and the g decay vanish, recurrent's contact ĥ inflation and Bistro's arrive − hold shadow gap
-      remain. — found by distance-long, owner: Windows harness builder (native round 4)
+      remain. — found by distance-long, owner: Windows harness builder (native round 4) _(triage 2026-11-28: WINDOWS, new N6)_
 - [ ] Recurrent ĥ re-blur (results/DISTANCE-LONG.md §3.2 / §4): the post-blur output is the next history, so ĥ settles
       +12 … +34 % above its raw mean in contacts and caps the blur radius (c_h·hDenorm(ĥ)) that much wider there. Candidate
       (our design, option): keep the temporal (unblurred) ĥ as the history's ĥ, or a separate unblurred ĥ, A/B on
       contacts and specular pixelation. Recurrent is not a default, so low priority. — found by distance-long, owner
-      recurrent owners
+      recurrent owners _(triage 2026-11-28: TUNE, recurrent list)_
 - [x] (shadows follow-ups, results/SHADOWS-FOLLOWUPS.md §5: reproduced on the pre-q21 defaults the probe ran, arrive − hold +0.30 / +0.28 dB window-mean; with the shipped q21 defaults +0.05 / +0.06 dB, sharpness 0.775 vs 0.768: the gap was in the umbra class and q21 closed it; residual in lit / penumbra too small for a pass change, nothing built) Shadows on a still camera learn g slowly in rarely occluded pixels (results/DISTANCE-LONG.md §3.4): the same Bistro
       view settles +0.27 dB / edge 0.821 vs 0.806 better after a 48-frame walk than from a reset, and the reset hold closes
       only 0.09 dB of the gap in 384 frames (the sun's g = h is camera-independent, so the walk carried it in). Candidate:
@@ -1401,15 +1402,15 @@ harness builder runs them and returns images/metrics only.)_
 - [ ] Bistro AO still boils at 2.1× the reference's with `normalTest: 'soft'` (0.0082 vs 0.0039; 8 frames of soft history
       reach 0.0077, results/SVGF-FOLLOWUPS.md §3.2). Not yet attributed: resets the soft retry can't keep (plane test,
       cos < 0.5), 3×3-fallback pixels (equal-weight history at full length), young-pixel treatment. Next step: split the
-      remaining boil by reset cause on bistro-orbit (as §2.2 did for the light leak). — found by svgf-followups, owner svgf
+      remaining boil by reset cause on bistro-orbit (as §2.2 did for the light leak). — found by svgf-followups, owner svgf _(triage 2026-11-28: REPLACED by D2 + D6)_
 - [ ] SVGF specular `antiLagGain` gated by camera motion: gain 2 is +0.41 dB specular on the 7 moving 1080p paths
       (+0.80 on 4096-spp glossy) but +49 % settled-pixel boil on the still `light` window and three-knot-static; a gain
       that applies only where the view moves (parallax / motion length) might keep the first without the second.
-      Lead, not built (results/T3-light-changes.md §4.2, §6). — found by t3, owner `packages/denoiser-realtime`
+      Lead, not built (results/T3-light-changes.md §4.2, §6). — found by t3, owner `packages/denoiser-realtime` _(triage 2026-11-28: TUNE, specular list)_
 - [ ] Recurrent: colour changes linger 32 / 40 frames (luminance-only detector, fast history and clamp; A cap 31); a
       lower `antiLagCurrentSigma` (1.5) speeds brightness steps (18 → 12 frames) but adds +30…56 % boil and doesn't see
       colour. Chroma moments in the current-frame detector (the specular path already accumulates rgb moments) would be
-      the analogue of `antiLagChroma`. Not built (recurrent is opt-in). — found by t3, owner recurrent
+      the analogue of `antiLagChroma`. Not built (recurrent is opt-in). — found by t3, owner recurrent _(triage 2026-11-28: TUNE, recurrent list)_
 
 - [x] (t5, 06637b0 + docs commit; results/T5-normal-detail.md) **Review target 5: normal-mapped diffuse and specular detail.**
       New `detail` scene build (held-out grooves / fine-cell normal maps, a smooth control, an emitter seen only by the
@@ -1443,17 +1444,17 @@ harness builder runs them and returns images/metrics only.)_
 - [ ] Plain specular on normal-mapped glossy surfaces sparkles (bump-region boil 1.5–3.6× the reference's under the orbit,
       0.0029–0.0040 on still holds against a reference ~0; results/T5-normal-detail.md §3) and no SH specular variant beats
       it (−2.8…−4.5 dB; with `shDetailNormalPower: 32` still −1.6…−2.9). Lead: a lobe-aware detail-normal treatment for
-      the plain specular filter, or longer history where the lobe sees the same light. — found by t5, owner svgf
+      the plain specular filter, or longer history where the lobe sees the same light. — found by t5, owner svgf _(triage 2026-11-28: LATER)_
 - [ ] Recurrent on normal-mapped surfaces keeps 6–32 % of the bump contrast (−0.7…−4.2 dB vs the plain default): its
       diffuse normal weight is the ~61° lobe angle and its kernel plane tilts with the detail normal. Candidates: a
       geometric normal for the kernel plane plus a tighter detail-normal weight, or an SH payload (SPEC §8.5.6). Recurrent
-      is opt-in. — found by t5, owner recurrent
+      is opt-in. — found by t5, owner recurrent _(triage 2026-11-28: TUNE, recurrent list)_
 - [ ] SH anti-lag directional blind spot (untested): the SH gradient compares the payload's luminance at the smooth
       normal, so a light that turns the bump shading without changing the irradiance at the smooth normal (an emitter
       circling at constant elevation) would not shorten the history. T5's sweep changed both and showed no SH-specific
-      lag. A constant-elevation `dt-*` path would test it. — found by t5, owner svgf
+      lag. A constant-elevation `dt-*` path would test it. — found by t5, owner svgf _(triage 2026-11-28: LATER)_
 
-- [ ] **Codex audit handoff, reviewed (2026-10-26):** read [sources/audit-public-research-prompt.md](sources/audit-public-research-prompt.md) and [sources/audit-current-state.md](sources/audit-current-state.md) (never the originals) with the staleness notes in [reviews/codex-audit-2026-10-26-review.md](reviews/codex-audit-2026-10-26-review.md). — clean reviewer, owner: orchestrator (fold into the queue)
+- [ ] **Codex audit handoff, reviewed (2026-10-26):** read [sources/audit-public-research-prompt.md](sources/audit-public-research-prompt.md) and [sources/audit-current-state.md](sources/audit-current-state.md) (never the originals) with the staleness notes in [reviews/codex-audit-2026-10-26-review.md](reviews/codex-audit-2026-10-26-review.md). — clean reviewer, owner: orchestrator (fold into the queue) _(triage 2026-11-28: LATER, unclear: were its queue items folded in? check reviews/codex-audit-2026-10-26-review.md)_
 
 - [ ] **Native round 4 (order set by the orchestrator, 2026-10-26 evening):** conventions from now on: native headline at
       its best (REBLUR diffuse A = 0.01, specular (0.1, 0.1, 1); defaults as a second column), cost headline = steady frames
@@ -1465,7 +1466,7 @@ harness builder runs them and returns images/metrics only.)_
       from the Mac's tools/rt-capture/captures, or regenerate after `git lfs pull --include
       "examples/three-temporal/scene-assets/**" --exclude ""`). (4) Long-hold f16 repeat per results/DISTANCE-LONG.md §8
       (`bistro-hold` capture over the NAS; test-bed holds regenerate): is `f16Rounding: 'store'` byte-identical to
-      `'nearest'` on D3D12? run-realtime.mjs Windows patch merged (93a28ef). — orchestrator
+      `'nearest'` on D3D12? run-realtime.mjs Windows patch merged (93a28ef). — orchestrator _(triage 2026-11-28: WINDOWS, N2)_
 
 ## Questions for Dennis
 
