@@ -112,11 +112,14 @@ export interface SvgfOptions {
    * Noise-robust anti-lag (track D phase 2, item D2; our design, tracks/d.md §5.2 and "Phase 2 build"). On still views of
    * heavy-tailed GI (sun through gaps: single samples many times the mean) 'auto' anti-lag fires on noise on 40-70 % of
    * pixel-frames and keeps histories short. With this on, two per-signal parts (antiLagTemporalNoise, antiLagPersistence)
-   * make the gradient ignore noise spikes. Default (phase 3, tracks/d.md "Phase 3"): true where it can run (antiLag
-   * 'auto' v2, payload 'radiance'), with the per-signal values below (diffuse: the history's noise at 0.25, a few %
-   * calmer on still and orbiting Sponza at no cost elsewhere; specular: persistence 0.15, 3-5 % calmer under a moving
-   * occluder and a pan for -0.08 dB pooled); OcclusionDenoiser keeps it off unless asked. Structural; +8 B per 3x3
-   * stratum per signal with persistence.
+   * make the gradient ignore noise spikes. Default per signal (robustOnOf): on for specular where it can run (antiLag
+   * 'auto' v2, payload 'radiance'; persistence 0.15, 3-5 % calmer under a moving occluder and a pan for -0.08 dB pooled,
+   * phase 3), off for diffuse (phase 3 turned it on, 2026-11-29 turned it off again: its temporal noise 0.25 kept the
+   * old light for one more frame after a lamp switch on a 1-spp path-traced capture, lag 10 -> 19 frames; tracks/d.md
+   * "Phase 3 correction"). `true` turns it on for every signal with the phase-3 values below (diffuse: the history's
+   * noise at 0.25, a few % calmer on still and orbiting Sponza). OcclusionDenoiser keeps it off unless asked. Per
+   * signal: in a joint pipeline a signal without it runs the plain anti-lag. +8 B per 3x3 stratum per signal with
+   * persistence.
    */
   antiLagRobust?: boolean;
   /**
@@ -315,11 +318,13 @@ export interface SpecularSvgfOptions extends SvgfOptions, SpecularShOptions {
   specularMirrorHistory?: number;
 }
 
-export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve' | 'stabilize'> & {
+export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve' | 'stabilize' | 'antiLagRobust'> & {
   /** 'auto' = the signal's default (shResolveOf). */
   resolve: 'none' | 'fused' | 'auto';
   /** 'auto' = the signal's default (stabilizeOf). */
   stabilize: boolean | 'auto';
+  /** 'auto' = the signal's default (robustOnOf). */
+  antiLagRobust: boolean | 'auto';
   /**
    * @internal SPEC §12 item 4 (c) / §10.2: the last à-trous iteration writes into the ping-pong texture it would otherwise
    * hand on, and that texture is the output (-8 B/px per signal; same values and cost, results/SVGF-COST.md). On for the
@@ -371,7 +376,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     // q26 (a): on where it can run ('auto' v2, radiance payload; it throws elsewhere)
     antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && o.payload !== 'sh'),
     antiLagGain: Math.max(0, o.antiLagGain ?? 1),
-    antiLagRobust: o.antiLagRobust ?? (antiLag === 'auto' && o.payload !== 'sh'),   // phase 3: per-signal values below
+    antiLagRobust: o.antiLagRobust ?? 'auto',   // per signal (robustOnOf), values per signal (robustOf)
     antiLagTemporalNoise: o.antiLagTemporalNoise === undefined || o.antiLagTemporalNoise < 0 ? -1 : o.antiLagTemporalNoise,
     antiLagPersistence: o.antiLagPersistence === undefined || o.antiLagPersistence < 0 ? -1 : Math.min(1, o.antiLagPersistence),
     remodulate: o.remodulate ?? false,
@@ -414,11 +419,22 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
  * moving highlight enters new strata every frame, so only a light persistence: calmer under a moving occluder and a pan
  * for -0.08 dB pooled; 0.25 / 0.5 cost 0.13 / 0.28 dB). Phase 2's starting values were 1 / 1 (diffuse) and 1 / 0.5
  * (specular). A signal with both at 0 runs the plain anti-lag (no robust code at all when every signal is at 0 / 0).
+ * Used only where antiLagRobust is on for that signal (robustOnOf).
  */
 export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
   temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 0.25,
   persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0.15 : 0,
 });
+
+/**
+ * Effective `antiLagRobust` of a signal: the option, else on for specular where it can run (antiLag 'auto', payload
+ * 'radiance'; phase 3) and off for diffuse (on in phase 3, off again since 2026-11-29: lag after a lamp switch on the
+ * path-traced Sponza capture 10 -> 19 frames; tracks/d.md "Phase 3 correction"). OcclusionDenoiser passes false
+ * unless asked.
+ */
+export function robustOnOf(kind: SignalKind, o: ResolvedOptions): boolean {
+  return o.antiLagRobust === 'auto' ? kind === 'specular' && o.antiLag === 'auto' && o.payload !== 'sh' : o.antiLagRobust;
+}
 
 /** Track R F2: the mirror variant of the temporal pass is on (specularMinAlpha / specularMirrorHistory). */
 export const mirrorOn = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.specularMinAlpha > 0 || o.specularMirrorHistory > 1);
@@ -502,7 +518,8 @@ export function structuralKey(o: ResolvedOptions) {
   if (o.normalTest !== 'center') k.push(`nt-${o.normalTest}`);
   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
-  if (o.antiLagRobust) k.push('rob');
+  // antiLagRobust is per signal (not structural since 2026-11-29): a signal without it runs the plain anti-lag code
+  // inside the robust variant, so the default joint pipeline (diffuse off, specular on) stays one pipeline
   return k.join('|');
 }
 
@@ -566,13 +583,14 @@ export class SvgfPipeline {
     this.kinds = kinds;
     this.sh = o.payload === 'sh';
     // antiLagGain is per signal (not structural): each signal's value is baked into the shared lambda pass
-    const rob0 = o.antiLagRobust ? signals.map((s) => robustOf(s.kind, s.opts)) : undefined;
+    const robOn = signals.map((s) => robustOnOf(s.kind, s.opts));
+    const rob0 = robOn.some(Boolean) ? signals.map((s, i) => (robOn[i] ? robustOf(s.kind, s.opts) : { temporal: 0, persist: 0 })) : undefined;
     const rob = rob0?.some((r) => r.temporal > 0 || r.persist > 0) ? rob0 : undefined;   // all 0 / 0: the plain anti-lag
     this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1) || rob
       ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain),
         ...(rob ? { robust: { temporal: rob.map((r) => r.temporal), persist: rob.map((r) => r.persist) } } : {}) } : undefined;
     this.persist = !!rob?.some((r) => r.persist > 0);
-    if (o.antiLagRobust && o.antiLag !== 'auto') throw new Error(`${label}: antiLagRobust needs antiLag 'auto'`);
+    if (robOn.some(Boolean) && o.antiLag !== 'auto') throw new Error(`${label}: antiLagRobust needs antiLag 'auto'`);
     if (this.gradVariant && this.sh) throw new Error(`${label}: antiLagChroma / antiLagGain need payload 'radiance'`);
     if (o.outputAliasing && this.sh) throw new Error(`${label}: outputAliasing needs payload 'radiance'`);
     const box = o.kernel === '3x3';

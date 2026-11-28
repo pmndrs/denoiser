@@ -1033,3 +1033,46 @@ tools/gpu-lock.sh "FIX lag replays" timeout 600 node tools/scorecard/run.mjs --f
 timeout 600 node tools/scorecard/run.mjs --fast --skip-replay --keep --work ... (same flags) --out C:/dev/sprint-work/fix/out-a   # scoring, no GPU
 ```
 Two replay runs (lamp-switch + colour 2.2 min, fade + hold 1.8 min) and two scoring runs (3.0 and 2.5 min). `fix-rows.json`: `old` = `{"diffuse": "svgf-auto?stabilize=false&antiLagRobust=false"}`, `new` = `{"diffuse": "svgf-auto"}`; `fix-scenes.json` = the four scenes, `signals: ["diffuse"]`, native NRD from the outputs folder. The committed `scorecard/latest.*` was not touched (`--out`); the raw outputs were deleted.
+
+## Phase 3 correction: diffuse antiLagRobust default off (2026-11-29)
+
+**Verdict: the new default (c) passes rule 9 against the defaults before phase 3 (a) on pooled PSNR (+0.38 dB), FLIP (≤ +2 % per scene), boil (lower in every region) and the lag after every light event (pt lamps switch 10 → 10, G4 lantern 9 → 6, G4 lamp switch 12 → 11); one lag number is worse: on the pt lamps-switch capture the start settles in 8 frames against 7 (the diffuse stabilizer; phase 3 had 9).** What passes with no exception: `stabilize` off for diffuse too, which makes the diffuse output (a) again (not run; only `antiLagRobust` was changed tonight). Specular keeps phase 3's `antiLagRobust` (persistence 0.15): its lag is the same as (a) on both light events (G4 lantern 22 = 22; the lamp switch has no measurable specular step), so it stays on.
+
+_Agent FINAL, spec author / implementer (no NRD code opened). Branch `sprint/realtime`, RTX 3060 Laptop on D3D12 (run.json names the NVIDIA adapter)._
+
+What changed (commit below): `antiLagRobust` is per signal now. Unset, it is on for specular where it can run (antiLag 'auto', radiance payload) and off for diffuse (`robustOnOf` in `svgf.ts`); `true` turns it on for every signal with the phase-3 values (diffuse temporal noise 0.25, persistence 0; specular 0, 0.15), so `antiLagRobust: true` is exactly what phase 3 shipped. It is no longer a structural option: in the default joint pipeline the diffuse lane runs the plain anti-lag code inside the robust variant, so diffuse + specular stay one pipeline. `DiffuseDenoiser.options.antiLagRobust` shows the resolved per-signal value. AO / SO unchanged (OcclusionDenoiser pins it off). The review bench row `svgf.antiLagRobust` (it shows diffuse's value) is back to default false.
+
+Rows: (a) `svgf-auto?stabilize=false&antiLagRobust=false` (defaults before phase 3); (b) `svgf-auto?d.stabilize=true&antiLagRobust=true` (phase 3 written out; a shared `stabilize=true` would also turn specular's on, which phase 3 never shipped); (c) plain `svgf-auto` after the change. The rows differ byte-wise (`rowdiff`): a vs b and a vs c differ in every frame ≥ 1 of every output; b vs c differ in every diffuse frame ≥ 2 and **not at all in specular** (G4 light-on, G4 lamp switch, G5: 0 of 64 / 64 / 48 files), so the specular default is exactly phase 3's. (a) reproduces FIX's G4 lamp-switch "old" numbers and phase 3's G3 / G5 base numbers to the last digit.
+
+Diffuse, then specular. calm k=8 boil (smooth · dense · moving), FLIP, PSNR (dB), lag (frames; start and each light event), bias (8-bit levels). G4 and the pt capture are scored on all frames (64 / 48), G3 / G5 on the fast 48.
+
+| scene, signal | (a) before phase 3 | (b) phase 3 | **(c) final** |
+|---|---|---|---|
+| G3 orbit, diffuse | .0050 · .0246 · .0422, .1715, 31.95, start 4, −0.01 | .0040 · .0177 · .0310, .1698, 32.33, start 2, +0.22 | **.0041 · .0180 · .0315, .1699, 32.32, start 2, +0.09** |
+| G4 pan + light on, diffuse | .0731 · .0786 · .1085, .1399, 29.29, start 1, light 9, +0.50 | .0729 · .0756 · .1040, .1417, 29.23, start 1, light 6, +0.86 | **.0729 · .0756 · .1040, .1417, 29.23, start 1, light 6, +0.85** |
+| G4 pan, lamp switch, diffuse | .0494 · .0591 · .0859, .1313, 29.17, start 4, switch 12, +1.85 | .0490 · .0550 · .0808, .1337, 29.10, start 2, switch 11, +2.35 | **.0490 · .0550 · .0808, .1336, 29.11, start 2, switch 11, +2.34** |
+| G5 turntable, diffuse | .0015 · .0099 · .0811, .0325, 37.96, start 0, +0.05 | .0013 · .0084 · .0725, .0330, 37.64, start 0, +0.05 | **= (b)** |
+| pt Sponza lamps off at 24, diffuse | .1357 · .1288 · .2104, .1591, 25.82, start 7, light 10, −3.94 | .1325 · .1208 · .1997, .1632, 26.48, start 9, **light 19**, −0.70 | **.1352 · .1240 · .2073, .1539, 26.54, start 8, light 10, −3.59** |
+| G4 pan + light on, specular | .0105 · .0080 · .0389, .0574, 43.76, start 0, light 22, +0.23 | .0103 · .0079 · .0377, .0577, 43.66, start 0, light 22, +0.23 | **= (b) (byte-identical)** |
+| G4 pan, lamp switch, specular | .0113 · .0088 · .0418, .0576, 43.27, start 0, switch –, +0.55 | .0112 · .0088 · .0410, .0580, 43.17, start 0, switch –, +0.60 | **= (b) (byte-identical)** |
+| G5 turntable, specular | .0022 · .0094 · .0731, .0361, 49.23, start 16, −0.08 | .0023 · .0093 · .0731, .0363, 49.16, start 16, −0.08 | **= (b) (byte-identical)** |
+
+Rule 9, (c) against (a):
+- **Pooled PSNR** (frame-weighted MSE): diffuse over G3 / G4 light-on / G5 / pt **+0.38 dB** (b +0.35), with the G4 lamp switch +0.27 dB; specular over G4 light-on / G5 −0.094 dB (with the lamp switch −0.096), the same as phase 3 (inside −0.1).
+- **Worst single scene:** G5 diffuse still **−0.32 dB** (FLIP +2 %): it comes from the stabilizer (b and c are identical there), not from `antiLagRobust`. Next: G4 light-on −0.06, lamp switch −0.06. The pt capture gains +0.73 dB (b +0.66).
+- **FLIP** per scene: diffuse −1 % (G3), +1 % (G4 light-on), +2 % (lamp switch, G5), **−3 %** (pt; b was +3 %); specular +0…+1 %.
+- **Boil** per region (smooth · dense · moving · disoccluded): diffuse −18 · −27 · −25 · −34 % (G3), −0 · −4 · −4 · −11 % (G4), −1 · −7 · −6 · −19 % (lamp switch), −10 · −16 · −11 · −29 % (G5), −0 · −4 · −1 % (pt; still σ −15 %); specular −2…+1 % (G5 smooth +1 %, under +5 %).
+- **Lag:** light events no worse (pt 10 → 10, b 19; G4 lantern 9 → 6; lamp switch 12 → 11; specular 22 → 22); starts G3 4 → 2, G4 1 → 1, lamp switch 4 → 2, G5 0 → 0, **pt 7 → 8** (b 9).
+- What `antiLagRobust` bought on diffuse (b vs c): G3 orbit 2–3 % less boil and +0.01 dB, nothing on G4 / G5 (within 0.0001 FLIP and 0.01 dB), and on the pt capture +1 frame of start lag, +9 frames after the switch and +6 % FLIP. Off is the better default on every number but G3's few % of calm.
+
+```sh
+# frozen src: cp -r packages/denoiser-realtime/src C:/dev/sprint-work/final/src-c   (working tree with the change)
+export RT_REALTIME_SRC=C:/dev/sprint-work/final/src-c
+P=docs/research/rt-denoiser/results/data/d/final   # final-scenes.json, final-rows.json, abc-table.md
+tools/gpu-lock.sh "FINAL item1 replays run1" timeout 600 node tools/scorecard/run.mjs --fast --replay-only --keep --work $W \
+  --scenes-file $P/final-scenes.json --rows-file $P/final-rows.json --rows a,b,c --scenes G4-pan-light-on,G4-pan-lamp-switch,pt-sponza-lamps-switch --frames 0   # 9 replays, 3.9 min
+tools/gpu-lock.sh "FINAL item1 replays run2" timeout 600 node tools/scorecard/run.mjs ... --scenes G3-orbit,G5-turntable   # 48 frames, 6 replays, 2.7 min
+timeout 600 node tools/scorecard/run.mjs --fast --skip-replay --keep --work $W ... --rows raw,a,b,c --scenes <one scene> [--frames 0]   # CPU, 1.2-3.5 min per scene
+node docs/research/rt-denoiser/results/data/d/p3/sum.mjs <latest.json>... --base a --rows a,b,c
+```
+Two GPU runs (3.9 and 2.7 min), five scoring runs (no GPU); raw outputs deleted afterwards.

@@ -14,7 +14,7 @@ import {
   type RecurrentOptions, type ResolvedRecurrent,
 } from './recurrent';
 import {
-  resolveOptions, stabilizeOf, structuralKey, SvgfPipeline, type ResolvedOptions, type SpecularSvgfOptions, type SvgfOptions,
+  resolveOptions, robustOnOf, stabilizeOf, structuralKey, SvgfPipeline, type ResolvedOptions, type SpecularSvgfOptions, type SvgfOptions,
 } from './svgf';
 
 /** Extra per-signal inputs understood by this package (all optional). */
@@ -76,7 +76,8 @@ function resolve(o: Partial<SpecularSvgfOptions> | Partial<RecurrentOptions>, ki
   // denoiser whose other signal is recurrent); SVGF's takes 'off' | 'auto' | 'gradient'
   if (typeof (rest as { antiLag?: unknown }).antiLag === 'boolean') delete (rest as { antiLag?: unknown }).antiLag;
   const r = resolveOptions(rest as SpecularSvgfOptions);
-  r.stabilize = stabilizeOf(kind, r);   // the per-signal default resolved here, so `options` shows it
+  r.stabilize = stabilizeOf(kind, r);   // the per-signal defaults resolved here, so `options` shows them
+  r.antiLagRobust = robustOnOf(kind, r);
   return { filter: 'svgf', o: r };
 }
 

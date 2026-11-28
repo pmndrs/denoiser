@@ -429,9 +429,11 @@ export const OPTIONS: ReviewOption[] = [
   {
     id: 'svgf.antiLagRobust', filter: 'svgf', key: 'antiLagRobust', targets: ['gi', 'ao'],
     radianceOnly: true, requires: { 'svgf.antiLag': ['auto'] },
-    // phase 3: on by default for the joint node with the per-signal values of the rows below; AO keeps it off
-    values: [false, true], default: true, changes: [{ on: '2026-11-29', from: false, by: 'phase 3 (P3-DR)' }], status: 'default',
-    look: 'Still camera: diffuse and AO on moldings, window frames and railings should boil less (anti-lag stops firing on noise); a light switch should still clear within a frame or two more.',
+    // the value shown is diffuse's. Phase 3 turned it on for diffuse and specular; on 2026-11-29 (FINAL) diffuse went
+    // back to off (lag after a lamp switch on the pt Sponza capture 10 -> 19 frames, tracks/d.md "Phase 3 correction");
+    // specular keeps it on by default (persistence 0.15), AO off. true = on for both signals of the node.
+    values: [false, true], default: false, status: 'opt-in',
+    look: 'Still camera: diffuse and AO on moldings, window frames and railings should boil less (anti-lag stops firing on noise); then check the light switch: on diffuse it can hold the old light a frame longer and settle slower.',
     where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', note: 'watch the facade detail once the camera holds; then press "light step" (key B)' },
   },
   {
