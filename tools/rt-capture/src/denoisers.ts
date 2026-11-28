@@ -178,7 +178,8 @@ const SVGF_NUM = ['temporalAlpha', 'momentsAlpha', 'maxHistory', 'planeDistance'
   'spatialVarianceRadius', 'spatialHistoryWeight', 'youngLuminanceWeight', 'youngNormalPower', 'antiLagGain',
   'normalSoftThreshold', 'normalSoftHistory',
   'stabilizeAlpha', 'stabilizeClip', 'stabilizeMaxHistory', 'antiLagTemporalNoise', 'antiLagPersistence',
-  'stabilizeAntiLagGain'] as const;
+  'stabilizeAntiLagGain',
+  'specularMinAlpha', 'specularMirrorHistory'] as const;
 const SVGF_STR = ['historyFilter', 'kernel', 'luminanceVariance', 'antiLag', 'specularNormalWeight', 'f16Rounding', 'reflectionReprojection', 'historyFallback', 'normalTest', 'historyNormal'] as const;
 
 /** SVGF options from replay / test-bed settings (`feedback=0|1`; outputs stay demodulated). */

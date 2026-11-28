@@ -1,4 +1,4 @@
-// Track R phase 2: byte compare of two replay output folders (every file below them, run.json excluded), and, with
+// Track R phase 2: byte compare of two replay output folders (every file below them, run.json and timings.csv excluded), and, with
 // --ref, the error of each folder's specular output against the capture's specular_ref on a roughness mask.
 //   node p2-cmp.mjs <capture> <outA> <outB>                          (RT_CAPTURE_DIR default C:/dev/sprint-work/r)
 //   node p2-cmp.mjs <capture> <outA> <outB> --ref --rmax 0.0316      (RMSE vs ref per frame on pixels with roughness < rmax)
@@ -11,7 +11,7 @@ const args = process.argv.slice(2);
 const rmax = Number(args[args.indexOf('--rmax') + 1] ?? 0.0316);
 const dirA = path.join(ROOT, 'outputs', cap, a), dirB = path.join(ROOT, 'outputs', cap, b);
 const walk = (d, p = '') => fs.readdirSync(path.join(d, p), { withFileTypes: true })
-  .flatMap((e) => (e.isDirectory() ? walk(d, path.join(p, e.name)) : e.name === 'run.json' ? [] : [path.join(p, e.name)]));
+  .flatMap((e) => (e.isDirectory() ? walk(d, path.join(p, e.name)) : e.name === 'run.json' || e.name === 'timings.csv' ? [] : [path.join(p, e.name)]));
 const files = walk(dirA);
 let same = 0, differ = 0, missing = 0;
 for (const f of files) {
