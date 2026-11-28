@@ -57,6 +57,8 @@ const SH_PRESETS = {
   all: { label: 'q23 + q24 + floorE 0.05 (q29)', opts: { stepTest: true, edgeBox: true, rotationStep: 0, terminatorAnalytic: true, horizonSnap: true, floorE: 0.05 } },
   light: { label: 'q30: lightMotion 1 (moving lights)', opts: { lightMotion: 1 } },
   sig: { label: 'antiLagSignificance 1 (fewer pops)', opts: { antiLagSignificance: 1 } },
+  box: { label: 'stabilizeBoxSigma 1 (noise-scaled stabilizer box)', opts: { stabilizeBoxSigma: 1 } },
+  p2: { label: 'phase 2: antiLagSignificance 1 + stabilizeBoxSigma 1', opts: { antiLagSignificance: 1, stabilizeBoxSigma: 1 } },
 } as const;
 type ShPreset = keyof typeof SH_PRESETS;
 const VIEW_LABEL: Record<View, string> = {

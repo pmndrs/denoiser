@@ -1202,14 +1202,44 @@ fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(local_invocation_inde
 }
 `;
 
+/** Stabilize-pass variants (options; off = SHADOW_STABILIZE_WGSL unchanged). */
+export interface StabilizeVariant {
+  /**
+   * (option stabilizeBoxSigma, track S phase 2) the box gate's width grows by k x E / sqrt(A + 1): k baked into the WGSL,
+   * E (the accumulated H18 noise estimate) read from this frame's geometry texture at binding 11.
+   */
+  boxSigma?: number;
+}
+
+/**
+ * The stabilize pass with its variants. `boxSigma` (our design, track S phase 2): the 3x3 range of the output is the
+ * penumbra's gradient over the box plus its leftover noise. The constant `stabilizeBox` (scaled with resolution, like
+ * the gradient) covers the first; the second is about the noise of the temporal estimate, E / sqrt(A + 1) with E the
+ * accumulated H18 noise estimate of the 1-ray input (Heitz et al. 2018 Sec. 4.2 Eq. 29), which doesn't scale with
+ * resolution and which `stepTest` drives to 0 at clean hard steps. So noisy penumbrae get a wider box and stay
+ * stabilized, while hard edges (E = 0) keep the constant box and are not blurred.
+ */
+export function shadowStabilizeWgsl(v: StabilizeVariant = {}): string {
+  if (!v.boxSigma) return SHADOW_STABILIZE_WGSL;
+  const box = '    var a = mix(SP.stabilize, 1.0, saturate((hi - lo - SP.stabilizeBox) / max(SP.stabilizeBox, 1e-4)));\n';
+  if (!SHADOW_STABILIZE_WGSL.includes(box)) throw new Error('shadowStabilizeWgsl: box line not found');
+  return SHADOW_STABILIZE_WGSL
+    .replace('var<workgroup> sC', '@group(0) @binding(11) var geoCur: texture_2d<u32>;   // this frame\'s geometry (E in the roughness byte)\nvar<workgroup> sC')
+    .replace(box, `    // (stabilizeBoxSigma, track S phase 2, our design) the box also counts the temporal estimate's noise, k x E / sqrt(A + 1)
+    // (E = 0 at clean hard steps with stepTest, and in uniform windows: the constant box there)
+    let box = SP.stabilizeBox + ${v.boxSigma.toFixed(6)} * f32(textureLoad(geoCur, p, 0).y >> 24u) / 255.0 * inverseSqrt(A + 1.0);
+    var a = mix(SP.stabilize, 1.0, saturate((hi - lo - box) / max(box, 1e-4)));
+`);
+}
+
 /**
  * Diagnostic variant of SHADOW_STABILIZE_WGSL (option `debugStabilize`, track S phase 1; never a default): the same pass,
  * plus a debug store (binding 10; 2 + value, so 0 = a tile the pass skipped) of 'weight' = the blend weight a of this frame's spatial output (1 = no stabilization,
  * also where there is no history) or 'age' = the temporal history length A / maxHistory. The stabilized output and its
- * history are untouched (the denoiser returns the debug texture instead).
+ * history are untouched (the denoiser returns the debug texture instead). `base`: the pass to instrument (a variant).
  */
-export function shadowStabilizeDebugWgsl(debug: 'weight' | 'age'): string {
-  return SHADOW_STABILIZE_WGSL
+export function shadowStabilizeDebugWgsl(debug: 'weight' | 'age', base = SHADOW_STABILIZE_WGSL): string {
+  return base
     .replace('var<workgroup> sC', '@group(0) @binding(10) var dbgTex: texture_storage_2d<r32float, write>;\nvar<workgroup> sC')
     .replace('  var v = cur;\n', '  var v = cur;\n  var dbgW = 1.0;\n')
     .replace('    v = mix(hc, cur, a);\n', '    v = mix(hc, cur, a);\n    dbgW = a;\n')

@@ -426,6 +426,12 @@ export const OPTIONS: ReviewOption[] = [
     look: 'Still soft shadows: 1 removes most of the single-pixel pops (a pixel restarting and jumping for a frame); check that a moving shadow still keeps up.',
     where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the floor shadows of the table and chair, and the knot's wall shadow" },
   },
+  {
+    id: 'shadows.stabilizeBoxSigma', filter: 'shadows', key: 'stabilizeBoxSigma', targets: ['shadows'],
+    values: [0, 1, 2], default: 0, candidate: 1, status: 'opt-in',
+    look: 'Soft penumbrae under a moving camera: 1 keeps more of them stabilized (less shimmer); hard edges should stay as crisp as with 0.',
+    where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', note: 'soft floor and wall shadows while the camera moves; then the hard contact edges' },
+  },
 ];
 
 export const DECISIONS: Decision[] = [
