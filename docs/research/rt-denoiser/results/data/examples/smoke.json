@@ -1,0 +1,300 @@
+{
+  "adapter": "nvidia / ampere / NVIDIA GeForce RTX 3060 Laptop GPU",
+  "frames": 90,
+  "cards": {
+    "stabilize": {
+      "status": "works",
+      "finite": true,
+      "nonBlack": true,
+      "differs": true,
+      "stats": {
+        "card": "stabilize",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.40724969003988687,
+        "meanOn": 0.406743749274927,
+        "nonBlackOff": 0.9999942555147059,
+        "nonBlackOn": 1,
+        "meanAbsDiff": 0.0014888080113927922,
+        "maxAbsDiff": 0.4534505208333333,
+        "diffPixels": 0.2671109068627451
+      },
+      "afterLightFlip": {
+        "card": "stabilize",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.22874959627367264,
+        "meanOn": 0.22964743647505256,
+        "nonBlackOff": 0.9999904258578431,
+        "nonBlackOn": 1,
+        "meanAbsDiff": 0.0011718119735056264,
+        "maxAbsDiff": 0.21842447916666666,
+        "diffPixels": 0.19868642769607844
+      },
+      "ms": {
+        "off": null,
+        "on": null
+      },
+      "host": null
+    },
+    "anti-lag-robust": {
+      "status": "works",
+      "finite": true,
+      "nonBlack": true,
+      "differs": true,
+      "stats": {
+        "card": "anti-lag-robust",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.4069509660841112,
+        "meanOn": 0.40694337310977097,
+        "nonBlackOff": 0.9999961703431373,
+        "nonBlackOn": 0.9999961703431373,
+        "meanAbsDiff": 0.00008645573010056175,
+        "maxAbsDiff": 0.12858072916666666,
+        "diffPixels": 0.011000689338235295
+      },
+      "afterLightFlip": {
+        "card": "anti-lag-robust",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.23367303385052318,
+        "meanOn": 0.24412637334225662,
+        "nonBlackOff": 0.9999923406862745,
+        "nonBlackOn": 0.9999961703431373,
+        "meanAbsDiff": 0.010457698139285066,
+        "maxAbsDiff": 0.10286458333333333,
+        "diffPixels": 0.999362362132353
+      },
+      "ms": {
+        "off": null,
+        "on": null
+      },
+      "host": null
+    },
+    "shadow-significance": {
+      "status": "works",
+      "finite": true,
+      "nonBlack": true,
+      "differs": true,
+      "stats": {
+        "card": "shadow-significance",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.8258230452480562,
+        "meanOn": 0.8257932848697666,
+        "nonBlackOff": 0.8909983915441176,
+        "nonBlackOn": 0.890850949754902,
+        "meanAbsDiff": 0.00016209538641776428,
+        "maxAbsDiff": 0.10465494791666667,
+        "diffPixels": 0.03991076899509804
+      },
+      "afterLightFlip": null,
+      "ms": {
+        "off": 0.6615040000000001,
+        "on": 0.6645760000000001
+      },
+      "host": null
+    },
+    "shadow-stabilizer": {
+      "status": "works",
+      "finite": true,
+      "nonBlack": true,
+      "differs": true,
+      "stats": {
+        "card": "shadow-stabilizer",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.8240574955975628,
+        "meanOn": 0.8240322555119729,
+        "nonBlackOff": 0.8948127297794117,
+        "nonBlackOn": 0.8953737745098039,
+        "meanAbsDiff": 0.00006333393884786268,
+        "maxAbsDiff": 0.0693359375,
+        "diffPixels": 0.0134765625
+      },
+      "afterLightFlip": null,
+      "ms": {
+        "off": 0.648192,
+        "on": 0.6481920000000001
+      },
+      "host": null
+    },
+    "fast-path": {
+      "status": "works (identical, as expected)",
+      "finite": true,
+      "nonBlack": true,
+      "differs": false,
+      "stats": {
+        "card": "fast-path",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.7366364432584412,
+        "meanOn": 0.7366364432584412,
+        "nonBlackOff": 0.7898360906862745,
+        "nonBlackOn": 0.7898360906862745,
+        "meanAbsDiff": 0,
+        "maxAbsDiff": 0,
+        "diffPixels": 0
+      },
+      "afterLightFlip": null,
+      "ms": {
+        "off": 0.408576,
+        "on": 0.392192
+      },
+      "host": null
+    },
+    "timestamps": {
+      "status": "works (identical, as expected)",
+      "finite": true,
+      "nonBlack": true,
+      "differs": false,
+      "stats": {
+        "card": "timestamps",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.40642604400659454,
+        "meanOn": 0.40642604400659454,
+        "nonBlackOff": 0.9999942555147059,
+        "nonBlackOn": 0.9999942555147059,
+        "meanAbsDiff": 0,
+        "maxAbsDiff": 0,
+        "diffPixels": 0
+      },
+      "afterLightFlip": null,
+      "ms": {
+        "off": null,
+        "on": 0.9543680000000001
+      },
+      "host": {
+        "off": {
+          "cpu": 0.8758333335320154,
+          "wall": 0.9425000001986821
+        },
+        "on": {
+          "cpu": 0.9366666674613953,
+          "wall": 0.9933333337306977
+        }
+      }
+    },
+    "reflections": {
+      "status": "placeholder"
+    }
+  },
+  "logs": [],
+  "probes": {
+    "control-orbit": {
+      "st": {
+        "card": "fast-path",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.8933732957244787,
+        "meanOn": 0.8933732957244787,
+        "nonBlackOff": 0.954214537377451,
+        "nonBlackOn": 0.954214537377451,
+        "meanAbsDiff": 0,
+        "maxAbsDiff": 0,
+        "diffPixels": 0
+      },
+      "ms": {
+        "off": 0.5273599999999999,
+        "on": 0.526336,
+        "min": {
+          "off": 0.50688,
+          "on": 0.504832
+        }
+      }
+    },
+    "fast-still": {
+      "st": {
+        "card": "fast-path",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.8251493639131213,
+        "meanOn": 0.8251493639131213,
+        "nonBlackOff": 0.8885876225490196,
+        "nonBlackOn": 0.8885876225490196,
+        "meanAbsDiff": 0,
+        "maxAbsDiff": 0,
+        "diffPixels": 0
+      },
+      "ms": {
+        "off": 0.47206399999999993,
+        "on": 0.45568000000000003,
+        "min": {
+          "off": 0.46489600000000003,
+          "on": 0.451584
+        }
+      }
+    },
+    "fast-occluder": {
+      "st": {
+        "card": "fast-path",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.8265463758273708,
+        "meanOn": 0.8265463758273708,
+        "nonBlackOff": 0.8902994791666666,
+        "nonBlackOn": 0.8902994791666666,
+        "meanAbsDiff": 0,
+        "maxAbsDiff": 0,
+        "diffPixels": 0
+      },
+      "ms": {
+        "off": 0.510976,
+        "on": 0.492544,
+        "min": {
+          "off": 0.505856,
+          "on": 0.488448
+        }
+      }
+    },
+    "fast-orbit": {
+      "st": {
+        "card": "fast-path",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.7451280273567867,
+        "meanOn": 0.7451280273567867,
+        "nonBlackOff": 0.7945484834558824,
+        "nonBlackOn": 0.7945484834558824,
+        "meanAbsDiff": 0,
+        "maxAbsDiff": 0,
+        "diffPixels": 0
+      },
+      "ms": {
+        "off": 0.6144,
+        "on": 0.5949439999999999,
+        "min": {
+          "off": 0.5969920000000001,
+          "on": 0.580608
+        }
+      }
+    }
+  },
+  "gpuErrors": []
+}

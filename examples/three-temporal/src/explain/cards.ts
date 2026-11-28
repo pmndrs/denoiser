@@ -64,9 +64,9 @@ export const CARDS: Card[] = [
     snippet: 'realtimeShadows(visibility, { ...guides, hitDistance, light, denoiser: { uniformFastPath: true } })',
   },
   {
-    id: 'timestamps', title: 'GPU timers cost CPU time', node: 'diffuse', scenario: 'still', light: true, kind: 'cost', extra: 'host',
-    what: 'Timestamps give you GPU ms per pass, but they split the work into many small passes, and the CPU pays for that every frame. They are now off unless you ask. Turn them on only when you want to read GPU ms.',
-    look: 'The pictures are identical. Press measure to compare the CPU time per frame with and without.',
+    id: 'timestamps', title: 'GPU timers are opt-in now', node: 'diffuse', scenario: 'still', light: true, kind: 'cost', extra: 'host',
+    what: 'Timestamps give you GPU ms per pass, but they split the work into many small passes, which gives the CPU a little more to record every frame. They are now off unless you ask. Turn them on only when you want to read GPU ms.',
+    look: 'The pictures are identical. Press measure to compare the CPU time per frame with and without. The difference is small and noisy, so try it on your own device.',
     off: {}, on: { timestamps: true },
     snippet: 'realtimeDiffuse(radiance, { ...guides, hitDistance, denoiser: { timestamps: true } })  // then read denoiser.gpuTimings',
   },

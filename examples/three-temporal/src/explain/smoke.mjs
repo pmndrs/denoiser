@@ -43,9 +43,10 @@ try {
   if (!state?.ready) throw new Error(`page did not get ready: ${JSON.stringify(state)}`);
   report.adapter = state.adapter;
   console.log('adapter:', state.adapter);
-  const T = async (expr) => JSON.parse(await cdp.evalJs(`(async () => JSON.stringify(await (${expr})))()`, true));
+  const T = async (expr) => JSON.parse(await cdp.evalJs(`(async () => JSON.stringify((await (${expr})) ?? null))()`, true));
   for (const c of state.cards) {
     if (!c.live) { report.cards[c.id] = { status: 'placeholder' }; console.log(`${c.id}: placeholder`); continue; }
+    try {
     await T(`window.__explain.select(${JSON.stringify(c.id)})`);
     await T(`window.__explain.setScenario(${JSON.stringify(c.scenario)})`);
     await T(`window.__explain.step(${FRAMES})`);
@@ -65,7 +66,26 @@ try {
     const status = !finite ? 'NON-FINITE' : !nonBlack ? 'BLACK' : cost ? (differs ? 'cost card but pictures differ' : 'works (identical, as expected)') : differs ? 'works' : 'no visible difference';
     report.cards[c.id] = { status, finite, nonBlack, differs, stats: st, afterLightFlip: st2, ms, host };
     console.log(`${c.id}: ${status}  meanAbsDiff ${st.meanAbsDiff.toExponential(2)}  diffPx ${(100 * st.diffPixels).toFixed(2)}%  max ${st.maxAbsDiff.toFixed(3)}  ms ${JSON.stringify(ms)}${host ? '  host ' + JSON.stringify(host) : ''}`);
+    } catch (e) { report.cards[c.id] = { status: 'ERROR', error: String(e?.message ?? e) }; console.error(`${c.id}: ERROR ${e?.message ?? e}`); }
   }
+  // probes of the fast-path card: the same pair in each scenario, and a control (identical options on both halves, which must be 0)
+  report.probes = {};
+  const probe = async (name, off, on, scn) => {
+    await T(`window.__explain.select('fast-path')`);
+    await T(`window.__explain.setOptions(${JSON.stringify(off)}, ${JSON.stringify(on)})`);
+    await T(`window.__explain.setScenario(${JSON.stringify(scn)})`);
+    await T(`window.__explain.step(${FRAMES})`);
+    const st = await T('window.__explain.stats()');
+    const ms = await T('window.__explain.sampleMs(40)');
+    report.probes[name] = { st, ms };
+    console.log(`probe ${name}: meanAbsDiff ${st.meanAbsDiff.toExponential(2)} diffPx ${(100 * st.diffPixels).toFixed(3)}% max ${st.maxAbsDiff.toFixed(3)} ms ${JSON.stringify(ms)}`);
+  };
+  try {
+    await probe('control-orbit', {}, {}, 'orbit');
+    await probe('fast-still', {}, { uniformFastPath: true }, 'still');
+    await probe('fast-occluder', {}, { uniformFastPath: true }, 'occluder');
+    await probe('fast-orbit', {}, { uniformFastPath: true }, 'orbit');
+  } catch (e) { report.probes.error = String(e?.message ?? e); console.error('probe error', e?.message ?? e); }
   report.gpuErrors = await T('window.__explain.gpuErrors');
   console.log('gpu errors:', report.gpuErrors.length);
 } catch (e) {

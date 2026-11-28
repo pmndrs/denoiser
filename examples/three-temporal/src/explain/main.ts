@@ -6,7 +6,8 @@ import * as THREE from 'three/webgpu';
 import { float, vec2, vec3, vec4, uniform, screenCoordinate, renderOutput, select, mix, acesFilmicToneMapping, Loop, Fn } from 'three/tsl';
 import { realtimeDiffuse, realtimeShadows } from 'denoiser/three';
 import { mountShell } from '../../../_shared/shell';
-import { type N, readTexture, nonFiniteCount, SHOTS } from '../realtime/scene';
+import { type N, readTexture, nonFiniteCount } from '../realtime/scene';
+import { KNOT_VIEW } from '../realtime/path';
 import { cornerKit, type Kit } from '../review/scenes';
 import { CARDS, type Card, type Opts, type Scenario } from './cards';
 
@@ -54,10 +55,8 @@ async function main() {
   const uFrame = uniform(0, 'uint');
   log('building the scene...');
   const kit: Kit = await cornerKit('knot', W, H, uFrame, '');
-  if (q.get('shot') !== '0') kit.cut(); // the close-up shot of the knot
   const uSplit = uniform(0.5);
   const uTiles = uniform(1);
-  const orbitShot = SHOTS[q.get('shot') === '0' ? 0 : 1];
 
   // ---- state ------------------------------------------------------------------------------------------------------
   let scenario: Scenario = 'still';
@@ -75,7 +74,7 @@ async function main() {
       return { node: n, tex: () => n.getOutputTexture(0), show: vec3(n.r), ms: () => ms(n) };
     }
     const n = realtimeDiffuse(kit.inputs.dif, { ...kit.guides, hitDistance: kit.inputs.difHit, denoiser: opts as N }) as N;
-    return { node: n, tex: () => n.getOutputTexture(0), show: acesFilmicToneMapping(n.rgb, float(1)), ms: () => ms(n) };
+    return { node: n, tex: () => n.getOutputTexture(0), show: acesFilmicToneMapping(n.rgb.mul(1.5), float(1)), ms: () => ms(n) };
   };
 
   // Tiles of the shadow filter (8x8, 2 texels of halo) whose raw samples are all lit or all dark: the ones uniformFastPath skips.
@@ -113,11 +112,13 @@ async function main() {
   };
 
   // ---- frame loop -------------------------------------------------------------------------------------------------
-  const orbit = () => {
-    const a = orbitShot.a0 + 0.55 * Math.sin(frame * 0.02), r = orbitShot.r + 0.3 * Math.sin(frame * 0.013);
-    const cam = kit.camera, t = orbitShot.target;
-    cam.position.set(t.x + r * Math.sin(a), orbitShot.h, t.z + r * Math.cos(a));
-    cam.lookAt(t);
+  // The camera: the bench's knot view (the knot, its pedestal and its shadow on the wall and floor), still or swinging around the knot.
+  const view = KNOT_VIEW.position.clone().sub(KNOT_VIEW.target);
+  const placeCamera = () => {
+    const cam = kit.camera;
+    const a = scenario === 'orbit' ? 0.5 * Math.sin(frame * 0.02) : 0;
+    cam.position.copy(KNOT_VIEW.target).add(view.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a));
+    cam.lookAt(KNOT_VIEW.target);
     cam.updateMatrixWorld();
   };
   const resetAll = () => { if (cur) { cur.off.node.resetHistory(); cur.on.node.resetHistory(); } };
@@ -131,7 +132,7 @@ async function main() {
   const frames = (n: number) => new Promise<void>((res) => { job = { left: n, done: res }; });
   const tick = () => {
     kit.advance(scenario !== 'still', false); // free-running scene (no scripted path): the knot turns, nothing wraps
-    if (scenario === 'orbit') orbit();
+    placeCamera();
     uFrame.value = frame;
     renderSafe();
     frame++;
@@ -140,6 +141,7 @@ async function main() {
   renderer.setAnimationLoop(() => {
     if (busy) return;
     tick();
+    sampleMs();
     if (frame % 15 === 0) paintMs();
     if (job && --job.left === 0) { const d = job.done; job = null; d(); }
   });
@@ -174,19 +176,27 @@ async function main() {
     </article>`).join('');
   for (const el of cardsEl.querySelectorAll<HTMLElement>('[data-out="host"]')) hostOut.set('host', el);
 
+  // GPU ms of one frame jumps around: the tags show a running average
+  const avg: { off?: number; on?: number } = {};
+  const sampleMs = () => {
+    if (!cur) return;
+    for (const k of ['off', 'on'] as const) { const v = cur[k].ms(); if (v !== undefined) avg[k] = avg[k] === undefined ? v : avg[k]! * 0.9 + v * 0.1; }
+  };
   const paintMs = () => {
     if (!cur) return;
-    const fmt = (s: Side, label: string, always: boolean) => { const v = s.ms(); return v === undefined ? (always ? `${label} · no GPU timers` : label) : `${label} · ${v.toFixed(2)} ms`; };
     const cost = cur.card.kind === 'cost';
-    $('#tag-off').textContent = fmt(cur.off, 'off', cost);
-    $('#tag-on').textContent = fmt(cur.on, 'on', cost);
+    const fmt = (k: 'off' | 'on') => (avg[k] === undefined ? (cost ? `${k} · no GPU timers` : k) : `${k} · ${avg[k]!.toFixed(2)} ms`);
+    $('#tag-off').textContent = fmt('off');
+    $('#tag-on').textContent = fmt('on');
   };
 
-  const activate = (id: string) => {
-    const card = CARDS.find((c) => c.id === id)!;
-    if (card.placeholder || cur?.card.id === id) return;
+  /** `own`: other off / on options for the open card (the smoke's probes); the card list is unchanged. */
+  const activate = (id: string, own?: { off: Opts; on: Opts }) => {
+    const card = { ...CARDS.find((c) => c.id === id)!, ...own };
+    if (card.placeholder || (!own && cur?.card.id === id)) return;
     if (cur) graveyard.push({ nodes: [cur.off.node, cur.on.node], at: frame + 4 });
     cur = { card, off: makeSide(card, card.off), on: makeSide(card, card.on) };
+    avg.off = avg.on = undefined;
     if (dimmed) flipLight();
     scenario = card.scenario; press('#seg-scn', scenario);
     $<HTMLButtonElement>('#btn-light').disabled = !card.light;
@@ -247,6 +257,14 @@ async function main() {
     gpuErrors,
     cards: CARDS.map((c) => ({ id: c.id, title: c.title, live: !c.placeholder, kind: c.kind ?? null, extra: c.extra ?? null, scenario: c.scenario })),
     select: (id: string) => activate(id),
+    setOptions: (off: Opts, on: Opts) => { activate(cur!.card.id, { off, on }); },
+    /** Medians of the denoisers' GPU ms over n frames. */
+    async sampleMs(n = 30) {
+      const o: number[] = [], i: number[] = [];
+      for (let k = 0; k < n; k++) { await frames(1); const m = cur!.off.ms(), p = cur!.on.ms(); if (m !== undefined) o.push(m); if (p !== undefined) i.push(p); }
+      const med = (a: number[]) => (a.length ? a.sort((x, y) => x - y)[a.length >> 1] : null);
+      return { off: med(o), on: med(i), min: { off: o.length ? Math.min(...o) : null, on: i.length ? Math.min(...i) : null } };
+    },
     setScenario,
     flipLight,
     reset: resetAll,
@@ -257,7 +275,10 @@ async function main() {
     /** Both halves of the open card: non-finite counts, how much of each is non-black, and how much they differ (RGB, 0..1 scale). */
     async stats() {
       if (!cur) throw new Error('no card open');
-      const a = await readTexture(renderer, cur.off.tex()), b = await readTexture(renderer, cur.on.tex());
+      // pause the frame loop: both halves must be read from the same frame (a readback awaits, frames keep coming otherwise)
+      busy = true;
+      let a: Awaited<ReturnType<typeof readTexture>>, b: typeof a;
+      try { await idle(); a = await readTexture(renderer, cur.off.tex()); b = await readTexture(renderer, cur.on.tex()); } finally { busy = false; }
       const n = a.w * a.h;
       let sumA = 0, sumB = 0, nonBlackA = 0, nonBlackB = 0, sumD = 0, maxD = 0, diffPx = 0;
       for (let i = 0; i < n; i++) {
