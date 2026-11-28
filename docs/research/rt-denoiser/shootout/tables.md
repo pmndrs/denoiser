@@ -10,7 +10,8 @@
 | A-SVGF, defaults before phase 3 | 0.295 | 23.1 | n/a | 0.0133 | 7 | -9.51 | 4.53 |
 | recurrent | 0.325 | 23.0 | n/a | 0.0083 | 6 | -18.12 | 2.81 |
 | AMD GI-1.0 (port) diffuse | 0.506 | 18.1 | n/a | 0.0641 | 0 | -45.95 | 0.77 |
-| ours, new defaults (phase 3) | 0.280 | 24.1 | n/a | 0.0079 | 10 | -7.22 | 4.32 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.280 | 24.1 | n/a | 0.0079 | 10 | -7.22 | 4.32 |
+| ours, final defaults (2026-11-29) | 0.285 | 23.9 | n/a | 0.0095 | 8 | -8.54 | 2.15 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 
@@ -29,7 +30,8 @@ Reference's own boil (the floor): moving n/a, still 0.0000. Pixels per frame: {"
 | recurrent | 0.301 | 26.2 | n/a | 0.0054 | 6 | -16.13 | 2.81 |
 | AMD GI-1.0 (port) diffuse | 0.475 | 20.8 | n/a | 0.0575 | 0 | -39.71 | 0.77 |
 | OIDN 2 (fast, async) | 0.292 | 26.9 | n/a | 0.0285 | 0 | -2.84 | 39.10 |
-| ours, new defaults (phase 3) | 0.260 | 27.3 | n/a | 0.0047 | 9 | -6.88 | 4.32 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.260 | 27.3 | n/a | 0.0047 | 9 | -6.88 | 4.32 |
+| ours, final defaults (2026-11-29) | 0.265 | 27.1 | n/a | 0.0055 | 8 | -7.97 | 2.15 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 | OIDN 3 | not run | | | | | | |
@@ -84,7 +86,8 @@ Reference's own boil (the floor): moving 0.1466, still 0.0944. Pixels per frame:
 | A-SVGF, defaults before phase 3 | 0.159 | 25.8 | 0.1413 | 0.0092 | 10 | -3.94 | 1.03 |
 | recurrent | 0.276 | 21.5 | 0.0137 | 0.0058 | 20 | 12.00 | 0.96 |
 | AMD GI-1.0 (port) diffuse | 0.437 | 19.0 | 0.0329 | 0.0400 | 20 | 15.40 | 0.71 |
-| ours, new defaults (phase 3) | 0.163 | 26.5 | 0.1132 | 0.0055 | 19 | -0.70 | 6.43 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.163 | 26.5 | 0.1132 | 0.0055 | 19 | -0.70 | 6.43 |
+| ours, final defaults (2026-11-29) | 0.154 | 26.5 | 0.1407 | 0.0066 | 10 | -3.59 | 3.13 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 
@@ -103,7 +106,8 @@ Reference's own boil (the floor): moving 0.1481, still 0.0006. Pixels per frame:
 | recurrent | 0.227 | 25.1 | 0.0115 | 0.0039 | 20 | 6.00 | 0.96 |
 | AMD GI-1.0 (port) diffuse | 0.360 | 22.4 | 0.0297 | 0.0364 | 20 | 6.54 | 0.71 |
 | OIDN 2 (fast, async) | 0.151 | 29.9 | 0.1108 | 0.0188 | 0 | -1.10 | 112.60 |
-| ours, new defaults (phase 3) | 0.145 | 29.7 | 0.0957 | 0.0034 | 19 | -1.81 | 6.43 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.145 | 29.7 | 0.0957 | 0.0034 | 19 | -1.81 | 6.43 |
+| ours, final defaults (2026-11-29) | 0.140 | 29.7 | 0.1085 | 0.0040 | 10 | -3.41 | 3.13 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 | OIDN 3 | not run | | | | | | |
@@ -122,7 +126,8 @@ Reference's own boil (the floor): moving 0.1128, still 0.0010. Pixels per frame:
 | A-SVGF, defaults before phase 3 | 0.104 | 29.7 | n/a | 0.0022 | 5 | -0.92 | 10.21 |
 | recurrent | 0.105 | 28.4 | n/a | 0.0016 | 5 | -1.28 | 5.58 |
 | AMD GI-1.0 (port) diffuse | 0.175 | 26.7 | n/a | 0.0288 | 0 | -11.68 | 4.08 |
-| ours, new defaults (phase 3) | 0.099 | 30.2 | n/a | 0.0012 | 6 | -0.65 | 5.75 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.099 | 30.2 | n/a | 0.0012 | 6 | -0.65 | 5.75 |
+| ours, final defaults (2026-11-29) | 0.100 | 30.1 | n/a | 0.0013 | 5 | -0.79 | 3.26 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 
@@ -140,7 +145,8 @@ Reference's own boil (the floor): moving n/a, still 0.0000. Pixels per frame: {"
 | A-SVGF, defaults before phase 3 | 0.031 | 44.1 | n/a | 0.0023 | 2 | -0.65 | 10.21 |
 | recurrent | 0.047 | 40.3 | n/a | 0.0055 | 1 | -3.21 | 5.81 |
 | FFX reflections | 0.060 | 32.2 | n/a | 0.0003 | 0 | -5.60 | 6.13 |
-| ours, new defaults (phase 3) | 0.031 | 44.3 | n/a | 0.0021 | 3 | -0.64 | 5.75 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.031 | 44.3 | n/a | 0.0021 | 3 | -0.64 | 5.75 |
+| ours, final defaults (2026-11-29) | 0.031 | 44.3 | n/a | 0.0021 | 3 | -0.64 | 3.26 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 
@@ -160,7 +166,8 @@ Reference's own boil (the floor): moving n/a, still 0.0000. Pixels per frame: {"
 | GI-1.0 diffuse + A-SVGF specular (A-SVGF: defaults before phase 3) | 0.164 | 29.7 | n/a | 0.0213 | 1 | -9.19 | 14.30 |
 | A-SVGF diffuse + FFX reflections (A-SVGF: defaults before phase 3) | 0.132 | 29.7 | n/a | 0.0014 | 2 | -5.25 | 16.34 |
 | OIDN 2 (fast, async) | 0.136 | 30.6 | n/a | 0.0148 | 0 | -0.93 | 38.70 |
-| ours, new defaults (phase 3) | 0.104 | 32.0 | n/a | 0.0020 | 5 | -0.97 | 5.75 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.104 | 32.0 | n/a | 0.0020 | 5 | -0.97 | 5.75 |
+| ours, final defaults (2026-11-29) | 0.104 | 32.0 | n/a | 0.0020 | 5 | -1.07 | 3.26 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 | OIDN 3 | not run | | | | | | |
@@ -233,7 +240,8 @@ Reference's own boil (the floor): moving 0.0754, still 0.0129. Pixels per frame:
 | A-SVGF, defaults before phase 3 | 0.049 | 50.8 | n/a | 0.0004 | 4 | -0.13 | 0.68 |
 | recurrent | 0.049 | 48.3 | n/a | 0.0002 | 11 | -0.13 | 0.58 |
 | AMD GI-1.0 (port) diffuse | 0.080 | 46.0 | n/a | 0.0057 | 13 | -1.49 | 0.35 |
-| ours, new defaults (phase 3) | 0.049 | 50.7 | n/a | 0.0001 | 6 | -0.20 | 6.21 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.049 | 50.7 | n/a | 0.0001 | 6 | -0.20 | 6.21 |
+| ours, final defaults (2026-11-29) | 0.049 | 50.7 | n/a | 0.0001 | 6 | -0.20 | 2.58 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 
@@ -252,7 +260,8 @@ Reference's own boil (the floor): moving n/a, still 0.0000. Pixels per frame: {"
 | recurrent | 0.041 | 52.0 | n/a | 0.0001 | 9 | -0.22 | 0.58 |
 | AMD GI-1.0 (port) diffuse | 0.065 | 49.1 | n/a | 0.0037 | 12 | -1.17 | 0.35 |
 | OIDN 2 (fast, async) | 0.056 | 42.7 | n/a | 0.0029 | 0 | 0.11 | 29.60 |
-| ours, new defaults (phase 3) | 0.041 | 54.4 | n/a | 0.0001 | 6 | -0.24 | 6.21 |
+| phase-3 defaults (superseded: diffuse antiLagRobust on) | 0.041 | 54.4 | n/a | 0.0001 | 6 | -0.24 | 6.21 |
+| ours, final defaults (2026-11-29) | 0.041 | 54.4 | n/a | 0.0001 | 6 | -0.24 | 2.58 |
 | native NRD REBLUR | not run | | | | | | |
 | native NRD RELAX | not run | | | | | | |
 | OIDN 3 | not run | | | | | | |

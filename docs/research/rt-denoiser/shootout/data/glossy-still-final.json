@@ -1,0 +1,1369 @@
+{
+ "generated": "2026-11-28T19:32:46.856Z",
+ "repoCommit": "c1dcf0f",
+ "packageCommit": "96f71c1",
+ "params": {
+  "settle": 8,
+  "flipEvery": 4,
+  "captures": "C:\\dev\\pt-shootout\\captures",
+  "command": "--scenes-file tools/scorecard/shootout-scenes.json --rows-file tools/scorecard/shootout-rows.json --rows asvgf-final --scenes pt-sponza-glossy-still --captures C:/dev/pt-shootout/captures --work C:/dev/sprint-work/final/so --out C:/dev/sprint-work/final/so-out/glossy-still --skip-replay --keep --fast",
+  "fast": true,
+  "frames": 48
+ },
+ "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+ "cost": {
+  "measuredAt": "2026-11-28T15:14:43.393Z",
+  "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU (nvidia ampere)",
+  "capture": "synthetic-plane-1080p",
+  "protocol": "rule 11: GPU lock, no other headless Chrome, 50 ms warm-up before each timed dispatch, first frame dropped, median of 3 round(s). Laptop GPU, clocks NOT locked (needs an admin shell): rounds differ by 2-3x, so these are order-of-magnitude only; locked-clock numbers are in docs/research/rt-denoiser/native/results/golden/cost",
+  "rows": {
+   "ours-diffuse-specular": {
+    "label": "ours diffuse+specular (svgf)",
+    "denoiser": "svgf",
+    "signals": [
+     "diffuse",
+     "specular"
+    ],
+    "gpuMs": 36.438,
+    "wallMs": 41.1,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     36.438,
+     62.0954,
+     23.2315
+    ],
+    "passes": {
+     "prepass": 0.3021,
+     "temporal": 3.5482,
+     "variance": 13.0284,
+     "atrous_0": 3.4509,
+     "atrous_1": 5.3125,
+     "atrous_2": 5.334,
+     "atrous_3": 3.8042,
+     "atrous_4": 3.5676
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-diffuse": {
+    "label": "ours diffuse only (svgf-diffuse)",
+    "denoiser": "svgf-diffuse",
+    "signals": [
+     "diffuse"
+    ],
+    "gpuMs": 43.2445,
+    "wallMs": 53.5,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     18.9686,
+     45.9725,
+     43.2445
+    ],
+    "passes": {
+     "prepass": 0.3062,
+     "temporal": 9.3409,
+     "variance": 0.2406,
+     "atrous_0": 6.0385,
+     "atrous_1": 5.0862,
+     "atrous_2": 4.7862,
+     "atrous_3": 4.821,
+     "atrous_4": 4.5486
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-specular": {
+    "label": "ours specular only (svgf-specular)",
+    "denoiser": "svgf-specular",
+    "signals": [
+     "specular"
+    ],
+    "gpuMs": 38.655,
+    "wallMs": 47.4,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     64.0799,
+     38.655,
+     28.8727
+    ],
+    "passes": {
+     "prepass": 0.3062,
+     "temporal": 4.0049,
+     "variance": 7.5315,
+     "atrous_0": 3.6362,
+     "atrous_1": 3.7775,
+     "atrous_2": 5.6934,
+     "atrous_3": 4.3848,
+     "atrous_4": 5.7825
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-shadows": {
+    "label": "ours shadows",
+    "denoiser": "shadows",
+    "signals": [
+     "visibility"
+    ],
+    "gpuMs": 8.5729,
+    "wallMs": 13.5,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     8.5729,
+     5.8921,
+     16.0174
+    ],
+    "passes": {
+     "temporal": 5.9126,
+     "tiles": 0.0092,
+     "spatial0": 0.256,
+     "spatial1": 1.5258,
+     "stabilize": 0.1229
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-ao": {
+    "label": "ours AO (occlusion-svgf)",
+    "denoiser": "occlusion-svgf",
+    "signals": [
+     "ao"
+    ],
+    "gpuMs": 16.7322,
+    "wallMs": 22,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     16.7322,
+     16.212,
+     33.622
+    ],
+    "passes": {
+     "prepass": 0.3021,
+     "normalize": 1.5442,
+     "temporal": 2.134,
+     "variance": 4.7432,
+     "atrous_0": 1.9149,
+     "atrous_1": 3.1529,
+     "atrous_2": 3.498
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ffx-shadows": {
+    "label": "FFX shadows",
+    "denoiser": "ffx-shadows",
+    "signals": [
+     "visibility"
+    ],
+    "gpuMs": 14.7098,
+    "wallMs": 25,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     15.8239,
+     14.7098,
+     7.1025
+    ],
+    "passes": {
+     "prepare": 0.2294,
+     "tile_classification": 5.0053,
+     "filter_0": 4.4646,
+     "filter_1": 0.2857,
+     "filter_2": 4.6172
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ffx-reflections": {
+    "label": "FFX reflections",
+    "denoiser": "ffx-reflections",
+    "signals": [
+     "specular"
+    ],
+    "gpuMs": 49.6189,
+    "wallMs": 59.7,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     49.6189,
+     49.8145,
+     46.9258
+    ],
+    "passes": {
+     "prepare": 0.2365,
+     "reproject": 23.6974,
+     "prefilter": 10.3127,
+     "resolve_temporal": 14.337
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "accumulate-32": {
+    "label": "accumulate-32 (baseline)",
+    "denoiser": "accumulate-32",
+    "signals": [
+     "diffuse",
+     "specular",
+     "visibility"
+    ],
+    "gpuMs": 0,
+    "wallMs": 10.8,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     0,
+     0,
+     0
+    ],
+    "passes": {},
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   }
+  }
+ },
+ "scenes": [
+  {
+   "id": "pt-sponza-glossy-still",
+   "title": "pt Sponza glossy, still",
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "capture": "pt-sponza-glossy-still",
+   "width": 960,
+   "height": 540,
+   "frames": 48,
+   "referenceSpp": 2048,
+   "events": [
+    {
+     "frame": 0,
+     "kind": "start"
+    }
+   ],
+   "staticCamera": true,
+   "signals": {
+    "diffuse": {
+     "reference": {
+      "legacyBoil": 0,
+      "regions": {
+       "static": {
+        "boil": 0,
+        "n": 28199040
+       },
+       "moving": {
+        "boil": null,
+        "n": 0
+       },
+       "disocc": {
+        "boil": null,
+        "n": 0
+       },
+       "dense": {
+        "boil": 0,
+        "n": 33720720
+       }
+      },
+      "regionPixelsPerFrame": {
+       "static": 234992,
+       "moving": 0,
+       "disocc": 0,
+       "dense": 281006
+      },
+      "sigma": 0,
+      "strided": {
+       "8": {
+        "static": 0,
+        "moving": null,
+        "disocc": null,
+        "dense": 0
+       }
+      },
+      "sigmaK": {
+       "1": 0,
+       "8": 0
+      }
+     },
+     "rows": [
+      {
+       "frames": 48,
+       "detail": {
+        "flip": 0.3282947233341517,
+        "flipFrames": 12,
+        "psnrPooled": 15.95197924234826,
+        "psnrSettledPooled": 15.951474380879418,
+        "psnrFrame0": 15.949542261341453,
+        "regionPsnr": {
+         "static": 16.927729517674408,
+         "moving": null,
+         "disocc": null,
+         "dense": 15.275738077242755,
+         "penumbra": null,
+         "penumbra0": null
+        },
+        "flicker": 0.04874372216771868,
+        "flickerSettled": 0.04866274137534798
+       },
+       "calm": {
+        "static": {
+         "boil": 0.151642491596076,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.151642491596076,
+         "n": 28199040,
+         "p99": 0.512,
+         "refP99": 0.001,
+         "popFrac": 0.09095203240961394
+        },
+        "dense": {
+         "boil": 0.17838288435840288,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.17838288435840288,
+         "n": 33720720,
+         "p99": 0.512,
+         "refP99": 0.001,
+         "popFrac": 0.12185042312263795
+        },
+        "moving": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "disocc": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "all": {
+         "boil": 0.16673761830028103,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.16673761830028103,
+         "n": 61919760,
+         "p99": 0.512,
+         "refP99": 0.001,
+         "popFrac": 0.10777890611979116
+        },
+        "k1": {
+         "static": {
+          "boil": 0.151642491596076,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.151642491596076,
+          "n": 28199040,
+          "p99": 0.512,
+          "refP99": 0.001,
+          "popFrac": 0.09095203240961394
+         },
+         "dense": {
+          "boil": 0.17838288435840288,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.17838288435840288,
+          "n": 33720720,
+          "p99": 0.512,
+          "refP99": 0.001,
+          "popFrac": 0.12185042312263795
+         },
+         "moving": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "disocc": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "all": {
+          "boil": 0.16673761830028103,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.16673761830028103,
+          "n": 61919760,
+          "p99": 0.512,
+          "refP99": 0.001,
+          "popFrac": 0.10777890611979116
+         }
+        },
+        "strided": {
+         "8": {
+          "static": {
+           "boil": 0.14695741847864557,
+           "refBoil": 0,
+           "n": 7485408,
+           "validFrac": 0.9954338871110506
+          },
+          "moving": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "disocc": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "dense": {
+           "boil": 0.17201801729162486,
+           "refBoil": 0,
+           "n": 8978560,
+           "validFrac": 0.9984840181348441
+          },
+          "all": {
+           "boil": 0.16110811282982548,
+           "refBoil": 0,
+           "n": 16463968,
+           "validFrac": 0.9970949499804262
+          }
+         }
+        },
+        "sigmaK": {
+         "1": {
+          "sigma": 0.09305749021265454,
+          "refSigma": 0
+         },
+         "8": {
+          "sigma": 0.09249302253510733,
+          "refSigma": 0
+         }
+        },
+        "legacyBoil": 0.16671581820022588,
+        "sigma": {
+         "sigma": 0.09144526688537859,
+         "refSigma": 0,
+         "pixels": 515998
+        }
+       },
+       "lag": [
+        {
+         "frame": 0,
+         "kind": "start",
+         "lag": 0,
+         "settled": 0.15939310076175775,
+         "start": 0.1594126887567786
+        }
+       ],
+       "bias": {
+        "levels": -39.26074402083361,
+        "rawTonemapped": -0.0754303294253358
+       },
+       "nonFinite": 0,
+       "rmseSeries": [
+        0.15941,
+        0.15962,
+        0.15935,
+        0.15946,
+        0.15939,
+        0.15917,
+        0.15945,
+        0.1587,
+        0.15958,
+        0.15929,
+        0.15933,
+        0.1596,
+        0.15956,
+        0.15985,
+        0.15943,
+        0.15891,
+        0.15952,
+        0.15977,
+        0.15894,
+        0.15954,
+        0.15898,
+        0.15894,
+        0.15938,
+        0.15938,
+        0.15954,
+        0.15958,
+        0.15925,
+        0.15916,
+        0.15951,
+        0.15911,
+        0.15936,
+        0.1594,
+        0.15952,
+        0.15914,
+        0.15946,
+        0.15937,
+        0.1593,
+        0.15925,
+        0.15901,
+        0.15929,
+        0.15936,
+        0.15916,
+        0.15953,
+        0.15986,
+        0.15944,
+        0.15963,
+        0.15944,
+        0.15943
+       ],
+       "id": "raw",
+       "rowKey": "raw",
+       "kind": "baseline",
+       "label": "raw 1-ray input",
+       "missing": false
+      },
+      {
+       "frames": 48,
+       "detail": {
+        "flip": 0.09984091653405693,
+        "flipFrames": 12,
+        "psnrPooled": 30.135721829772862,
+        "psnrSettledPooled": 30.398020225317964,
+        "psnrFrame0": 27.310322582690645,
+        "regionPsnr": {
+         "static": 37.269074300977465,
+         "moving": null,
+         "disocc": null,
+         "dense": 28.185521584604977,
+         "penumbra": null,
+         "penumbra0": null
+        },
+        "flicker": 0.001639211660919285,
+        "flickerSettled": 0.0013650176305557882
+       },
+       "calm": {
+        "static": {
+         "boil": 0.001348351120961202,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.001348351120961202,
+         "n": 28199040,
+         "p99": 0.006,
+         "refP99": 0.001,
+         "popFrac": 0.0001278766936746783
+        },
+        "dense": {
+         "boil": 0.007481949401688416,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.007481949401688416,
+         "n": 33720720,
+         "p99": 0.028,
+         "refP99": 0.001,
+         "popFrac": 0.008726237162195826
+        },
+        "moving": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "disocc": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "all": {
+         "boil": 0.005595867136756282,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.005595867136756282,
+         "n": 61919760,
+         "p99": 0.019,
+         "refP99": 0.001,
+         "popFrac": 0.004810435311764775
+        },
+        "k1": {
+         "static": {
+          "boil": 0.001348351120961202,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.001348351120961202,
+          "n": 28199040,
+          "p99": 0.006,
+          "refP99": 0.001,
+          "popFrac": 0.0001278766936746783
+         },
+         "dense": {
+          "boil": 0.007481949401688416,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.007481949401688416,
+          "n": 33720720,
+          "p99": 0.028,
+          "refP99": 0.001,
+          "popFrac": 0.008726237162195826
+         },
+         "moving": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "disocc": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "all": {
+          "boil": 0.005595867136756282,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.005595867136756282,
+          "n": 61919760,
+          "p99": 0.019,
+          "refP99": 0.001,
+          "popFrac": 0.004810435311764775
+         }
+        },
+        "strided": {
+         "8": {
+          "static": {
+           "boil": 0.004934697774975498,
+           "refBoil": 0,
+           "n": 7485408,
+           "validFrac": 0.9954338871110506
+          },
+          "moving": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "disocc": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "dense": {
+           "boil": 0.023181182062618624,
+           "refBoil": 0,
+           "n": 8978560,
+           "validFrac": 0.9984840181348441
+          },
+          "all": {
+           "boil": 0.017439107544473195,
+           "refBoil": 0,
+           "n": 16463968,
+           "validFrac": 0.9970949499804262
+          }
+         }
+        },
+        "sigmaK": {
+         "1": {
+          "sigma": 0.0023030253340657982,
+          "refSigma": 0
+         },
+         "8": {
+          "sigma": 0.007255337864459033,
+          "refSigma": 0
+         }
+        },
+        "legacyBoil": 0.0062305073570209256,
+        "sigma": {
+         "sigma": 0.006451747878318614,
+         "refSigma": 0,
+         "pixels": 515998
+        }
+       },
+       "lag": [
+        {
+         "frame": 0,
+         "kind": "start",
+         "lag": 5,
+         "settled": 0.02999999276001916,
+         "start": 0.04310065506827264
+        }
+       ],
+       "bias": {
+        "levels": -0.7926315351303034,
+        "rawTonemapped": -0.0019833514254987195
+       },
+       "nonFinite": 0,
+       "rmseSeries": [
+        0.0431,
+        0.03807,
+        0.03586,
+        0.03443,
+        0.03358,
+        0.03287,
+        0.03213,
+        0.03172,
+        0.03151,
+        0.03123,
+        0.03096,
+        0.0307,
+        0.0306,
+        0.03053,
+        0.03039,
+        0.03043,
+        0.03039,
+        0.03028,
+        0.03024,
+        0.03021,
+        0.03012,
+        0.03014,
+        0.03007,
+        0.03015,
+        0.03018,
+        0.03014,
+        0.02997,
+        0.02994,
+        0.02997,
+        0.02998,
+        0.03001,
+        0.03007,
+        0.03004,
+        0.02999,
+        0.02992,
+        0.02999,
+        0.03009,
+        0.03005,
+        0.02997,
+        0.02993,
+        0.03,
+        0.03005,
+        0.03006,
+        0.03006,
+        0.02997,
+        0.02991,
+        0.02995,
+        0.02996
+       ],
+       "id": "asvgf-final--svgf-auto",
+       "rowKey": "asvgf-final",
+       "kind": "ours",
+       "label": "ours, final defaults (2026-11-29)",
+       "denoiser": "svgf-auto",
+       "settings": "timestamps=1",
+       "missing": false
+      }
+     ]
+    },
+    "specular": {
+     "reference": {
+      "legacyBoil": 0,
+      "regions": {
+       "static": {
+        "boil": 0,
+        "n": 28199040
+       },
+       "moving": {
+        "boil": null,
+        "n": 0
+       },
+       "disocc": {
+        "boil": null,
+        "n": 0
+       },
+       "dense": {
+        "boil": 0,
+        "n": 33720720
+       }
+      },
+      "regionPixelsPerFrame": {
+       "static": 234992,
+       "moving": 0,
+       "disocc": 0,
+       "dense": 281006
+      },
+      "sigma": 0,
+      "strided": {
+       "8": {
+        "static": 0,
+        "moving": null,
+        "disocc": null,
+        "dense": 0
+       }
+      },
+      "sigmaK": {
+       "1": 0,
+       "8": 0
+      }
+     },
+     "rows": [
+      {
+       "frames": 48,
+       "detail": {
+        "flip": 0.0701031857211093,
+        "flipFrames": 12,
+        "psnrPooled": 28.35447069060595,
+        "psnrSettledPooled": 28.363198906275912,
+        "psnrFrame0": 28.349249315292194,
+        "regionPsnr": {
+         "static": 26.7036967785786,
+         "moving": null,
+         "disocc": null,
+         "dense": 30.50403161816273,
+         "penumbra": null,
+         "penumbra0": null
+        },
+        "flicker": 0.004788892327507693,
+        "flickerSettled": 0.004775556058173013
+       },
+       "calm": {
+        "static": {
+         "boil": 0.06011750888179584,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.06011750888179584,
+         "n": 28199040,
+         "p99": 0.317,
+         "refP99": 0.001,
+         "popFrac": 0.026082590045618574
+        },
+        "dense": {
+         "boil": 0.04086332264475234,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.04086332264475234,
+         "n": 33720720,
+         "p99": 0.116,
+         "refP99": 0.001,
+         "popFrac": 0.01601086809534316
+        },
+        "moving": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "disocc": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "all": {
+         "boil": 0.05054969428391615,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.05054969428391615,
+         "n": 61919760,
+         "p99": 0.296,
+         "refP99": 0.001,
+         "popFrac": 0.020597657355261065
+        },
+        "k1": {
+         "static": {
+          "boil": 0.06011750888179584,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.06011750888179584,
+          "n": 28199040,
+          "p99": 0.317,
+          "refP99": 0.001,
+          "popFrac": 0.026082590045618574
+         },
+         "dense": {
+          "boil": 0.04086332264475234,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.04086332264475234,
+          "n": 33720720,
+          "p99": 0.116,
+          "refP99": 0.001,
+          "popFrac": 0.01601086809534316
+         },
+         "moving": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "disocc": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "all": {
+          "boil": 0.05054969428391615,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.05054969428391615,
+          "n": 61919760,
+          "p99": 0.296,
+          "refP99": 0.001,
+          "popFrac": 0.020597657355261065
+         }
+        },
+        "strided": {
+         "8": {
+          "static": {
+           "boil": 0.058810990832824664,
+           "refBoil": 0,
+           "n": 7485408,
+           "validFrac": 0.9954338871110506
+          },
+          "moving": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "disocc": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "dense": {
+           "boil": 0.040657287181519695,
+           "refBoil": 0,
+           "n": 8978560,
+           "validFrac": 0.9984840181348441
+          },
+          "all": {
+           "boil": 0.04973923652591209,
+           "refBoil": 0,
+           "n": 16463968,
+           "validFrac": 0.9970949499804262
+          }
+         }
+        },
+        "sigmaK": {
+         "1": {
+          "sigma": 0.016906404856694077,
+          "refSigma": 0
+         },
+         "8": {
+          "sigma": 0.017521678277216686,
+          "refSigma": 0
+         }
+        },
+        "legacyBoil": 0.05059506810941112,
+        "sigma": {
+         "sigma": 0.01673725647529561,
+         "refSigma": 0,
+         "pixels": 515998
+        }
+       },
+       "lag": [
+        {
+         "frame": 0,
+         "kind": "start",
+         "lag": 0,
+         "settled": 0.03807984516553079,
+         "start": 0.03824173029401442
+        }
+       ],
+       "bias": {
+        "levels": -4.426796963038874,
+        "rawTonemapped": -0.00249966300698458
+       },
+       "nonFinite": 0,
+       "rmseSeries": [
+        0.03824,
+        0.03817,
+        0.03787,
+        0.03849,
+        0.03907,
+        0.03813,
+        0.03896,
+        0.03833,
+        0.03873,
+        0.03812,
+        0.03844,
+        0.03846,
+        0.03828,
+        0.03852,
+        0.03787,
+        0.03807,
+        0.03773,
+        0.03809,
+        0.03802,
+        0.03819,
+        0.03818,
+        0.03795,
+        0.03771,
+        0.03796,
+        0.0385,
+        0.03818,
+        0.03818,
+        0.0381,
+        0.03866,
+        0.03821,
+        0.03797,
+        0.03897,
+        0.03793,
+        0.03852,
+        0.03783,
+        0.03885,
+        0.03836,
+        0.03819,
+        0.03785,
+        0.03823,
+        0.0379,
+        0.03847,
+        0.03777,
+        0.03804,
+        0.03777,
+        0.03814,
+        0.03825,
+        0.03797
+       ],
+       "id": "raw",
+       "rowKey": "raw",
+       "kind": "baseline",
+       "label": "raw 1-ray input",
+       "missing": false
+      },
+      {
+       "frames": 48,
+       "detail": {
+        "flip": 0.03085066357946535,
+        "flipFrames": 12,
+        "psnrPooled": 44.311647869327295,
+        "psnrSettledPooled": 44.6341404557591,
+        "psnrFrame0": 39.73371430049834,
+        "regionPsnr": {
+         "static": 46.35783337121765,
+         "moving": null,
+         "disocc": null,
+         "dense": 43.58260822120127,
+         "penumbra": null,
+         "penumbra0": null
+        },
+        "flicker": 0.0008340338012309962,
+        "flickerSettled": 0.0007812948329124195
+       },
+       "calm": {
+        "static": {
+         "boil": 0.00211507854656282,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.00211507854656282,
+         "n": 28199040,
+         "p99": 0.009000000000000001,
+         "refP99": 0.001,
+         "popFrac": 0.0008601356641928236
+        },
+        "dense": {
+         "boil": 0.005453623431144706,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.005453623431144706,
+         "n": 33720720,
+         "p99": 0.01,
+         "refP99": 0.001,
+         "popFrac": 0.0034327558842159956
+        },
+        "moving": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "disocc": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "all": {
+         "boil": 0.004270179971131734,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.004270179971131734,
+         "n": 61919760,
+         "p99": 0.009000000000000001,
+         "refP99": 0.001,
+         "popFrac": 0.0022611521750084303
+        },
+        "k1": {
+         "static": {
+          "boil": 0.00211507854656282,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.00211507854656282,
+          "n": 28199040,
+          "p99": 0.009000000000000001,
+          "refP99": 0.001,
+          "popFrac": 0.0008601356641928236
+         },
+         "dense": {
+          "boil": 0.005453623431144706,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.005453623431144706,
+          "n": 33720720,
+          "p99": 0.01,
+          "refP99": 0.001,
+          "popFrac": 0.0034327558842159956
+         },
+         "moving": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "disocc": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "all": {
+          "boil": 0.004270179971131734,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.004270179971131734,
+          "n": 61919760,
+          "p99": 0.009000000000000001,
+          "refP99": 0.001,
+          "popFrac": 0.0022611521750084303
+         }
+        },
+        "strided": {
+         "8": {
+          "static": {
+           "boil": 0.0046075413156671146,
+           "refBoil": 0,
+           "n": 7485408,
+           "validFrac": 0.9954338871110506
+          },
+          "moving": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "disocc": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "dense": {
+           "boil": 0.009134790663007474,
+           "refBoil": 0,
+           "n": 8978560,
+           "validFrac": 0.9984840181348441
+          },
+          "all": {
+           "boil": 0.007426851410792832,
+           "refBoil": 0,
+           "n": 16463968,
+           "validFrac": 0.9970949499804262
+          }
+         }
+        },
+        "sigmaK": {
+         "1": {
+          "sigma": 0.0008805230704316317,
+          "refSigma": 0
+         },
+         "8": {
+          "sigma": 0.0015551115143971833,
+          "refSigma": 0
+         }
+        },
+        "legacyBoil": 0.004378148835530981,
+        "sigma": {
+         "sigma": 0.0014156325745544934,
+         "refSigma": 0,
+         "pixels": 515998
+        }
+       },
+       "lag": [
+        {
+         "frame": 0,
+         "kind": "start",
+         "lag": 3,
+         "settled": 0.0059313017595290654,
+         "start": 0.010311320476693612
+        }
+       ],
+       "bias": {
+        "levels": -0.6354679086399635,
+        "rawTonemapped": -0.00038323396726352006
+       },
+       "nonFinite": 0,
+       "rmseSeries": [
+        0.01031,
+        0.00783,
+        0.00657,
+        0.00635,
+        0.00632,
+        0.00631,
+        0.00608,
+        0.00588,
+        0.00586,
+        0.00596,
+        0.00595,
+        0.00582,
+        0.00597,
+        0.00592,
+        0.00566,
+        0.00566,
+        0.00576,
+        0.00579,
+        0.00611,
+        0.0062,
+        0.00585,
+        0.00578,
+        0.00606,
+        0.00574,
+        0.00557,
+        0.00573,
+        0.00584,
+        0.00592,
+        0.00593,
+        0.00577,
+        0.00586,
+        0.00583,
+        0.00567,
+        0.00559,
+        0.00585,
+        0.00566,
+        0.00595,
+        0.00587,
+        0.00581,
+        0.0059,
+        0.00648,
+        0.00624,
+        0.00595,
+        0.00583,
+        0.00577,
+        0.0059,
+        0.00584,
+        0.00564
+       ],
+       "id": "asvgf-final--svgf-auto",
+       "rowKey": "asvgf-final",
+       "kind": "ours",
+       "label": "ours, final defaults (2026-11-29)",
+       "denoiser": "svgf-auto",
+       "settings": "timestamps=1",
+       "missing": false
+      }
+     ]
+    }
+   },
+   "gates": [],
+   "crops": [
+    {
+     "signal": "diffuse",
+     "file": "crops/pt-sponza-glossy-still-diffuse.png",
+     "frame": 28,
+     "window": {
+      "x": 512,
+      "y": 0
+     },
+     "labels": [
+      "raw",
+      "asvgf-final",
+      "reference"
+     ]
+    },
+    {
+     "signal": "specular",
+     "file": "crops/pt-sponza-glossy-still-specular.png",
+     "frame": 28,
+     "window": {
+      "x": 0,
+      "y": 176
+     },
+     "labels": [
+      "raw",
+      "asvgf-final",
+      "reference"
+     ]
+    }
+   ]
+  }
+ ],
+ "nativeCost": {},
+ "config": {
+  "rows": {
+   "raw": {
+    "kind": "baseline",
+    "label": "raw 1-ray input"
+   },
+   "asvgf-final": {
+    "kind": "ours",
+    "label": "ours, final defaults (2026-11-29)",
+    "note": "svgf-auto at the package defaults after FINAL (2026-11-29): diffuse stabilize 0.15 / 0.75 on, diffuse antiLagRobust off, specular antiLagRobust on (persistence 0.15); timestamps=1 only gives the output its own folder (asvgf-final--svgf-auto)",
+    "denoiser": {
+     "diffuse": "svgf-auto?timestamps=1",
+     "specular": "svgf-auto?timestamps=1"
+    }
+   }
+  },
+  "cost": [],
+  "nativeCost": {}
+ },
+ "gpuReplay": [
+  "NVIDIA GeForce RTX 3060 Laptop GPU"
+ ],
+ "wallMin": 0.86
+}

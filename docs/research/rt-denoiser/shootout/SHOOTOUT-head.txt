@@ -20,7 +20,7 @@ the pathtracer repo's exporter.
 >   SVGF and A-SVGF run diffuse and specular in one dispatch, so on glossy their number covers both. OIDN is the Denoiser's
 >   GPU time per frame. Treat all of it as order of magnitude.
 > - **Not run:** native NRD (REBLUR, RELAX) and OIDN 3. The rows are in the tables, marked "not run".
-> - **The A-SVGF rows predate a change of our defaults.** The tables were scored at 03:19 on 2026-11-29; two minutes later the package defaults changed (diffuse output stabilizer on, steadier lag detector on). So "A-SVGF, defaults before phase 3" is the filter as it was, and the one extra row "ours, new defaults (phase 3)" is the same filter at today's defaults, scored afterwards on the four clean-reference captures only (Sponza lamps still, lamps off at frame 24, Sponza glossy still, Cornell still; diffuse, specular where there is any, and the final colour). On the still captures the new row is a little better (FLIP 0 to 0.015 lower, boil in still regions 10 to 75 % lower, PSNR up to 1 dB higher, Cornell 0.1 dB lower) and takes 1 to 3 frames longer to settle after the start. On the lamps-off capture its FLIP is 0.004 higher, it keeps the old light for one frame, and it takes 19 frames to settle against 10 for the old row; that comes from the steadier lag detector (switching it off gives 10 again), so point 2 below is true only of the old defaults. The other rows, including the two pairings that use A-SVGF, were not re-run.
+> - **The A-SVGF rows predate two changes of our defaults.** The tables were scored at 03:19 on 2026-11-29; two minutes later the phase-3 defaults turned on the diffuse output stabilizer and a steadier lag detector (`antiLagRobust`), and later that night the lag detector went off again for diffuse (it stays on for specular). So there are three rows of the same filter: "A-SVGF, defaults before phase 3" (the filter as it was), "phase-3 defaults (superseded: diffuse antiLagRobust on)" and "ours, final defaults (2026-11-29)", the last two scored afterwards on the four clean-reference captures only (Sponza lamps still, lamps off at frame 24, Sponza glossy still, Cornell still; diffuse, specular where there is any, and the final colour). On the still captures the final row is a little better than the old one (FLIP 0 to 0.01 lower, still-region boil about 30 to 75 % lower, Cornell PSNR 0.1 dB lower) and settles 0 to 2 frames later after the start; the phase-3 row is within 0.005 FLIP of it. On the lamps-off capture the final row follows the switch in 10 frames like the old one, with the best FLIP of the three (0.154 against 0.159 old, 0.163 phase 3); the phase-3 row kept the old light for one frame and took 19. Specular is the same in the phase-3 and final rows. The other rows, including the two pairings that use A-SVGF, were not re-run.
 > - **After-upscaler numbers are live-page only** (the pathtracer's shoot-out page); there is no offline stage for them.
 
 ## What this shows
@@ -28,9 +28,11 @@ the pathtracer repo's exporter.
 1. **On a clean reference, SVGF and A-SVGF win.** On the four 2048-sample captures their FLIP is 0.05 to 0.31 against
    0.33 to 0.86 for the raw frame, and both beat plain 32-frame accumulation by a wide margin. Accumulation is the worst
    arm on every still capture: it takes about 30 frames to settle and stays dark until then.
-2. **A-SVGF earns its keep when the light changes.** In the lamps-off capture it follows the switch in 10 frames; SVGF,
-   recurrent and the GI-1.0 port take 20 frames (the longest the window measures), and A-SVGF's FLIP is half of theirs (0.16 against 0.28 to
-   0.44). On still and orbit shots it is the same as SVGF. (Its "boil moving" there is the real lighting change, not noise.)
+2. **A-SVGF earns its keep when the light changes, at the old and the final defaults.** In the lamps-off capture it
+   follows the switch in 10 frames in both rows (FLIP 0.159 old, 0.154 final); SVGF, recurrent and the GI-1.0 port take 20
+   frames (the longest the window measures) at FLIP 0.28 to 0.44. The phase-3 row took 19 frames (FLIP 0.163): its lag
+   detector on diffuse held the old light for one frame, which is why that is off for diffuse again. On still and orbit
+   shots A-SVGF is the same as SVGF. (Its "boil moving" there is the real lighting change, not noise.)
 3. **Recurrent is the calmest, SVGF a little sharper.** Recurrent has the lowest still-region boil in every diffuse table,
    with FLIP up to 0.03 behind SVGF. On glossy specular it is worse than SVGF (FLIP 0.047 against 0.029).
 4. **The AMD GI-1.0 port does not suit 1-sample input.** It is the cheapest diffuse arm (0.3 to 4 ms), but
@@ -45,7 +47,7 @@ the pathtracer repo's exporter.
    the Sponza orbits it is the worst or near it (on those noisy references).
 
 Arms: `accumulate-32` = capped running mean with a depth test; SVGF = the paper's SVGF (package defaults pinned back to
-the paper's); A-SVGF = SVGF with anti-lag `auto`, at the defaults before 2026-11-29 03:21 (the pathtracer chain now runs the newer defaults, the new row); recurrent = our recurrent blur;
+the paper's); A-SVGF = SVGF with anti-lag `auto`, at the defaults before 2026-11-29 03:21 (the pathtracer chain now runs the final defaults, the last row); recurrent = our recurrent blur;
 GI-1.0 = `Gi1Denoiser` with port defaults (diffuse only); FFX reflections = FidelityFX reflection denoiser (specular only).
 The beauty tables put the diffuse back through the albedo and the specular through F0, add the emission, and score the
 final colour against the same recomposition of the references. They also show two pairings (GI-1.0 diffuse with A-SVGF

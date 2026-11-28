@@ -10,9 +10,10 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 const [out, ...inputs] = process.argv.slice(2);
 const f = (v, d = 3) => (v == null || !Number.isFinite(v) ? 'n/a' : Number(v).toFixed(d));
 const lines = [];
-const BEAUTY = { accumulate: 'accumulate-32', svgf: 'SVGF (paper, pinned)', asvgf: 'A-SVGF (antiLag auto)', recurrent: 'recurrent', gi1: 'AMD GI-1.0 (port) diffuse', 'gi1+asvgf': 'GI-1.0 diffuse + A-SVGF specular (A-SVGF: defaults before phase 3)', 'asvgf+ffx': 'A-SVGF diffuse + FFX reflections (A-SVGF: defaults before phase 3)', oidn2: 'OIDN 2 (fast, async)', 'asvgf-new': 'ours, new defaults (phase 3)' };
-// by scorecard row key: the A-SVGF row was scored before the phase-3 default change (2026-11-29 03:21), the new row after it
-const RELABEL = { asvgf: 'A-SVGF, defaults before phase 3', 'asvgf-new': 'ours, new defaults (phase 3)' };
+const BEAUTY = { accumulate: 'accumulate-32', svgf: 'SVGF (paper, pinned)', asvgf: 'A-SVGF (antiLag auto)', recurrent: 'recurrent', gi1: 'AMD GI-1.0 (port) diffuse', 'gi1+asvgf': 'GI-1.0 diffuse + A-SVGF specular (A-SVGF: defaults before phase 3)', 'asvgf+ffx': 'A-SVGF diffuse + FFX reflections (A-SVGF: defaults before phase 3)', oidn2: 'OIDN 2 (fast, async)', 'asvgf-new': 'phase-3 defaults (superseded: diffuse antiLagRobust on)', 'asvgf-final': 'ours, final defaults (2026-11-29)' };
+// by scorecard row key: the A-SVGF row was scored before the phase-3 default change (2026-11-29 03:21), the phase-3 row after it,
+// the final row after diffuse antiLagRobust went back off (FINAL, 2026-11-29)
+const RELABEL = { asvgf: 'A-SVGF, defaults before phase 3', 'asvgf-new': 'phase-3 defaults (superseded: diffuse antiLagRobust on)', 'asvgf-final': 'ours, final defaults (2026-11-29)' };
 const s_id = (sc) => sc.id;
 const summary = [];   // machine-readable best / worst per table
 for (const spec of inputs) {
@@ -27,7 +28,7 @@ for (const spec of inputs) {
     }
   }
   const gpu = Object.assign({}, ...(gf ? gf.split('+') : []).filter(existsSync).map((x) => JSON.parse(readFileSync(x, 'utf8'))));   // several files joined with +
-  const ALIAS = { accumulate: ['accumulate-32'], asvgf: ['svgf-auto'], 'asvgf-new': ['asvgf-new--svgf-auto'], recurrent: ['recurrent-diffuse', 'recurrent-specular'], 'gi1+asvgf': ['gi1', 'svgf-auto'], 'asvgf+ffx': ['svgf-auto', 'ffx-reflections'] };   // beauty pairing -> replay folders whose GPU ms add up (svgf-auto is joint: diffuse + specular)
+  const ALIAS = { accumulate: ['accumulate-32'], asvgf: ['svgf-auto'], 'asvgf-new': ['asvgf-new--svgf-auto'], 'asvgf-final': ['asvgf-final--svgf-auto'], recurrent: ['recurrent-diffuse', 'recurrent-specular'], 'gi1+asvgf': ['gi1', 'svgf-auto'], 'asvgf+ffx': ['svgf-auto', 'ffx-reflections'] };   // beauty pairing -> replay folders whose GPU ms add up (svgf-auto is joint: diffuse + specular)
   for (const s of j.scenes) {
     for (const [sig, d] of Object.entries(s.signals)) {
       const ev = s.events ?? [];

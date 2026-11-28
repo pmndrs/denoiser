@@ -2,7 +2,7 @@
  {
   "scene": "pt-sponza-lamps-still",
   "signal": "diffuse",
-  "best": "ours, new defaults (phase 3)",
+  "best": "phase-3 defaults (superseded: diffuse antiLagRobust on)",
   "bestFlip": 0.279853072240052,
   "worst": "accumulate-32",
   "worstFlip": 0.6778225763009855,
@@ -11,7 +11,7 @@
  {
   "scene": "pt-sponza-lamps-still-beauty",
   "signal": "diffuse",
-  "best": "ours, new defaults (phase 3)",
+  "best": "phase-3 defaults (superseded: diffuse antiLagRobust on)",
   "bestFlip": 0.26020437065855856,
   "worst": "accumulate-32",
   "worstFlip": 0.6308164401391271,
@@ -38,8 +38,8 @@
  {
   "scene": "pt-sponza-lamps-switch",
   "signal": "diffuse",
-  "best": "A-SVGF, defaults before phase 3",
-  "bestFlip": 0.15909126903979884,
+  "best": "ours, final defaults (2026-11-29)",
+  "bestFlip": 0.15393265101798934,
   "worst": "accumulate-32",
   "worstFlip": 0.6602148856126105,
   "raw": 0.47766130248116184
@@ -47,8 +47,8 @@
  {
   "scene": "pt-sponza-lamps-switch-beauty",
   "signal": "diffuse",
-  "best": "ours, new defaults (phase 3)",
-  "bestFlip": 0.14452506965567086,
+  "best": "ours, final defaults (2026-11-29)",
+  "bestFlip": 0.1402824937418992,
   "worst": "accumulate-32",
   "worstFlip": 0.5866604305300349,
   "raw": 0.4126742707438938
@@ -56,7 +56,7 @@
  {
   "scene": "pt-sponza-glossy-still",
   "signal": "diffuse",
-  "best": "ours, new defaults (phase 3)",
+  "best": "phase-3 defaults (superseded: diffuse antiLagRobust on)",
   "bestFlip": 0.0987993229301236,
   "worst": "accumulate-32",
   "worstFlip": 0.2180005766215232,
@@ -74,7 +74,7 @@
  {
   "scene": "pt-sponza-glossy-still-beauty",
   "signal": "diffuse",
-  "best": "ours, new defaults (phase 3)",
+  "best": "phase-3 defaults (superseded: diffuse antiLagRobust on)",
   "bestFlip": 0.10351751321668988,
   "worst": "accumulate-32",
   "worstFlip": 0.22872395243015753,
