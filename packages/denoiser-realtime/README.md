@@ -310,21 +310,8 @@ gi.dispatch({ radiance: diffuseDemod, hitDistance /* optional, world units, 0 = 
   a moving object's floor contact; 0 / 'center' = the previous plane test only) and `virtualHitTest` [true] (drops
   virtual-motion history whose hit distance disagrees: removes the duplicate images on clean mirrors). The occlusion
   pipeline keeps 0 / 'center' / false (not measured there).
-  **Opt-in (2026-10-28, not yet A/B'd under rule 9): `dropoutGuard` [false]**, specular only. The low-roughness rules
-  treat a mirror as clean input: the anti-lag detector and the history-fix window centre on the pixel, the detector
-  floor goes to 0, and the virtual hit test and virtual confidence use a hit-distance tolerance of about 0.05, while
-  a perfect mirror's only history is the virtual one. Screen-space tracing breaks that where a pixel flips between an
-  SSR hit and a far fill (probe or environment) from frame to frame: those rules then discard the history every frame
-  and the flicker passes straight through. With `dropoutGuard`, a pixel that keeps flipping between a hit and a miss
-  (a per-pixel running count of flips) inside a 3×3 that holds both is handled as a rough surface in those four places
-  only (never in the kernels' weights or radii); everywhere else it computes exactly as before. **Pass fills as hit
-  distance 0** (the miss convention): a "far" value such as 100 reads as a hit and the guard never fires. Workbench,
-  still camera, mirror scene without local probes: flicker 2.51 → 1.03 (three's tracer 4.06 → 1.36; the FFX port
-  0.72 / 1.19); roughness 0.25: 0.72 → 0.54. On the 12 ray-traced reflection paths it leaves the tracked reflection
-  unchanged and gains up to 2.5 dB at reflected sky edges, but loses 1.5 dB on a turning mirror and on a convex one
-  (results `DROPOUT-GUARD.md`). Experimental. Tuning: `tune.dropoutLo` / `dropoutHi` [0.1 / 0.3], the smoothstep on
-  the flip rate; `tune.dropoutParts` [15] is an ablation mask (1 detector, 2 virtual hit test, 4 virtual confidence,
-  8 history fix).
+  The opt-in `dropoutGuard` (SSR hit / miss flicker on mirrors) was removed on 2026-11-29: it made no measurable
+  difference on the reflection bench (results `DROPOUT-GUARD.md` keeps its history).
   **Opt-in: a plain per-tap normal test** (`normalThreshold: 0.8, normalTest: 'center'`; Dennis q28 (b), 2026-10-27:
   stays an option). What it does: every history tap whose normal is more than ~37° from the pixel's is dropped, with no
   relaxation to the neighbourhood, so dense or normal-mapped geometry resets more often and the `'spatial'` history fix
