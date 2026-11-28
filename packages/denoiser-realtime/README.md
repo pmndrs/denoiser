@@ -148,13 +148,14 @@ better there, and the Bistro light switch settles in 4 frames instead of 6; the 
 smoothing on the moving object). Specular and AO lose 0.6–1.5 dB of detail with it at every setting tried, so they keep
 it off (turn it on per signal if you prefer calm). `stabilizeAlpha` [0.15], `stabilizeClip` [0.75 σ],
 `stabilizeAntiLagGain` [1]. +16 B/px per stabilized signal, one full-resolution pass.
-`antiLagRobust` [on where it can run since phase 3; off in `OcclusionDenoiser`]: anti-lag that ignores noise spikes.
+`antiLagRobust` [on for specular, off for diffuse and in `OcclusionDenoiser`]: anti-lag that ignores noise spikes.
 Per signal, `antiLagTemporalNoise` [diffuse 0.25, specular 0] adds the history's own noise to the threshold, and
-`antiLagPersistence` [diffuse 0, specular 0.15] makes a change count fully only if it was there last frame too. With the
-defaults diffuse gets a few % calmer on still and orbiting views, specular 3–5 % calmer under a moving occluder or a pan
-for −0.08 dB. More persistence is calmer still (diffuse at 0.5:
-still Sponza −45 % boil) but costs detail and light-switch accuracy (Bistro −0.6 dB), so it is yours to turn up
-(tracks/d.md "Phase 3").
+`antiLagPersistence` [diffuse 0, specular 0.15] makes a change count fully only if it was there last frame too. On
+specular it is 3–5 % calmer under a moving occluder or a pan for −0.08 dB. On diffuse (`antiLagRobust: true`) it is a few %
+calmer on still and orbiting views, but on a 1-spp path-traced scene it kept the old light one frame longer after a lamp
+switch and took 19 frames to settle instead of 10, so diffuse leaves it off (it was on for a few hours in phase 3;
+tracks/d.md "Phase 3 correction"). More persistence is calmer still (diffuse at 0.5: still Sponza −45 % boil) but costs
+detail and light-switch accuracy (Bistro −0.6 dB), so it is yours to turn up.
 History tests (review target 6, results `T6-boundaries.md`): `historyFallback` ['3x3' |
 'off' | 'strict'] (the SVGF paper's 3×3 fallback when the 2×2 footprint fails; 'off' wins on the test bed but loses
 on Bistro / Sponza AO; measured, not adopted), `normalTest` ['soft' since 2026-10-27 (Dennis q31 (a)) | 'center' |

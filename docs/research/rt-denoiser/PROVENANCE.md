@@ -278,13 +278,14 @@ results: [results/M4.md](results/M4.md). v2 (same night, same agent, same role):
 RULES §8: no NRD code, README or port opened): the rows marked "v2.1" (the reset fix); `youngSpan`
 of the v2 young-mean row is replaced by `youngFrames` / `youngTaper`._
 
-_Phase 3 (2026-11-29, track S, implementer role, no NRD code opened): 26 of the option names in the rows below are no longer
+_Phase 3 (2026-11-29, track S, implementer role, no NRD code opened): 25 of the option names in the rows below are no longer
 options but internal constants at the same values (`FIXED` in `src/shadow.ts`: `historyScale`, `minHistory`, `clampMinTaps`,
 `clampEdgePx`, `antiLagHistory`, `freshBoost`, `youngFrames`, `youngTaper`, `youngRadius`, `youngMinPx`, `pass1Phase`,
-`stabilizeAntiLag`, `stabilizeYoung`, `historyShrink`, `maxScaleHistory`, `geometryTolerance`, `normalAngle`, `normalWeight`,
+`stabilizeYoung`, `historyShrink`, `maxScaleHistory`, `geometryTolerance`, `normalAngle`, `normalWeight`,
 `anisotropy`, `anisotropyMax`, `catmullRom`, `tileSkip`, `mergeMin`, `noiseRadius`, `noiseYoung`, `terminatorRadius`). The
 techniques, sources and code locations are unchanged; the evidence for fixing each is in tracks/s.md "Removed in phase 3".
-The phase-1 experiments and `debugStabilize` were deleted (their row says so)._
+The phase-1 experiments and `debugStabilize` were deleted (their row says so). `stabilizeAntiLag` was fixed with them
+and is a public option again since 96f71c1 (default 64, same output)._
 
 | item | SPEC | source | our deviation | 2nd review | code |
 |---|---|---|---|---|---|

@@ -39,10 +39,10 @@ export const CARDS: Card[] = [
   },
   {
     id: 'anti-lag-robust', title: 'Anti-lag that ignores plain noise', node: 'diffuse', scenario: 'still', light: true,
-    what: 'Anti-lag drops old history when the light really changes, so the picture does not smear. But noise can look like a change, so history gets dropped for nothing and the picture gets grainier. antiLagRobust checks a change against the local noise first. It is on by default now.',
-    look: 'Hold still and watch the grain on the walls: the left half is antiLagRobust off, the right half is the default. Then flip the light: both halves should react at the same speed. Be warned: the difference is tiny in this room (well under one brightness level), so the halves look the same. The measured gain is a few percent less grain on busier scenes. Stabilization is off on both halves, so only the anti-lag differs.',
+    what: 'Anti-lag drops old history when the light really changes, so the picture does not smear. But noise can look like a change, so history gets dropped for nothing and the picture gets grainier. antiLagRobust checks a change against the local noise first. It is off by default for diffuse: on a path-traced scene it kept the old light a frame longer after a lamp switch and took about twice as long to settle. Reflections have it on (see the last card).',
+    look: 'Hold still and watch the grain on the walls: the left half is antiLagRobust off (the default), the right half is on. Then flip the light and see whether the right half lags behind. Be warned: the difference is tiny in this room (well under one brightness level), so the halves look the same. The measured gain is a few percent less grain on busier scenes. Stabilization is off on both halves, so only the anti-lag differs.',
     off: { stabilize: false, antiLagRobust: false }, on: { stabilize: false, antiLagRobust: true },
-    snippet: '// on by default; to turn it off:\nrealtimeDiffuse(radiance, { ...guides, hitDistance, denoiser: { antiLagRobust: false } })\n// to tune it: { antiLagTemporalNoise: 0.25, antiLagPersistence: 0 }',
+    snippet: '// off by default for diffuse; to turn it on:\nrealtimeDiffuse(radiance, { ...guides, hitDistance, denoiser: { antiLagRobust: true } })\n// it then uses { antiLagTemporalNoise: 0.25, antiLagPersistence: 0 }',
   },
   {
     id: 'shadow-significance', title: 'Shadow anti-lag: only real changes', node: 'shadow', scenario: 'occluder', light: false,

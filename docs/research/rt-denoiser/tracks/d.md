@@ -816,11 +816,13 @@ Reading:
 
 ### New defaults (commits 7be1e03 diffuse, bc11d3d specular; AO / SO unchanged)
 
+**Corrected the same day (FINAL, 200d0ec): diffuse `antiLagRobust` is off by default again** (lag after a lamp switch on the pt Sponza capture 10 → 19 frames; "Phase 3 correction" at the end). Diffuse `stabilize` and specular `antiLagRobust` stay as below; `antiLagRobust: true` still gives the diffuse values below.
+
 | signal | option | old default | new default |
 |---|---|---|---|
 | diffuse | `stabilize` | false | **true** (radiance payload without `remodulate`; per signal) |
 | diffuse | `stabilizeAlpha` / `stabilizeClip` | 0.1 / 1 (when asked) | **0.15 / 0.75** |
-| diffuse, specular | `antiLagRobust` | false | **true** where it can run ('auto' v2, radiance) |
+| diffuse, specular | `antiLagRobust` | false | **true** where it can run ('auto' v2, radiance); diffuse back to false since 200d0ec |
 | diffuse | `antiLagTemporalNoise` / `antiLagPersistence` (−1 = per kind) | 1 / 1 (when asked) | **0.25 / 0** |
 | specular | `antiLagTemporalNoise` / `antiLagPersistence` | 1 / 0.5 (when asked) | **0 / 0.15** |
 | specular | `stabilize` | false | false (failed) |
@@ -1000,6 +1002,8 @@ held a half-edited SVGF file while other agents replayed from it. `yarn build:li
 dist under the pathtracer bench).
 
 ## Phase 3 follow-up: lag on light changes (2026-11-29)
+
+_Outcome (FINAL, 200d0ec): diffuse `antiLagRobust` is off by default again; see "Phase 3 correction" below._
 
 **Lag after a light change is no worse at the new defaults on all five events of the four golden G4 captures (new ≤ old everywhere), but it IS worse on the pathtracer's Sponza lamps-switch capture of the shoot-out (10 → 19 frames, caused by `antiLagRobust`; see the last bullet), so rule 9's "lag no worse" does not hold across the board.** No default was changed. The review's worry was real in phase 1, where `stabilize` added 1–6 frames on the `lc540-*` test-bed paths. It does not show up with the phase-3 values (α 0.15, clip 0.75, `antiLagRobust`) on the four golden light-change captures. The caveats are at the end, and FLIP / PSNR are slightly worse (also below).
 

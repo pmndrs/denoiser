@@ -1,5 +1,5 @@
 {
- "_about": "FINAL (2026-11-29): diffuse antiLagRobust default off; rows a (before phase 3), b (phase 3), c (final). Not committed.",
+ "_about": "FINAL (2026-11-29): diffuse antiLagRobust default off; rows a (before phase 3), b (phase 3), c (final). Committed with tracks/d.md "Phase 3 correction".",
  "captureTimingScene": "synthetic-plane-1080p",
  "native": {
   "diffuse": [

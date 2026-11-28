@@ -139,7 +139,7 @@ export interface SvgfOptions {
   /**
    * Multiply the result by the demodulation factor (`inputs.demodulation`, or
    * `guides.albedo` for diffuse). Default false: output stays demodulated,
-   * like the input (CAPTURE-FORMAT).
+   * like the input (CAPTURE-FORMAT). With it set, diffuse `stabilize` is off by default, and asking for both throws.
    */
   remodulate?: boolean;
   /**
