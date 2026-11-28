@@ -1,4 +1,5 @@
 #!/bin/zsh
+# Predates the 2026-11-29 shadow option prune (tracks/s.md "Removed in phase 3"), removed settings: sh.antiLagHistory; replays now stop with an error on them.
 # Track S phase 1, round 2: the anti-lag / clamp / stabilizer candidates from round 1 (ablate.sh), alone and combined,
 # on the drift / orbit / static knot captures and the moving-occluder / moving-light real captures (lag side).
 D=/Users/dex/Developer/Denoiser-track-s/docs/research/rt-denoiser/results/data/s

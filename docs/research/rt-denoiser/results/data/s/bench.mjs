@@ -1,3 +1,4 @@
+// Predates the 2026-11-29 shadow option prune (tracks/s.md "Removed in phase 3"), removed settings: sh.catmullRom, sh.tileSkip; the test bed now stops with an error on them.
 // Track S cost bench (TASKS rule 11 protocol, after results/data/remeasure-2026-10-26/bench.mjs): test bed
 // mode=bench, 1080p, one (denoiser + settings) per page, N frames after 20 warm-up, a throwaway warm-up page per
 // round, rounds alternate order. Holds the GPU lock for the whole run; skips nothing, but records whether another

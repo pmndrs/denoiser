@@ -32,6 +32,7 @@ import {
   AccumulateNode, readTexture, nonFiniteCount,
 } from './realtime/scene';
 import { PATH_FRAMES, pathName, scenePose } from './realtime/path';
+import { shOptionsFromUrl } from './realtime/sh-options';
 
 // ?scene=sponza|bistro: the third-party scenes live on realtime-gi.html (src/realtime-scenes.ts), shadow view
 if (new URLSearchParams(location.search).get('scene')?.match(/^(sponza|bistro)$/)) location.replace(`realtime-gi.html${location.search}&signal=shadow`);
@@ -43,9 +44,8 @@ const manual = q.has('manual');
 const sampler = q.get('sampler') === 'white' ? 'white' : 'blue';
 // scripted path (src/realtime/path.ts): orbit (knot frozen), knot-static / knot-orbit (knot rotating)
 const pathMode = pathName(q.get('path'));
-// &sh.<option>=<value>: ShadowDenoiser options (numbers / true / false / strings), for experiments
-const shOptions: Record<string, unknown> = {};
-for (const [k, v] of q) if (k.startsWith('sh.')) shOptions[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+// &sh.<option>=<value>: ShadowDenoiser options (numbers / true / false / strings), for experiments; unknown keys warn
+const shOptions = shOptionsFromUrl(q);
 
 type View = 'split' | 'ffx' | 'ours' | 'noisy' | 'ref';
 type Show = 'lit' | 'mask';

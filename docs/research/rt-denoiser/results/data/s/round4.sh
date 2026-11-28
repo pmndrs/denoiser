@@ -1,4 +1,5 @@
 #!/bin/zsh
+# Predates the 2026-11-29 shadow option prune (tracks/s.md "Removed in phase 3"), removed settings: sh.antiLagNoise; replays now stop with an error on them.
 # Track S phase 1, round 4: significance-gated anti-lag (antiLagNoise), alone and with the wider stabilizer box.
 cd /Users/dex/Developer/Denoiser-track-s
 L=${RT_GPU_LOCK:-/tmp/rt-gpu.lock}

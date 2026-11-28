@@ -327,11 +327,31 @@ registerDenoiser({
  * first-frame control of results/SHADOWS-MOTION.md).
  */
 const SHADOW_INPUT_KEYS = new Set(['sh.light', 'sh.hit', 'sh.dirScale', 'sh.noHistory']);
+/**
+ * Every current ShadowDenoiser option, checked against the options type both ways by the compiler (not taken from
+ * resolveShadowOptions(): its result also holds the internal constants of the options removed in phase 3).
+ */
+const SHADOW_OPTION_KEYS = {
+  maxHistory: true, clampSigma: true, clampFloor: true, clampGeometry: true, antiLagGain: true, youngMean: true,
+  planeDistance: true, radiusScale: true, minRadius: true, maxRadius: true, uniformSnap: true, snapHardPx: true,
+  rotationStep: true, stabilize: true, stabilizeBox: true, spatialPasses: true, noiseBlend: true, noiseCap: true,
+  noiseCapSettled: true, stepTest: true, edgeBox: true, normalThreshold: true, normalTest: true, terminatorAnalytic: true,
+  floorE: true, horizonSnap: true, lightMotion: true, backfacePass: true, translucency: true, translucencyEpsilon: true,
+  translucencyHistory: true, translucencyClampSigma: true, translucencyClampFloor: true, translucencyOwnGate: true,
+  translucencyPath: true, light: true, timestamps: true, f16Rounding: true, antiLagSignificance: true,
+  stabilizeBoxSigma: true, uniformFastPath: true,
+} satisfies Record<keyof ShadowDenoiserOptions, true>;
+/** Throws on a `sh.<name>` that is neither an input switch nor a current option (a typo, or removed in track S phase 3). */
 export function shadowOptions(st: Record<string, string>): ShadowDenoiserOptions {
   const o: Record<string, unknown> = {};
+  const unknown: string[] = [];
   for (const [k, v] of Object.entries(st)) {
-    if (SHADOW_INPUT_KEYS.has(k)) continue;
-    if (k.startsWith('sh.')) o[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+    if (SHADOW_INPUT_KEYS.has(k) || !k.startsWith('sh.')) continue;
+    if (!Object.hasOwn(SHADOW_OPTION_KEYS, k.slice(3))) { unknown.push(k); continue; }
+    o[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+  }
+  if (unknown.length) {
+    throw new Error(`shadows: unknown setting ${unknown.join(', ')} (not a ShadowDenoiser option; removed ones are listed in docs/research/rt-denoiser/tracks/s.md, "Removed in phase 3")`);
   }
   return o as ShadowDenoiserOptions;
 }
