@@ -41,7 +41,6 @@ export const P_REMODULATE = 4;
 export const P_GRADIENT_INPUT = 8;
 export const P_KERNEL_BOX3 = 16;
 export const P_VAR_OF_MEAN = 32;
-export const P_SPEC_NORMAL_POWER = 64;
 
 export const PARAMS_SIZE = 256;
 
@@ -60,7 +59,6 @@ const P_REMODULATE = ${P_REMODULATE}u;
 const P_GRADIENT_INPUT = ${P_GRADIENT_INPUT}u;
 const P_KERNEL_BOX3 = ${P_KERNEL_BOX3}u;
 const P_VAR_OF_MEAN = ${P_VAR_OF_MEAN}u;
-const P_SPEC_NORMAL_POWER = ${P_SPEC_NORMAL_POWER}u;
 fn finite3(c: vec3f) -> vec3f {
   let b = bitcast<vec3u>(c) & vec3u(0x7f800000u);
   return select(c, vec3f(0.0), b == vec3u(0x7f800000u));
@@ -80,7 +78,7 @@ fn wNormal${i}(g: Geo, gq: Geo) -> f32 { return pow(max(0.0, dot(g.n, gq.n)), ${
     : /* wgsl */ `
 // Specular normal edge-stop: cutoff at the GGX lobe half-angle theta_L + 1 deg,
 // linear in the angle; per tap the angle ratio is sqrt((1 - cos)/(1 - cos0)),
-// = theta/theta0 to second order (no acos per tap). Or SVGF's power form.
+// = theta/theta0 to second order (no acos per tap).
 var<private> cosLimit${i}: f32 = 0.0;
 ${decl}fn setCenter${i}(g: Geo) {
   let a = g.rough * g.rough;
@@ -88,7 +86,6 @@ ${decl}fn setCenter${i}(g: Geo) {
 }
 fn wNormal${i}(g: Geo, gq: Geo) -> f32 {
   let d = dot(g.n, gq.n);
-  if ((${P}.flags & P_SPEC_NORMAL_POWER) != 0u) { return pow(max(0.0, d), ${sN}); }
   return clamp(1.0 - sqrt(max(0.0, 1.0 - d) / max(1.0 - cosLimit${i}, 1e-7)), 0.0, 1.0);
 }
 // RTG ch. 32 eq. 14-15: f_w(a, b, x) = 1 - smoothstep(a, b, x)
@@ -863,19 +860,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
 // ---- variance estimation --------------------------------------------------------
 
-/**
- * Options of the variance pass. `historyWeight[i]` (target 1 candidate `spatialHistoryWeight`, our design;
- * results/T1-recovery.md): in the young-history spatial estimate, weight each neighbour also by its own
- * history length n_q, capped at bitcast<f32>(Params.pad0) (inverse-variance weighting of neighbours that
- * average n_q samples), so a young pixel next to valid history takes its colour and moments mostly from
- * there. Compiled in only when on (default path unchanged).
- */
+/** Options of the variance pass. */
 export interface VarianceVariant {
-  historyWeight?: boolean[];
   /**
    * Workgroup-shared tile for the young-history spatial estimate (results/SVGF-COST.md): the workgroup's largest
    * radius R (0-3) is found with a workgroup max; when R > 0 the (8 + 2R)^2 neighbourhood is loaded and decoded
-   * once into workgroup memory and the loop reads it from there. Same arithmetic per pixel. Not with historyWeight.
+   * once into workgroup memory and the loop reads it from there. Same arithmetic per pixel.
    */
   tile?: boolean;
   /**
@@ -894,7 +884,6 @@ export function variancePass(kinds: SignalKind[], vv: VarianceVariant = {}): Pas
   });
   const I = kinds.map((_, i) => i);
   const tile = !!vv.tile;
-  if (tile && vv.historyWeight?.some(Boolean)) throw new Error('variancePass: tile does not support historyWeight');
   const yf = tile && !!vv.youngFlag?.some(Boolean);
   if (yf) b.add('youngOut', 'texture_storage_2d<r32uint, write>', 'r32uint');
   const anySpec = kinds.includes('specular');
@@ -997,10 +986,7 @@ ${prologue}
       let off = vec2f(f32(dx), f32(dy));
       let ring = max(abs(dx), abs(dy));
       ${I.map((i) => /* wgsl */ `
-      if (ring <= rad${i}) {${vv.historyWeight?.[i] ? `
-        let aq${i} = textureLoad(accumCur${i}, q, 0);
-        let w = wGeo${i}(g, gq, off) * min(aq${i}.a, bitcast<f32>(P${i}.pad0));
-        sc${i} += aq${i}.rgb * w;` : tile ? `
+      if (ring <= rad${i}) {${tile ? `
         let w = wGeo${i}(g, gq, off);
         let aq = vA${i}[tq];
         sc${i} += vec3f(unpack2x16float(aq.x), unpack2x16float(aq.y).x) * w;
@@ -1032,22 +1018,14 @@ ${prologue}
 // ---- a-trous ----------------------------------------------------------------------
 
 export interface AtrousVariant {
-  /** Write the result as next frame's color history (feedback, iteration 0). */
-  writeHist: boolean;
   /** Last iteration: write the output texture (optionally remodulated). */
   last: boolean;
   /** 3x3 box (A-SVGF) instead of the 5x5 B3 spline. */
   box: boolean;
   /**
-   * Per signal (target 1 candidate `youngLuminanceWeight`, our design; results/T1-recovery.md): relax the
-   * luminance edge-stop of young pixels. t = (n - 1) / (rampFrames - 1) clamped, n the centre's history length;
-   * the luminance exponent is scaled by mix(k, 1, t), k = bitcast<f32>(pad1). Compiled in only when on.
-   */
-  youngLum?: boolean[];
-  /**
    * Per signal (`youngNormalPower`, same t): the normal power form's exponent is exp2(mix(log2 s, log2 sigmaN, t)),
-   * s = bitcast<f32>(pad2) when > 0. Compiled in only where the power form can run (diffuse, or specular with
-   * `specularNormalWeight: 'power'`); the specular lobe cutoff never reads it.
+   * s = bitcast<f32>(pad2) when > 0. Compiled in only where the power form runs (diffuse-kind signals); the specular
+   * lobe cutoff never reads it.
    */
   youngNormal?: boolean[];
   /** The young variants read the history length only in 8x8 tiles that the variance pass flagged (`youngTile`). */
@@ -1073,7 +1051,6 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
     b.add(`accumCur${i}`, 'texture_2d<f32>', 'f');
     b.add(`demod${i}`, 'texture_2d<f32>', 'f');
     b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
-    if (v.writeHist) b.add(`hist${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
   });
   const I = kinds.map((_, i) => i);
   const sd = !!v.sharedDepth && kinds.length > 1;
@@ -1081,9 +1058,8 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
   const tile = ts > 0;
   if (tile && !v.box) throw new Error('atrousPass: tile needs the 3x3 box kernel');
   const TW = 8 + 2 * ts, TN = TW * TW;   // tile side and texel count
-  const yL = (i: number) => !!v.youngLum?.[i];
   const yN = (i: number) => !!v.youngNormal?.[i];
-  const young = (i: number) => yL(i) || yN(i);
+  const young = yN;
   const yTile = !!v.youngTile && I.some(young);
   if (yTile) b.add('youngTile', 'texture_2d<u32>', 'i');
   const inner: [number, number][] = [];
@@ -1094,7 +1070,6 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
   const store = (i: number, c: string, sd: string) => v.last
     ? `textureStore(dst${i}, p, vec4f(${c} * select(vec3f(1.0), textureLoad(demod${i}, p, 0).rgb, (P${i}.flags & P_REMODULATE) != 0u), 1.0));`
     : `textureStore(dst${i}, p, vec4f(${c}, ${sd}));`;
-  const hist = (i: number, c: string) => v.writeHist ? `textureStore(hist${i}, p, vec4f(${c}, textureLoad(accumCur${i}, p, 0).a));` : '';
   // tile index of the tap at (x, y) (in units of the stride) relative to the centre texel ci
   const ti = (x: number, y: number) => (x === 0 && y === 0 ? 'ci' : `ci + ${(y * TW + x) * ts}`);
   // one tap: geometry once, then per signal
@@ -1108,7 +1083,7 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
         let wz = wDepth0(g, gq, vec2f(off));` : ''}
         ${I.map((i) => /* wgsl */ `{
           let s = ${sample(i)};
-          let w = ${f32s(h(x, y))} * ${sd ? `wGeoZ${i}(g, gq, vec2f(off), wz)` : `wGeo${i}(g, gq, vec2f(off))`} * exp(-abs(luma(s.rgb) - lc${i}) ${yL(i) ? `* lumK${i} ` : ''}/ lumDenom${i});
+          let w = ${f32s(h(x, y))} * ${sd ? `wGeoZ${i}(g, gq, vec2f(off), wz)` : `wGeo${i}(g, gq, vec2f(off))`} * exp(-abs(luma(s.rgb) - lc${i}) / lumDenom${i});
           sumC${i} += s.rgb * w;
           sumV${i} += s.a * s.a * w * w;
           sumW${i} += w;
@@ -1172,7 +1147,7 @@ ${kinds.map((k, i) => weightsWgsl(k, i, yN(i))).join('\n')}
 ${tileWgsl}
 ${prologue}
   if (g.z <= 0.0) {
-    ${I.map((i) => `${store(i, `c${i}.rgb`, `c${i}.a`)} ${hist(i, `c${i}.rgb`)}`).join('\n    ')}
+    ${I.map((i) => `${store(i, `c${i}.rgb`, `c${i}.a`)}`).join('\n    ')}
     return;
   }
 ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
@@ -1188,8 +1163,7 @@ ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
   let lumDenom${i} = P${i}.sigmaL * sqrt(max(gVar${i}, 0.0)) + 1e-10;${young(i) ? `
   ${yTile ? `var tY${i} = 1.0;   // settled tile: every pixel's t is 1
   if (youngHere) { tY${i} = clamp((textureLoad(accumCur${i}, p, 0).a - 1.0) / max(P${i}.rampFrames - 1.0, 1e-3), 0.0, 1.0); }`
-    : `let tY${i} = clamp((textureLoad(accumCur${i}, p, 0).a - 1.0) / max(P${i}.rampFrames - 1.0, 1e-3), 0.0, 1.0);`}` : ''}${yL(i) ? `
-  let lumK${i} = mix(bitcast<f32>(P${i}.pad1), 1.0, tY${i});` : ''}${yN(i) ? `
+    : `let tY${i} = clamp((textureLoad(accumCur${i}, p, 0).a - 1.0) / max(P${i}.rampFrames - 1.0, 1e-3), 0.0, 1.0);`}` : ''}${yN(i) ? `
   let sY${i} = bitcast<f32>(P${i}.pad2);
   sigmaNEff${i} = select(P${i}.sigmaN, exp2(mix(log2(max(sY${i}, 1e-3)), log2(P${i}.sigmaN), tY${i})), sY${i} > 0.0);` : ''}
   let hc${i} = ${f32s(h(0, 0))};
@@ -1203,7 +1177,6 @@ ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
     let outC = sumC${i} / sumW${i};
     let outS = sqrt(sumV${i}) / sumW${i};   // standard deviation
     ${store(i, 'outC', 'outS')}
-    ${hist(i, 'outC')}
   }`).join('')}
 }
 `;

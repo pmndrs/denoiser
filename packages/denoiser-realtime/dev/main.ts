@@ -7,7 +7,7 @@
 //   switch=N (a light turns on at frame N)  noise=1  ff=0.001 (firefly rate)
 //   noHistory=1 (reset every frame: spatial only)  antiLag=off|auto|gradient (page default 'off';
 //   the package default is 'auto')
-//   kernel=5x5|3x3  iters=5  feedback=0|1  history=catmull-rom|bilinear
+//   kernel=5x5|3x3  iters=5  history=catmull-rom|bilinear
 //   alpha=  motionZ=0|1  viewZ=0|1  view=out|noisy|ref|err  gain=  stopAt=N
 //   filter=svgf|recurrent  r.<option>=number|bool (recurrent options, e.g. r.blurRadius=20)
 //   t.<tune>=number (recurrent weight tolerances)  skeleton=1 (recurrent: trivial kernels)
@@ -121,15 +121,12 @@ async function main() {
     antiLag,
     kernel: (q.get('kernel') ?? '3x3') as '5x5' | '3x3',
     atrousIterations: num('iters', 5),
-    ...(q.has('feedback') ? { feedback: q.get('feedback') !== '0' } : {}),
     historyFilter: (q.get('history') ?? 'bilinear') as 'catmull-rom' | 'bilinear',
     ...(q.has('lumVar') ? { luminanceVariance: q.get('lumVar') as 'sample' | 'mean' } : {}),
     ...(q.has('sigmaL') ? { sigmaLuminance: num('sigmaL', 4) } : {}),
     ...(q.get('remod') === '1' ? { remodulate: true } : {}),
-    ...(q.has('specNormal') ? { specularNormalWeight: q.get('specNormal') as 'lobe' | 'power' } : {}),
     ...(q.has('radius') ? { radiusScale: num('radius', 1) } : {}),
     ...(q.has('specScale') ? { specularHistoryScale: num('specScale', 1) } : {}),
-    ...(q.has('boost') ? { spatialVarianceBoost: num('boost', 3) } : {}),
     ...(q.has('cosN') ? { normalThreshold: num('cosN', 0.95) } : {}),
     ...(q.has('plane') ? { planeDistance: num('plane', 0.01) } : {}),
     ...(q.has('alpha') ? { temporalAlpha: num('alpha', 0.2) } : {}),

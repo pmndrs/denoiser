@@ -5,7 +5,7 @@
 //   [gradient_create, gradient_atrous_0..G-1]   (antiLag only, 1/3 resolution)
 //   temporal      input + history -> accum[cur] (rgb, n), moments[cur]
 //   variance      accum, moments -> ping (rgb, standard deviation)
-//   atrous_0..K-1 ping <-> pong; iteration 0 also writes hist (feedback);
+//   atrous_0..K-1 ping <-> pong;
 //                 the last writes the output (optionally remodulated)
 import type { PassTimer } from './common';
 import { beginSharedPass, endSharedPass, makeBindGroup, makeLayout, makePipeline, runPass, storageTex, type Res } from './gpu';
@@ -20,7 +20,7 @@ import { SH_PACK_NEAREST, SH_PACK_TRUNCATE, type ShEncoding } from './shaders/sh
 import { withF16Rounding, type F16Rounding } from './f16';
 import { atrousPassSh, P_SH_OFFSET, temporalPassSh, variancePassSh, type ShInputForm, type ShResolve } from './shaders/svgf-sh';
 import {
-  atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_SPEC_NORMAL_POWER, P_VAR_OF_MEAN,
+  atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_VAR_OF_MEAN,
   PARAMS_SIZE, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
 } from './shaders/svgf';
 
@@ -33,8 +33,6 @@ export interface SvgfOptions {
    * paper), 0.1 when `antiLag` is on (A-SVGF paper).
    */
   temporalAlpha?: number;
-  /** Minimum blend weight for the luminance moments. Default = temporalAlpha. */
-  momentsAlpha?: number;
   /** History length cap in frames, incl. the current one. Default 64 (A-SVGF code). */
   maxHistory?: number;
   /** History resampling when the 2x2 footprint is valid. Default 'bilinear' (SPEC C-8 for svgf: its history is already the smooth a-trous output; Catmull-Rom measured +0.03-0.07 dB, slightly more flicker). */
@@ -47,12 +45,6 @@ export interface SvgfOptions {
   atrousIterations?: number;
   /** A-trous kernel: SVGF's 5x5 B3 spline or A-SVGF's 3x3 box (sec. 4: negligible loss, much cheaper; on our dev scene equal or better). Default '3x3'. */
   kernel?: '5x5' | '3x3';
-  /**
-   * Feed a-trous iteration 0 back as next frame's color history (SVGF paper's choice).
-   * Default false: on the test bed feedback compounds spatial blur (results/M1.md §4: off
-   * wins on all 7 paths, +0.6…+2.6 dB diffuse, and is cheaper).
-   */
-  feedback?: boolean;
   /** Edge-stopping parameters (SVGF eq. 3-5). Defaults 1, 128, 4. */
   sigmaDepth?: number;
   sigmaNormal?: number;
@@ -66,8 +58,6 @@ export interface SvgfOptions {
   luminanceVariance?: 'sample' | 'mean';
   /** Frames over which variance ramps from the spatial to the temporal estimate. Default 4. */
   varianceRampFrames?: number;
-  /** Spatial variance boost for young history: x (1 + boost (1 - n / rampFrames)). Default 3 (A-SVGF code). */
-  spatialVarianceBoost?: number;
   /**
    * Largest radius of the young-history spatial variance estimate (SVGF: 3 = 7x7 when
    * n < 2, else 5x5). Default (-1): 3, but 1 (3x3) for specular with anti-lag v2, whose
@@ -76,21 +66,8 @@ export interface SvgfOptions {
    */
   spatialVarianceRadius?: number;
   /**
-   * Target 1 candidate (results/T1-recovery.md; our design, default 0 = off): in the young-history spatial
-   * estimate (history < varianceRampFrames), weight each neighbour also by its own history length, capped at
-   * this many frames, so pixels next to valid history (narrow disocclusions) borrow mostly from it. Resets
-   * (every pixel at n = 1) are unaffected. Off = today's estimate, bit-identical.
-   */
-  spatialHistoryWeight?: number;
-  /**
-   * Target 1 candidate (results/T1-recovery.md; our design, default 1 = off): luminance edge-stopping strength
-   * for young pixels in the a-trous passes, ramping linearly to 1 over varianceRampFrames frames of history.
-   * 0 = no luminance weight on a pixel's first frame. 1 = today's filter, bit-identical.
-   */
-  youngLuminanceWeight?: number;
-  /**
    * Target 1 (results/T1-recovery.md, E1b; our design): exponent of the normal
-   * edge-stopping weight (the power form: diffuse, or specularNormalWeight 'power') for a pixel's first frame,
+   * edge-stopping weight (the power form, diffuse-kind signals) for a pixel's first frame,
    * ramping geometrically to sigmaNormal over varianceRampFrames frames. A low value (e.g. 8-16) lets young
    * pixels on curved surfaces average over the full a-trous footprint (with 128 a sphere stops it within a few
    * pixels), while creases (n.n' <= 0) still stop. Removes the post-reset blotches. Default 16 for the radiance
@@ -330,11 +307,6 @@ export interface SpecularSvgfOptions extends SvgfOptions, SpecularShOptions {
   specularHistoryCurve?: number;
   /** Energy fraction E defining the GGX lobe half-angle theta_L (SPEC R-1). Default 0.75. */
   lobeFraction?: number;
-  /**
-   * Specular normal edge-stop: 'lobe' (reject beyond the GGX lobe half-angle,
-   * roughness-aware) or 'power' (SVGF's max(0, n.n')^sigmaNormal). Default 'lobe'.
-   */
-  specularNormalWeight?: 'lobe' | 'power';
   /** Scales the roughness-dependent kernel radius (RTG ch. 32 eq. 15); 0 disables it. Default 1. */
   radiusScale?: number;
   /**
@@ -395,23 +367,18 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
   const temporalAlpha = o.temporalAlpha ?? (antiLag === 'off' ? 0.2 : 0.1);
   return {
     temporalAlpha,
-    momentsAlpha: o.momentsAlpha ?? temporalAlpha,
     maxHistory: o.maxHistory ?? 64,
     historyFilter: o.historyFilter ?? 'bilinear',
     planeDistance: o.planeDistance ?? 0.01,
     normalThreshold: o.normalThreshold ?? 0.95,
     atrousIterations: Math.max(1, Math.round(o.atrousIterations ?? 5)),
     kernel: o.kernel ?? '3x3',
-    feedback: o.feedback ?? false,
     sigmaDepth: o.sigmaDepth ?? 1,
     sigmaNormal: o.sigmaNormal ?? 128,
     sigmaLuminance: o.sigmaLuminance ?? 4,
     luminanceVariance: o.luminanceVariance ?? 'sample',
     varianceRampFrames: o.varianceRampFrames ?? 4,
-    spatialVarianceBoost: o.spatialVarianceBoost ?? 3,
     spatialVarianceRadius: o.spatialVarianceRadius === undefined ? -1 : Math.max(0, Math.round(o.spatialVarianceRadius)),
-    spatialHistoryWeight: Math.max(0, o.spatialHistoryWeight ?? 0),
-    youngLuminanceWeight: Math.max(0, o.youngLuminanceWeight ?? 1),
     youngNormalPower: Math.max(0, o.youngNormalPower ?? 16), // 16: Dennis q18 (a) (radiance), T5 (SH payload); OcclusionDenoiser pins 0
     antiLag,
     antiLagNoiseFloor: o.antiLagNoiseFloor ?? -1,
@@ -443,7 +410,6 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     specularHistoryCurve: o.specularHistoryCurve ?? 0.5,
     lobeFraction: o.lobeFraction ?? 0.75,
     radiusScale: o.radiusScale ?? 1,
-    specularNormalWeight: o.specularNormalWeight ?? 'lobe',
     reflectionReprojection: o.reflectionReprojection ?? 'surface',
     reflectionHitTest: o.reflectionHitTest ?? false,
     specularMinAlpha: Math.max(0, o.specularMinAlpha ?? 0),
@@ -523,9 +489,8 @@ class SignalState {
   params: GPUBuffer;
   accum: GPUTexture[] = [];
   moments: GPUTexture[] = [];
-  hist?: GPUTexture;
   ping: GPUTexture[] = [];
-  grad: GPUTexture[] = [];   // g0a, g1a, g0b, g1b, lambda
+  grad: GPUTexture[] = [];   // ga, gb, lambda[, ca, cb]
   /** antiLagRobust persistence: per-stratum raw terms, ping-pong (this frame writes robT[cur]) */
   robT: GPUTexture[] = [];
   out?: GPUTexture;
@@ -542,16 +507,15 @@ class SignalState {
     for (const t of [...this.accum, ...this.moments, ...this.ping, ...this.grad, ...this.stab, ...this.robT]) t.destroy();
     this.robT = [];
     this.stab = []; this.final = undefined;
-    this.hist?.destroy();
     if (!this.ping.includes(this.out!)) this.out?.destroy();   // outputAliasing: out is a ping-pong texture
     this.accum = []; this.moments = []; this.ping = []; this.grad = [];
-    this.hist = this.out = undefined;
+    this.out = undefined;
   }
 }
 
 /** Options that change the pass structure: signals in one pipeline must agree on these. */
 export function structuralKey(o: ResolvedOptions) {
-  const k: (string | number | boolean)[] = [o.atrousIterations, o.kernel, o.feedback, o.antiLag];
+  const k: (string | number | boolean)[] = [o.atrousIterations, o.kernel, o.antiLag];
   if (o.payload !== 'radiance') k.push(o.payload, o.shEncoding, o.shPackTruncate, o.shPingPacking);
   if (o.f16Rounding !== 'store') k.push(o.f16Rounding);
   if (o.historyFallback !== '3x3') k.push(`fb-${o.historyFallback}`);
@@ -567,7 +531,7 @@ export function structuralKey(o: ResolvedOptions) {
 /**
  * SVGF / A-SVGF for one or two signals. With two signals every pass handles both
  * per thread (SPEC §4.1): geometry, reprojection and taps are loaded once.
- * Structural options (iterations, kernel, feedback, antiLag mode) come from the
+ * Structural options (iterations, kernel, antiLag mode) come from the
  * first signal; numeric ones are per signal. Geometry tolerances (plane
  * distance, normal threshold) of the first signal are shared.
  */
@@ -650,11 +614,8 @@ export class SvgfPipeline {
       const xv = yn.some(Boolean) || dn.some(Boolean) ? { ...(yn.some(Boolean) ? { youngN: yn } : {}), ...(dn.some(Boolean) ? { detail: dn } : {}) } : undefined;
       make('variance', dn.some(Boolean) ? variancePassSh(kinds, p64, { detail: dn }) : variancePassSh(kinds, p64));
       const res = signals.map((s) => shResolveOf(s.kind, s.opts));
-      for (const writeHist of [false, true]) {
-        for (const last of [false, true]) {
-          if (writeHist && !o.feedback) continue;
-          make(`atrous_${+writeHist}${+last}`, xv ? atrousPassSh(kinds, { writeHist, last, box }, res, p64, xv) : atrousPassSh(kinds, { writeHist, last, box }, res, p64));
-        }
+      for (const last of [false, true]) {
+        make(`atrous_${+last}`, xv ? atrousPassSh(kinds, { last, box }, res, p64, xv) : atrousPassSh(kinds, { last, box }, res, p64));
       }
     } else {
       const rr = signals.map((s) => (s.kind === 'specular' ? s.opts.reflectionReprojection : 'surface'));
@@ -671,23 +632,20 @@ export class SvgfPipeline {
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
-      const hw = signals.map((s) => s.opts.spatialHistoryWeight > 0);
       // young-pixel variants only where they can change the result (the specular lobe cutoff ignores youngNormalPower)
-      const yl = signals.map((s) => s.opts.youngLuminanceWeight !== 1);
-      const yn = signals.map((s) => s.opts.youngNormalPower > 0 && (s.kind === 'diffuse' || s.opts.specularNormalWeight === 'power'));
-      const yf = signals.map((_, i) => yl[i] || yn[i]);
+      const yn = signals.map((s) => s.opts.youngNormalPower > 0 && s.kind === 'diffuse');
+      const yf = yn;
       // the tiled variance pass flags 8x8 tiles holding a young pixel; the a-trous variants skip the history load elsewhere
-      this.youngTiles = !hw.some(Boolean) && yf.some(Boolean);
-      make('variance', hw.some(Boolean) ? variancePass(kinds, { historyWeight: hw })
-        : variancePass(kinds, { tile: true, ...(this.youngTiles ? { youngFlag: yf } : {}) }));
-      const av = { ...(yl.some(Boolean) ? { youngLum: yl } : {}), ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
+      this.youngTiles = yf.some(Boolean);
+      make('variance', variancePass(kinds, { tile: true, ...(this.youngTiles ? { youngFlag: yf } : {}) }));
+      const av = { ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
         ...(this.youngTiles ? { youngTile: true } : {}),
         // joint: one depth weight per tap when the signals share sigmaDepth (results/SVGF-COST.md)
         ...(signals.length > 1 && signals.every((s) => s.opts.sigmaDepth === signals[0].opts.sigmaDepth) ? { sharedDepth: true } : {}) };
       for (let it = 0; it < o.atrousIterations; it++) {
-        const writeHist = it === 0 && o.feedback, last = it === o.atrousIterations - 1, t = atrousTile(o, it);
-        const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}`;
-        if (!this.pipes[key]) make(key, atrousPass(kinds, { writeHist, last, box, ...av, ...(t ? { tile: t } : {}) }));
+        const last = it === o.atrousIterations - 1, t = atrousTile(o, it);
+        const key = `atrous_${+last}${t ? `t${t}` : ''}`;
+        if (!this.pipes[key]) make(key, atrousPass(kinds, { last, box, ...av, ...(t ? { tile: t } : {}) }));
       }
     }
     if (o.antiLag !== 'off' && !this.sh) {
@@ -761,7 +719,6 @@ export class SvgfPipeline {
       // reflectionReprojection: the moments also carry the frame's hit distance (.b) for the virtual tap test
       const mf: GPUTextureFormat = reflVariant(s.kind, s.opts) && !this.sh ? 'rgba32float' : 'rg32float';
       s.moments = [tex('moments0', mf), tex('moments1', mf)];
-      if (this.opts.feedback) s.hist = tex('history', cf);
       const pf: GPUTextureFormat = this.sh && this.opts.shPingPacking === 'u8' ? 'rg32uint' : cf;
       if (this.opts.outputAliasing) {
         // the last of K iterations writes ping[K % 2] (iteration it reads ping[it % 2])
@@ -790,19 +747,18 @@ export class SvgfPipeline {
     const f = new Float32Array(PARAMS_SIZE / 4);
     const u = new Uint32Array(f.buffer);
     const i32 = new Int32Array(f.buffer);
-    f[0] = o.temporalAlpha; f[1] = o.momentsAlpha; f[2] = o.maxHistory; f[3] = o.planeDistance;
+    f[0] = o.temporalAlpha; f[1] = o.temporalAlpha;   // moments alpha = temporalAlpha (the option momentsAlpha was removed in phase 3)
+    f[2] = o.maxHistory; f[3] = o.planeDistance;
     f[4] = o.normalThreshold; f[5] = o.sigmaDepth; f[6] = o.sigmaNormal; f[7] = o.sigmaLuminance;
-    f[8] = o.varianceRampFrames; f[9] = o.spatialVarianceBoost;
+    f[8] = o.varianceRampFrames; f[9] = 3;   // young-history variance boost (A-SVGF code; the option spatialVarianceBoost was removed in phase 3)
     f[10] = o.specularHistoryScale; f[11] = o.specularHistoryCurve;
     f[12] = o.lobeFraction; f[14] = o.radiusScale;
     f[13] = o.antiLagNoiseFloor >= 0 ? o.antiLagNoiseFloor : s.kind === 'diffuse' ? 2 : 1;
     u[15] = (o.historyFilter === 'catmull-rom' ? P_CATMULL : 0) | (this.opts.antiLag !== 'off' ? P_ANTILAG : 0)
       | (o.remodulate ? P_REMODULATE : 0) | (this.opts.antiLag === 'gradient' ? P_GRADIENT_INPUT : 0)
-      | (this.opts.kernel === '3x3' ? P_KERNEL_BOX3 : 0) | (o.luminanceVariance === 'mean' ? P_VAR_OF_MEAN : 0)
-      | (o.specularNormalWeight === 'power' ? P_SPEC_NORMAL_POWER : 0);
+      | (this.opts.kernel === '3x3' ? P_KERNEL_BOX3 : 0) | (o.luminanceVariance === 'mean' ? P_VAR_OF_MEAN : 0);
     i32[16] = o.antiLagRadius; i32[17] = GRADIENT_DOWNSAMPLE; i32[18] = this.gw; i32[19] = this.gh;
-    f[21] = o.spatialHistoryWeight;   // Params.pad0 (bitcast in the variance pass when spatialHistoryWeight > 0)
-    if (o.youngLuminanceWeight !== 1 || o.youngNormalPower > 0) { f[22] = o.youngLuminanceWeight; f[23] = o.youngNormalPower; }   // pad1, pad2 (a-trous)
+    if (o.youngNormalPower > 0) f[23] = o.youngNormalPower;   // pad2 (a-trous)
     i32[20] = o.spatialVarianceRadius >= 0 ? o.spatialVarianceRadius
       : this.opts.antiLag !== 'off' && s.kind === 'specular' ? 1 : 3;
     if (this.sh) {
@@ -919,7 +875,7 @@ export class SvgfPipeline {
       Object.assign(shared, { gnCur: this.gn[c], gnPrev: this.gn[c ^ 1] });
     }
     runPass(enc, timer, name('temporal'), this.pipes.temporal, this.group('temporal', per((s, f, i) => ({
-      input: f.radiance, colorHist: o.feedback ? s.hist! : s.accum[c ^ 1],
+      input: f.radiance, colorHist: s.accum[c ^ 1],
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
       ...(reflVariant(s.kind, s.opts) ? { hit: needHit(s, f) } : {}),
     }))), gx, gy);
@@ -931,12 +887,11 @@ export class SvgfPipeline {
     let src = 0;
     for (let it = 0; it < K; it++) {
       const last = it === K - 1;
-      const writeHist = it === 0 && o.feedback;
       const t = atrousTile(o, it);
-      const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}`;
+      const key = `atrous_${+last}${t ? `t${t}` : ''}`;
       const res = per((s, f) => ({
         src: s.ping[src], accumCur: s.accum[c], demod: f.demodulation ?? gp.dummy,
-        dst: last ? s.out! : s.ping[src ^ 1], ...(writeHist ? { hist: s.hist! } : {}),
+        dst: last ? s.out! : s.ping[src ^ 1],
       }));
       res.I = this.iterParams[it];
       runPass(enc, timer, name(`atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);
@@ -1001,7 +956,7 @@ export class SvgfPipeline {
 
     const tkey = this.shPipe('temporal', forms);
     runPass(enc, timer, name('temporal'), this.pipes[tkey], this.group(tkey, per((s, f, i) => ({
-      ...load(f), colorHist: o.feedback ? s.hist! : s.accum[c ^ 1],
+      ...load(f), colorHist: s.accum[c ^ 1],
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
     }))), gx, gy);
     runPass(enc, timer, name('variance'), this.pipes.variance, this.group('variance', per((s) => ({
@@ -1012,11 +967,10 @@ export class SvgfPipeline {
     let src = 0;
     for (let it = 0; it < K; it++) {
       const last = it === K - 1;
-      const writeHist = it === 0 && o.feedback;
-      const key = `atrous_${+writeHist}${+last}`;
+      const key = `atrous_${+last}`;
       const res = per((s, f) => ({
         src: s.ping[src], accumCur: s.accum[c], demod: f.demodulation ?? gp.dummy,
-        dst: last ? s.out! : s.ping[src ^ 1], ...(writeHist ? { hist: s.hist! } : {}),
+        dst: last ? s.out! : s.ping[src ^ 1],
       }));
       res.I = this.iterParams[it];
       runPass(enc, timer, name(`atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);

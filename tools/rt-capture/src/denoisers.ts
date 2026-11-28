@@ -172,22 +172,21 @@ registerDenoiser({
 
 // ---- denoiser/realtime (packages/denoiser-realtime) --------------------------------
 
-const SVGF_NUM = ['temporalAlpha', 'momentsAlpha', 'maxHistory', 'planeDistance', 'normalThreshold', 'atrousIterations',
-  'sigmaDepth', 'sigmaNormal', 'sigmaLuminance', 'varianceRampFrames', 'spatialVarianceBoost', 'antiLagNoiseFloor',
+const SVGF_NUM = ['temporalAlpha', 'maxHistory', 'planeDistance', 'normalThreshold', 'atrousIterations',
+  'sigmaDepth', 'sigmaNormal', 'sigmaLuminance', 'varianceRampFrames', 'antiLagNoiseFloor',
   'antiLagRadius', 'specularHistoryScale', 'specularHistoryCurve', 'lobeFraction', 'radiusScale',
-  'spatialVarianceRadius', 'spatialHistoryWeight', 'youngLuminanceWeight', 'youngNormalPower', 'antiLagGain',
+  'spatialVarianceRadius', 'youngNormalPower', 'antiLagGain',
   'normalSoftThreshold', 'normalSoftHistory',
   'stabilizeAlpha', 'stabilizeClip', 'stabilizeMaxHistory', 'antiLagTemporalNoise', 'antiLagPersistence',
   'stabilizeAntiLagGain',
   'specularMinAlpha', 'specularMirrorHistory'] as const;
-const SVGF_STR = ['historyFilter', 'kernel', 'luminanceVariance', 'antiLag', 'specularNormalWeight', 'f16Rounding', 'reflectionReprojection', 'historyFallback', 'normalTest', 'historyNormal'] as const;
+const SVGF_STR = ['historyFilter', 'kernel', 'luminanceVariance', 'antiLag', 'f16Rounding', 'reflectionReprojection', 'historyFallback', 'normalTest', 'historyNormal'] as const;
 
-/** SVGF options from replay / test-bed settings (`feedback=0|1`; outputs stay demodulated). */
+/** SVGF options from replay / test-bed settings (outputs stay demodulated). */
 export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOptions = {}): SpecularSvgfOptions {
   const o: Record<string, unknown> = { ...defaults };
   for (const k of SVGF_NUM) if (st[k] !== undefined) o[k] = Number(st[k]);
   for (const k of SVGF_STR) if (st[k] !== undefined) o[k] = st[k];
-  if (st.feedback !== undefined) o.feedback = !['0', 'false', 'off'].includes(st.feedback);
   if (st.reflectionHitTest !== undefined) o.reflectionHitTest = !['0', 'false', 'off'].includes(st.reflectionHitTest);
   if (st.antiLagChroma !== undefined) o.antiLagChroma = !['0', 'false', 'off'].includes(st.antiLagChroma);
   if (st.antiLagHistoryScale !== undefined) o.antiLagHistoryScale = !['0', 'false', 'off'].includes(st.antiLagHistoryScale);

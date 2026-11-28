@@ -96,11 +96,11 @@ Additions to `@pmndrs/denoiser-core/temporal.ts` (additive): `FrameGuides.viewZ`
 ## Options (SVGF)
 
 All optional; defaults in brackets. Shared: `temporalAlpha` [0.2; 0.1 with
-anti-lag], `momentsAlpha` [= temporalAlpha], `maxHistory` [64],
+anti-lag], `maxHistory` [64],
 `historyFilter` ['bilinear' | 'catmull-rom'], `planeDistance` [0.01],
 `normalThreshold` [0.95], `atrousIterations` [5], `kernel` ['3x3' | '5x5'],
-`feedback` [false; the paper's true compounds blur, results/M1.md §4], `sigmaDepth/Normal/Luminance` [1, 128, 4],
-`varianceRampFrames` [4], `spatialVarianceBoost` [3], `spatialVarianceRadius` [3; 1 for
+`sigmaDepth/Normal/Luminance` [1, 128, 4],
+`varianceRampFrames` [4], `spatialVarianceRadius` [3; 1 for
 specular with anti-lag v2], `luminanceVariance`
 ['sample' | 'mean'], `antiLag` ['auto' | 'off' | 'gradient'],
 `antiLagNoiseFloor` [diffuse 2, specular 1], `antiLagRadius` [1],
@@ -108,8 +108,7 @@ specular with anti-lag v2], `luminanceVariance`
 `OcclusionDenoiser`: the normal edge-stop exponent of a pixel's first frame, ramping to `sigmaNormal` over
 `varianceRampFrames`; removes the blotches on curved surfaces in the first frames after a reset, +5 % cost on the RTX
 bench; 0 = the previous behaviour; SPEC §4.4; payload 'sh' honours an explicit value since review target 5 (before, it
-was ignored there; results/T5-normal-detail.md)], `spatialHistoryWeight` [0; measured null], `youngLuminanceWeight`
-[1 = off; measured a loss], `f16Rounding` ['nearest' since 2026-10-27 (Dennis q25 (a)); 'store' for payload 'sh':
+was ignored there; results/T5-normal-detail.md)], `f16Rounding` ['nearest' since 2026-10-27 (Dennis q25 (a)); 'store' for payload 'sh':
 `'nearest'` rounds to nearest-even before every rgba16float store; `'store'` leaves it to the platform, and Metal
 truncates toward zero, so every history sat 0.2–0.7 % dark. Gains: diffuse +0.07 dB, AO +0.19 (at 4096 spp +0.22 /
 +0.42), FLIP −4 / −17 %, no cost; loss: none measured; look: SVGF outputs 0.2–0.5 % brighter on Metal, contacts that
@@ -130,7 +129,7 @@ ping-pong texture that then serves as the output, −8 B/px per signal (140 → 
 same values and cost, output valid until the next dispatch as for every output; radiance payload only;
 results/SVGF-COST.md]. Specular only:
 `specularHistoryScale` [1], `specularHistoryCurve` [0.5], `lobeFraction`
-[0.75], `specularNormalWeight` ['lobe' | 'power'], `radiusScale` [1].
+[0.75], `radiusScale` [1].
 Reflections that move (specular only, need `inputs.hitDistance`, 0 = miss; opt-in, they failed the real-scene check
 under motion): `reflectionReprojection` ['surface' | 'virtual' | 'dual'] picks where the history is fetched: where the
 surface was ('surface'), where the reflected image was ('virtual', less smear on mirrors, can duplicate images), or a
@@ -203,10 +202,10 @@ hard test left AO boiling at 2.6× the reference's own level and diffuse at 2.1�
 | `gradient_create`, `gradient_atrous_0..3`, `gradient_lambda` (anti-lag only) | input, history → per 3×3 stratum (δ, Δ, σ δ, 1 + kernel variance), (mean l, σ l, z, ∣∇z∣) as 8 × f16 → λ max-filtered over 3×3 strata | rgba32uint ×2 + r32float at 1/3 res |
 | `temporal` | input + reprojected history → integrated color + history length n; luminance moments | rgba16float ×2 (rgb, n), rg32float ×2 |
 | `variance` | → color + **standard deviation** (bilateral spatial estimate blended in while n < 4) | rgba16float |
-| `atrous_0..K-1` | edge-avoiding à-trous ping-pong; iteration 0 also writes the feedback history; the last writes the output | rgba16float ×2, + history (rgba16float), output (rgba16float) |
+| `atrous_0..K-1` | edge-avoiding à-trous ping-pong; the last writes the output | rgba16float ×2, output (rgba16float) |
 
-Internal memory per signal: 56 B/px including the output (+8 with feedback),
-plus 20 B/px shared geometry: ≈ 148 B/px for diffuse + specular with feedback
+Internal memory per signal: 56 B/px including the output,
+plus 20 B/px shared geometry: ≈ 132 B/px for diffuse + specular
 (SPEC §10.2 estimates 112 without outputs; SVGF is the baseline, not the
 memory-target filter). Anti-lag adds 4 B/px per signal.
 
@@ -222,7 +221,7 @@ flicker = mean |e_t − e_{t−1}| (e = output − truth).
 | noisy input | 14.04 dB | — | 15.87 dB | — |
 | spatial only (history reset every frame) | 40.13 | 0.0089 | 41.00 | 0.0080 |
 | **SVGF (defaults: `feedback: false`)** | 41.55 | 0.0021 | 45.64 | 0.0018 |
-| SVGF, `feedback: true` (paper; old default) | 40.48 | 0.0020 | 43.56 | 0.0017 |
+| SVGF, `feedback: true` (paper; old default; the option was removed in phase 3) | 40.48 | 0.0020 | 43.56 | 0.0017 |
 | SVGF, `feedback: true, kernel: '5x5'` | 40.32 | 0.0021 | | |
 | **A-SVGF (`antiLag: 'auto'`, quality option)** | **42.52** | **0.0018** | **46.39** | **0.0015** |
 | A-SVGF, `feedback: true` | 41.62 | 0.0017 | 44.52 | 0.0013 |
