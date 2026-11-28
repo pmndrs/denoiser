@@ -1,0 +1,48 @@
+{
+ "accumulate": {
+  "kind": "baseline",
+  "label": "accumulate-32",
+  "denoiser": {
+   "diffuse": "accumulate-32",
+   "specular": "accumulate-32"
+  }
+ },
+ "svgf": {
+  "kind": "ours",
+  "label": "SVGF (paper, pinned)",
+  "denoiser": {
+   "diffuse": "svgf",
+   "specular": "svgf"
+  }
+ },
+ "asvgf": {
+  "kind": "ours",
+  "label": "A-SVGF (antiLag auto)",
+  "denoiser": {
+   "diffuse": "svgf-auto",
+   "specular": "svgf-auto"
+  }
+ },
+ "recurrent": {
+  "kind": "ours",
+  "label": "recurrent",
+  "denoiser": {
+   "diffuse": "recurrent-diffuse",
+   "specular": "recurrent-specular"
+  }
+ },
+ "gi1": {
+  "kind": "ffx",
+  "label": "AMD GI-1.0 (port)",
+  "denoiser": {
+   "diffuse": "gi1"
+  }
+ },
+ "ffx": {
+  "kind": "ffx",
+  "label": "FFX reflections",
+  "denoiser": {
+   "specular": "ffx-reflections"
+  }
+ }
+}

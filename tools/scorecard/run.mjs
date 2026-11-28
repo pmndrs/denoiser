@@ -245,7 +245,7 @@ try {
       const ROUNDS = Number(opt('cost-rounds', 3));
       log(`timing at 1080p (${ROUNDS} round(s) per row)`);
       const cost = measureCost({ costRows: cfg.cost, capture: capName, base: BASE, captureDir: WORK, log, rounds: ROUNDS, noTimestampRuns: !flag('no-nts') });
-      results.cost = { measuredAt: new Date().toISOString(), gpu: results.gpu, capture: capName, protocol: 'rule 11: GPU lock, no other headless Chrome, 50 ms warm-up before each timed dispatch, first frame dropped, median of ' + ROUNDS + ' round(s)', rows: cost };
+      results.cost = { measuredAt: new Date().toISOString(), gpu: results.gpu, capture: capName, protocol: 'rule 11: GPU lock, no other headless Chrome, 50 ms warm-up before each timed dispatch, first frame dropped, median of ' + ROUNDS + ' round(s)' + (process.platform === 'win32' ? '. Laptop GPU, clocks NOT locked (needs an admin shell): rounds differ by 2-3x, so these are order-of-magnitude only; locked-clock numbers are in docs/research/rt-denoiser/native/results/golden/cost' : ''), rows: cost };
     } finally { await server.stop(); release(); }
   }
   // native cost (RTX, imported)

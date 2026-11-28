@@ -1,0 +1,127 @@
+{
+ "_about": "Denoiser shoot-out scenes (pt captures). Run with --scenes-file and --rows-file tools/scorecard/shootout-rows.json; never writes the committed scorecard. See docs/research/rt-denoiser/results/SHOOTOUT-2026-11-29.md",
+ "rows": {
+  "raw": {
+   "kind": "baseline",
+   "label": "raw 1-ray input"
+  }
+ },
+ "native": {},
+ "cost": [],
+ "nativeCost": {},
+ "scenes": [
+  {
+   "id": "pt-sponza-lamps-still",
+   "title": "pt Sponza lamps, still",
+   "capture": "pt-sponza-lamps-still",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
+  },
+  {
+   "id": "pt-sponza-lamps-orbit",
+   "title": "pt Sponza lamps, orbit",
+   "capture": "pt-sponza-lamps-orbit",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
+  },
+  {
+   "id": "pt-sponza-glossy-still",
+   "title": "pt Sponza glossy, still",
+   "capture": "pt-sponza-glossy-still",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse",
+    "specular"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
+  },
+  {
+   "id": "pt-sponza-glossy-orbit",
+   "title": "pt Sponza glossy, orbit",
+   "capture": "pt-sponza-glossy-orbit",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse",
+    "specular"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
+  },
+  {
+   "id": "pt-sponza-lamps-switch",
+   "title": "pt Sponza lamps, lamps off at frame 24",
+   "capture": "pt-sponza-lamps-switch",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
+  },
+  {
+   "id": "pt-cornell-still",
+   "title": "pt Cornell, still",
+   "capture": "pt-cornell-still",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
+  },
+  {
+   "id": "pt-cornell-orbit",
+   "title": "pt Cornell, orbit",
+   "capture": "pt-cornell-orbit",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
+  },
+  {
+   "id": "golden-G3-orbit-proof",
+   "title": "Golden G3 orbit (pipeline proof)",
+   "capture": "golden-G3-orbit",
+   "capturesDir": "C:/dev/nrd-reference/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "golden capture, used only to prove the shoot-out pipeline",
+   "gates": []
+  }
+ ]
+}

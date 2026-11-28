@@ -18,7 +18,7 @@ node tools/scorecard/run.mjs --report-only     # rebuild latest.md / index.html 
 
 One capture per golden scene (G2 occluder, G3 orbit, G4 pan + light on, G5 turntable; G1 is a live bench scene with no
 capture, so it is not in here), rows raw / ours / FFX plus native NRD, all five numbers. On the Windows laptop the
-whole thing takes about 7 minutes. Run it under the lock and the 10-minute cap:
+whole thing takes about 7 minutes (first 48 of 64 frames; `--frames 0` for all). Run it under the lock and the 10-minute cap:
 
 ```sh
 tools/gpu-lock.sh "<your id> scorecard" timeout 600 node tools/scorecard/run.mjs --fast
