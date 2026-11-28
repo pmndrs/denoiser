@@ -1,0 +1,29 @@
+{
+ "F": {
+  "kind": "ours",
+  "label": "diffuse stabilize a0.15 c0.75 + robust (0.25, 0); specular robust (0, 0.25)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0.25&d.antiLagPersistence=0&s.antiLagTemporalNoise=0&s.antiLagPersistence=0.25",
+   "specular": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0.25&d.antiLagPersistence=0&s.antiLagTemporalNoise=0&s.antiLagPersistence=0.25"
+  }
+ },
+ "G": {
+  "kind": "ours",
+  "label": "diffuse stabilize a0.15 c0.75 + robust (0, 0.5); specular robust (0, 0.15)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0&d.antiLagPersistence=0.5&s.antiLagTemporalNoise=0&s.antiLagPersistence=0.15",
+   "specular": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0&d.antiLagPersistence=0.5&s.antiLagTemporalNoise=0&s.antiLagPersistence=0.15"
+  }
+ },
+ "H": {
+  "kind": "ours",
+  "label": "diffuse stabilize a0.15 c0.75 gain 2 + robust (0.25, 0.5); specular robust (0, 0.35)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.stabilizeAntiLagGain=2&d.antiLagTemporalNoise=0.25&d.antiLagPersistence=0.5&s.antiLagTemporalNoise=0&s.antiLagPersistence=0.35",
+   "specular": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.stabilizeAntiLagGain=2&d.antiLagTemporalNoise=0.25&d.antiLagPersistence=0.5&s.antiLagTemporalNoise=0&s.antiLagPersistence=0.35"
+  }
+ }
+}

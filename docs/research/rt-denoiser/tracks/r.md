@@ -583,3 +583,24 @@ Evidence:
 `d3e850c` F2 options, bench rows, README, provenance, R's scripts · `1e42caf` F2 replay settings · `bb7da05` F1 values ·
 `4ca50d8` F4 removal · this report. Data: `results/data/r/p2-*` (replay / compare scripts, scenes and rows files, the two
 scorecard tables). Replay outputs and scorecard work dirs were under `C:\dev\sprint-work\r` and are deleted.
+
+# Phase 3 (2026-11-29, agent P3-DR): what changed for specular
+
+Full report: [tracks/d.md "Phase 3"](d.md). For reflections:
+
+- **New default:** `antiLagRobust` is on where it can run, and specular's per-signal values are temporal 0, persistence
+  **0.15** (R's starting values 1 / 0.5 failed rule 9: −0.28 dB pooled). On G2 / G4 specular is 3–5 % calmer (k=8,
+  every region), FLIP ≤ +1 %, −0.075 dB pooled, lag and bias unchanged. The temporal part alone (0.5, persistence 0)
+  moved nothing measurable; persistence 0.25 / 0.5 cost 0.13 / 0.28 dB. SO (specular-kind) would take the same values
+  when asked, but `OcclusionDenoiser` keeps `antiLagRobust` off by default (SO unmeasured: no SO reference here).
+- **`stabilize` stays off for specular:** much calmer (G2 −23…−37 %) but −0.9…−1.0 dB pooled and FLIP +5…+7 % at every
+  value tried (α 0.2 / 0.3, clip 0.75 / 0.5). It is per signal now: a joint pipeline stabilizes diffuse only and stays
+  one pipeline.
+- **Target status** (TRACKS.md: calm ≤ FFX on G1, bias within 1 level, lag no worse): not measurable here (no G1 capture,
+  no `rm-*` capture on this machine). On the golden captures FFX is still calmer (G2 k=8 moving 0.0271 vs ours
+  0.0496, G4 0.0187 vs 0.0377) while ours keeps far more detail (FLIP 0.024 vs 0.036 on G2, 0.063 vs 0.098 on G4) and
+  bias (G4: +0.31 vs −2.28 levels); see d.md's final table.
+- `specularMinAlpha` / `specularMirrorHistory` unchanged (off, unmeasured on mirrors). The `recurrent` filter is
+  untouched; the retire decision and its G1 check are open (d.md "Open items").
+- Removed options that touched specular: `specularNormalWeight` ('lobe' only), `shSpecularRatio` / `shLightSharpness`
+  (SH specular resolve fixed at 'sg', 2), `antiLagVersion` (v1 gradient passes).

@@ -715,3 +715,280 @@ is R's). Raw tables: `results/data/d/p2/scorecard-d1.md`, `scorecard-d2.md`.
 - `denoisers.ts` / `guides.ts` follow-ups of D5 (prepass into the shared pass, cached depth view) are 4 lines, not in
   D's files.
 - Cost needs an idle GPU on this laptop (close Chrome windows / Camera Hub, or run when Dennis is away).
+
+## Phase 3 (2026-11-29): tune and prune the SVGF core
+
+_Agent P3-DR, spec author / implementer (RULES.md §8: no NRD / NRD-Sample code, README, fork or port opened). Branch
+`sprint/realtime`, Windows laptop, RTX 3060 Laptop on D3D12 (every replay's run.json names the NVIDIA adapter). Brief:
+tune `stabilize` / `antiLagRobust` per signal once (≤ 7 fast-scorecard runs), flip only what passes TASKS rule 9 against
+today's package defaults, then prune the SVGF / occlusion options with byte-identical output at the new defaults.
+The recurrent filter is untouched (open item below)._
+
+### Method
+
+- **Rows.** "base" = today's package defaults (`svgf-auto` joint diffuse + specular, `occlusion-svgf-auto` AO), not the
+  scorecard's pinned `svgf` row. Every candidate row sets its per-signal values with `d.` / `s.` keys, so one row tests a
+  diffuse, a specular and an AO candidate at once (signals are scored independently).
+- **Scenes** (`results/data/d/p3/p3-scenes.json`): G2 occluder (specular), G3 orbit (diffuse, AO), **G3 hold** (diffuse,
+  AO; still camera, 32 frames: where anti-lag's false triggers live, D's phase-2 note), G4 pan + light on (diffuse,
+  specular), G5 turntable (diffuse, specular). First 48 frames (G3 hold: 32). No shadows.
+- **Rule 9 check** against base: pooled PSNR (frame-weighted mean MSE over the scenes of a signal) no worse than −0.1 dB,
+  FLIP ≤ +5 % per scene, boil ≤ +5 % in every region (q20: only counts if above both the reference's and base's boil),
+  lag no worse. Per-scene PSNR is listed too.
+- **Run 1 went over the cap** (exit 124 at 10 min: 5 scenes × 4 rows, 27 replays then 9 scoring jobs in parallel, which
+  slowed each other to 5 min per job). The replays had finished, so the run was scored again without the GPU
+  (`--skip-replay --keep --work <run 1's work dir>`) in two chunks. From run 2 on, the GPU half and the scoring half are
+  separate commands (`results/data/d/p3/replay.mjs` under the lock, then `run.mjs --skip-replay` per chunk), each under
+  its own 10-minute cap. Scoring only reads files, so it needs no lock.
+- base reproduces phase 2 bit for bit (G3 / G4 / G5 diffuse and G5 specular equal D's and R's phase-2 tables), so the
+  replays are deterministic and the later runs reuse run 1's base outputs.
+- Tables: `results/data/d/p3/run<N>-table.md` (made by `sum.mjs`), full scorecard pages `scorecard-run<N><a|b>.md`.
+
+```sh
+# GPU half (frozen src: git archive HEAD packages/denoiser-realtime/src | tar -x -C C:/dev/sprint-work/p3-dr/src-head)
+RT_REALTIME_SRC=C:/dev/sprint-work/p3-dr/src-head/packages/denoiser-realtime/src tools/gpu-lock.sh "P3-DR tune runN replays" timeout 600 \
+  node $P/replay.mjs --work $W --scenes-file $P/p3-scenes-noao.json --rows-file $P/p3-rows-runN.json --rows C,D,E
+# scoring, no GPU, two chunks
+timeout 600 node tools/scorecard/run.mjs --fast --skip-replay --keep --work $W --captures C:/dev/nrd-reference/captures \
+  --scenes-file $P/p3-scenes-noao.json --rows-file $P/p3-rows-scoreN.json --rows raw,base,C,D,E --scenes G2-occluder,G4-pan-light-on,G5-turntable --out $S/sc-Na
+timeout 600 node tools/scorecard/run.mjs ... --scenes G3-orbit,G3-hold --out $S/sc-Nb
+node $P/sum.mjs $S/sc-Na/latest.json $S/sc-Nb/latest.json --base base
+```
+(`P` = `docs/research/rt-denoiser/results/data/d/p3`, `W` = run 1's kept scorecard work dir, `S` = `C:/dev/sprint-work/p3-dr`.)
+
+### Tuning runs (3 of the 7 allowed; all on `a8edca5`'s package src, frozen)
+
+Each row carries one candidate per signal. Diffuse rows split the joint pipeline (`d.stabilize=1`); the shipped default
+runs joint, and the byte check below shows the joint default gives the same output as the measured split rows.
+
+| run | row | diffuse | specular | AO |
+|---|---|---|---|---|
+| 1 | A | stabilize α 0.15, clip 0.75 | stabilize α 0.2, clip 0.75 | stabilize α 0.2, clip 0.75 |
+| 1 | B | stabilize α 0.1, clip 0.5 | stabilize α 0.3, clip 0.5 | stabilize α 0.3, clip 0.5 |
+| 2 | C | A + robust (temporal 0.5, persistence 1) | robust (0.5, 0.5) | – |
+| 2 | D | A + robust (0.25, 0.5) | robust (0.5, 0) | – |
+| 2 | E | stabilize α 0.2, clip 0.75 | robust (0.25, 0.5) | – |
+| 3 | F | A + robust (0.25, 0) | robust (0, 0.25) | – |
+| 3 | G | A + robust (0, 0.5) | robust (0, 0.15) | – |
+| 3 | H | A + robust (0.25, 0.5) + stabilizeAntiLagGain 2 | robust (0, 0.35) | – |
+
+Pooled over the scenes of each signal (frame-weighted MSE), vs base:
+
+| signal | A | B | C | D | E | F | G | H |
+|---|---|---|---|---|---|---|---|---|
+| diffuse (G3 orbit, G3 hold, G4, G5) | **+0.19 dB**, FLIP −1 % | +0.04, +1 % | −0.82, −1 % | −0.18, −1 % | +0.21, −1 % | **+0.20, −1 %** | −0.18, −1 % | −0.15, −1 % |
+| specular (G2, G4, G5) | −0.93, +5 % | −0.98, +7 % | −0.28, +1 % | −0.005, 0 % | −0.27, +1 % | −0.13, +1 % | **−0.075, 0 %** | −0.18, +1 % |
+| AO (G3 orbit, G3 hold) | −0.71, +5 % | −0.85, +8 % | | | | | | |
+
+Per scene (calm k=8 smooth · dense · moving, then disoccluded k=1; full tables `run1-table.md`, `run2-table.md`,
+`run3-table.md`):
+
+| scene / signal | base | A | F | G (diffuse) / G (specular) |
+|---|---|---|---|---|
+| G3 orbit diffuse | 0.0050 · 0.0246 · 0.0422 · 0.0110, FLIP 0.1715, 31.95 dB, start 4, bias −0.01 | −18 · −27 · −25 · −34 %, 0.1699, 32.32, start 2, +0.09 | −21 · −28 · −26 · −36 %, 0.1698, 32.33, start 2, +0.22 | −25 · −32 · −29 · −41 %, 0.1695, 32.34, +0.36 |
+| G3 hold diffuse (still σ) | 0.0054 · 0.0321, σ 0.00447, 0.1367, 33.30, start 9, −0.95 | −15 · −38 %, σ 0.00204, 0.1326, 33.97, −0.91 | −17 · −40 %, σ 0.00193, 0.1320, 33.99, −0.79 | −21 · −45 %, σ 0.00168, 0.1312, 34.03, −0.65 |
+| G4 pan + light on diffuse | 0.0931 · 0.0955 · 0.1115 · 0.0361, 0.1573, 29.07, light 6, +0.26 | −0 · −3 · −4 · −10 %, 0.1588, 29.12, **light 4**, +0.64 | = A | −5 · −8 · −10 · −27 %, 0.1599, **28.45 (−0.62)**, light 5, +0.19 |
+| G5 turntable diffuse | 0.0015 · 0.0099 · 0.0811 · 0.0101, 0.0325, 37.96, start 0, +0.05 | −10 · −16 · −11 · −29 %, 0.0330, 37.64 (−0.32), +0.05 | = A | −10 · −16 · −11 · −30 %, 0.0331, 37.59 |
+| G2 occluder specular | 0.0020 · 0.0093 · 0.0511 · 0.0083, 0.0243, 45.47, start 3, +0.01 | (stabilize) −34 · −23 · −26 · −37 %, 0.0257, 44.18 | (0, 0.25) −6 · −5 · −5 · −9 %, 0.0243, 45.42 | (0, 0.15) **−4 · −3 · −3 · −5 %, 0.0243, 45.45**, start 3 |
+| G4 specular | 0.0130 · 0.0090 · 0.0390 · 0.0035, 0.0626, 42.85, light 12, +0.31 | (stabilize) −2 · −7 · −4 · −7 %, 0.0661, 42.26 | −4 · −2 · −5 · −5 %, 0.0633, 42.68 | **−3 · −1 · −3 · −3 %, 0.0630, 42.75**, light 12 |
+| G5 specular | 0.0022 · 0.0094 · 0.0731 · 0.0041, 0.0361, 49.23, start 16, −0.08 | (stabilize) +1 · −9 · −8 · −15 %, 0.0379, 47.86 | +1 · 0 · 0 · −1 %, 0.0363, 49.12 | +1 · 0 · 0 · −1 %, 0.0363, 49.16, start 16 |
+| G3 orbit AO | 0.0037 · 0.0182 · 0.0475 · 0.0074, 0.0624, 30.54, start 2 | −19 · −15 · −15 · −23 %, 0.0656 (+5 %), 29.88 (−0.66) | | |
+| G3 hold AO | 0.0036 · 0.0116, σ 0.00222, 0.0459, 33.95 | −24 · −31 %, σ 0.00087, 0.0481 (+5 %), 33.07 (−0.87) | | |
+
+Reading:
+- **Diffuse: `stabilize` wins** and clip 0.75 beats both 1 (phase 2) and 0.5: with α 0.15 it is calmer than phase 2's
+  values on every scene with better PSNR on G3 / G4 and slightly less loss on G5 (−0.32 vs −0.35 dB). α 0.2 (E) trades
+  a little calm for +0.04 dB on G5; α 0.15 kept (calm is the gap to native). The light-switch lag on G4 drops 6 → 4.
+  Price: G5 −0.32 dB / FLIP +2 % (a little smoothing on the moving object), G4 bias +0.26 → +0.64 levels.
+- **Diffuse `antiLagRobust`: only the history-noise part helps.** Temporal 0.25 alone (F) calms G3 a few % more than A
+  and changes nothing on G4 / G5 (identical numbers). Any persistence (0.5 in D / G / H) is calmer still on G3 (hold:
+  dense −45 %, still σ −62 %) but costs 0.6 dB on the G4 light switch and the lag goes back to 5; `stabilizeAntiLagGain`
+  2 does not win that back (H). Persistence stays 0 for diffuse.
+- **Specular: `stabilize` loses detail at every value** (pooled −0.9…−1.0 dB, FLIP +5…+7 %) although it is much calmer
+  (G2 −23…−37 %): off. **`antiLagRobust` acts only through persistence** (temporal 0.5 without persistence, D: −0.005 dB
+  and no calm change); persistence 0.15 (G) is the largest value inside rule 9 (−0.075 dB pooled, FLIP ≤ +1 % per scene,
+  calm −3…−5 % on G2 / G4, lag and bias unchanged); 0.25 is −0.13 dB, 0.5 −0.28 dB.
+- **AO: `stabilize` fails** (−0.7 / −0.9 dB, FLIP +5 / +8 %) even at α 0.3 / clip 0.5. AO is already 6–8× calmer than
+  native REBLUR-occlusion on G3 (static boil 0.0037 vs 0.0279), so no AO default changes. AO `antiLagRobust` was neutral
+  in phase 2 (−0.05 dB); `OcclusionDenoiser` pins both off. SO has no reference in these captures: not measured.
+- **Reflection motion (brief item d):** no `rm-*` capture exists under `C:\dev\nrd-reference\captures` (the 12 reflection
+  paths are test-bed paths on the Mac); `specularMinAlpha` / `specularMirrorHistory` stay off and unmeasured on mirrors.
+
+### New defaults (commits 7be1e03 diffuse, bc11d3d specular; AO / SO unchanged)
+
+| signal | option | old default | new default |
+|---|---|---|---|
+| diffuse | `stabilize` | false | **true** (radiance payload without `remodulate`; per signal) |
+| diffuse | `stabilizeAlpha` / `stabilizeClip` | 0.1 / 1 (when asked) | **0.15 / 0.75** |
+| diffuse, specular | `antiLagRobust` | false | **true** where it can run ('auto' v2, radiance) |
+| diffuse | `antiLagTemporalNoise` / `antiLagPersistence` (−1 = per kind) | 1 / 1 (when asked) | **0.25 / 0** |
+| specular | `antiLagTemporalNoise` / `antiLagPersistence` | 1 / 0.5 (when asked) | **0 / 0.15** |
+| specular | `stabilize` | false | false (failed) |
+| AO / SO (`OcclusionDenoiser`) | `stabilize`, `antiLagRobust` | false | false (pinned; AO stabilize failed, SO unmeasured) |
+
+The pinned registry ids (`svgf`, `svgf-diffuse`, `svgf-specular`, `svgf-plain*`) pin both new options off; `svgf-auto`
+is the package defaults.
+
+### Final run (step 4): the new defaults on the fast set + G3 hold, with native and FFX
+
+`GPU adapter seen by the replay pages (run.json): NVIDIA GeForce RTX 3060 Laptop GPU` (D3D12, headless Chrome). Rows:
+base = old defaults (run 1's replays of `a8edca5`), new = the package after the phase-3 commits (frozen copy of
+`f2b4005` = the landed `44d45c1` SVGF src), FFX (specular), native REBLUR / RELAX (diffuse, specular) and
+REBLUR-occlusion (AO) scored from their output images. 48 frames (G3 hold 32). `results/data/d/p3/final-table.md`,
+`scorecard-final-{a,b,c,d}.md`.
+
+```sh
+RT_REALTIME_SRC=<snap of f2b4005> tools/gpu-lock.sh "P3-DR final run replays" timeout 600 node $P/replay.mjs --work $W \
+  --scenes-file $P/p3-scenes-final.json --rows-file $P/p3-rows-final.json --rows new,ffx          # 10 replays, 185 s
+timeout 600 node tools/scorecard/run.mjs --fast --skip-replay --keep --work $W --captures C:/dev/nrd-reference/captures \
+  --scenes-file $P/p3-scenes-final.json --rows-file $P/p3-rows-final.json --rows raw,base,new,ffx --scenes <chunk>   # 4 chunks, 2.5-3.2 min each
+```
+
+calm k=8 boil (smooth · dense · moving), disoccluded k=1 boil (G3 hold: still-camera σ), FLIP, PSNR (dB), lag (frames),
+bias (8-bit levels):
+
+| scene, signal | old default | **new default** | FFX | native REBLUR | native RELAX |
+|---|---|---|---|---|---|
+| G3 orbit, diffuse | .0050 · .0246 · .0422, .0110, .1715, 31.95, start 4, −0.01 | **.0040 · .0177 · .0310, .0071, .1698, 32.33, start 2, +0.22** | – | .0042 · .0118 · .0154, .0063, .1984, 30.59, 3, −0.50 | .0046 · .0135 · .0196, .0097, .1746, 32.50, 3, +1.59 |
+| G3 hold, diffuse | .0054 · .0321, σ .00447, .1367, 33.30, 9, −0.95 | **.0045 · .0194, σ .00193, .1320, 33.99, 9, −0.79** | – | .0045 · .0194, σ .00091, .1570, 31.92, 16, −0.45 | .0045 · .0153, σ .00287, .1297, 34.44, 14, −0.38 |
+| G4 pan + light on, diffuse | .0931 · .0955 · .1115, .0361, .1573, 29.07, light 6, +0.26 | **.0928 · .0922 · .1074, .0326, .1588, 29.12, light 4, +0.64** | – | .0756 · .0863 · .0892, .0532, .2188, 23.60, light 10, −3.61 | .0784 · .0821 · .0900, .0390, .1852, 26.20, light 11, +0.39 |
+| G5 turntable, diffuse | .0015 · .0099 · .0811, .0101, .0325, 37.96, 0, +0.05 | **.0013 · .0084 · .0725, .0071, .0330, 37.64, 0, +0.05** | – | .0010 · .0045 · .0238, .0045, .0405, 35.99, 2, −0.00 | .0010 · .0040 · .0245, .0055, .0356, 36.90, 0, +0.20 |
+| G2 occluder, specular | .0020 · .0093 · .0511, .0083, .0243, 45.47, 3, +0.01 | **.0019 · .0090 · .0496, .0078, .0243, 45.45, 3, +0.02** | .0017 · .0062 · .0271, .0023, .0364, 39.48, 0, −0.09 | .0014 · .0058 · .0254, .0035, .0381, 40.28, 2, −0.00 | .0015 · .0066 · .0314, .0063, .0323, 42.20, 3, −0.44 |
+| G4 pan + light on, specular | .0130 · .0090 · .0390, .0035, .0626, 42.85, light 12, +0.31 | **.0127 · .0089 · .0377, .0033, .0630, 42.75, light 12, +0.31** | .0075 · .0051 · .0187, .0018, .0976, 38.03, light 12, −2.28 | .0122 · .0069 · .0339, .0024, .0938, 38.32, light 12, −0.26 | .0098 · .0060 · .0269, .0019, .0860, 39.28, light 12, −1.04 |
+| G5 turntable, specular | .0022 · .0094 · .0731, .0041, .0361, 49.23, 16, −0.08 | **.0023 · .0093 · .0731, .0041, .0363, 49.16, 16, −0.08** | .0027 · .0061 · .0540, .0045, .0557, 43.08, 0, −0.47 | .0034 · .0051 · .0389, .0017, .0549, 42.31, 0, −0.06 | .0033 · .0055 · .0440, .0026, .0456, 43.71, 3, +0.07 |
+| G3 orbit, AO | .0037 · .0182 · .0475, .0074, .0624, 30.54, 2, −0.00 | = old | – | .0279 · .0411 · .0587, .0324, .2430, 16.70, 2, +15.23 (occlusion) | – |
+| G3 hold, AO | .0036 · .0116, σ .00222, .0459, 33.95, 8, −0.10 | = old | – | .0174 · .0337, σ .00887, .2249, 17.18, 5, +15.02 (occlusion) | – |
+
+Pooled: diffuse +0.195 dB, mean FLIP −1 % (native REBLUR −4.0 dB, RELAX −1.6 dB vs old); specular −0.075 dB, FLIP +0 %
+(FFX −5.4 dB, REBLUR −5.1, RELAX −3.8); AO unchanged.
+
+Against the phase-3 targets (TRACKS.md):
+- **Diffuse calm ≤ native (G3 / G4): moved toward it, not met.** G3 orbit static-smooth is now below both natives
+  (.0040 vs .0042 / .0046), static-dense and moving are 1.3–2.0× native (were 1.8–2.7×); G3 hold dense equals REBLUR
+  (.0194) and is 1.3× RELAX, still σ sits between them; G4 is 1.1–1.2× native in every region. **Lag ≤ native: met**
+  (G3 2 vs 3, G3 hold 9 vs 14–16, G4 light 4 vs 10–11). Detail stays ahead of native everywhere (FLIP .1698 vs .1746 /
+  .1984 on G3).
+- **Reflections calm ≤ FFX, bias within 1 level: not met on these captures** (FFX's k=8 boil is 0.5–0.7× ours on
+  G2 / G4; on G5 FFX is calmer in dense / moving, noisier in smooth), and this is the light step inside rule 9; FFX's calm costs 5–6 dB and
+  50 % FLIP here. Bias: ours within 0.3 levels of the reference on all three, FFX −2.3 on G4. G1 (the target scene) was
+  not run.
+- **Cost ≤ 4 ms on the M5 Pro: not measured** (see open items).
+
+### Byte checks
+
+Short replays (`results/data/d/p3/bytecheck.sh`; outputs compared with `bytecmp.mjs`, then deleted), each arm a frozen
+copy of `packages/denoiser-realtime/src` at one commit, NVIDIA adapter, `timestamps=0` (shared compute pass):
+G3 orbit `svgf-auto` joint (10 frames), the same with stabilize / robust made explicit, G3 orbit `occlusion-svgf-auto`
+AO + SO, G4 pan + light `svgf-auto` (8), G5 turntable `svgf-auto` (8), v1-bumpy `svgf-sh-auto` (SH payload, 6):
+104 output files per arm.
+
+| check | result |
+|---|---|
+| shipped defaults (S1) vs the old src with the new defaults written out as the tuning rows had them (`d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0.25&d.antiLagPersistence=0&s.antiLagTemporalNoise=0&s.antiLagPersistence=0.15`, a split pipeline) | **G3 / G4 / G5: 52 files, 0 differ**: the joint default is exactly what runs 1–3 measured |
+| D1 (diffuse defaults) vs S1 (+ specular persistence) | diffuse, AO / SO and SH identical; only specular frames ≥ 1 differ (as intended) |
+| P1 … P6 vs S1 (the new defaults), each | **104 files, 0 differ** (P1 `9b1daa3`, P2 `33f1aa9`, P3 `b105152`, P4 `a75035d`, P5 `144cbcc`, P6 `f2b4005` in the work branch = landed 28e9b28 … 44d45c1) |
+| before the rebase onto the defaults: P1 … P4 vs `a8edca5` (old defaults, stabilize / robust explicit in `g3s`) | 104 files, 0 differ, each |
+
+Every intermediate commit type-checks in `packages/denoiser-realtime` (+ `dev/`), `tools/rt-capture`,
+`examples/three-temporal`, `examples/realtime-denoiser` (and `packages/denoiser-three` at the end).
+
+### Removed in phase 3
+
+Options before: 68 keys in `SvgfOptions` / `SpecularShOptions` / `SpecularSvgfOptions`, plus `OcclusionDenoiser`'s own 3
+(`signal`, `hitDistanceScale`, `hitDistanceViewScale`; its `timestamps` is SVGF's) = 71. After: **51 + 3 = 54** (17
+removed, −24 %; the brief's target was about half, see "Why not half" below). Every removal is byte-identical at the new defaults
+(byte checks below). Callers updated: registry settings (`tools/rt-capture/src/denoisers.ts`), review-bench rows
+(`examples/three-temporal/src/review/options.ts`), the dev page (`packages/denoiser-realtime/dev/main.ts`), README,
+PROVENANCE. No caller in `packages/denoiser-three`, `docs/site`, `examples/**/explain`, or the pathtracer repo (grep of
+`pt-sprint`, read only).
+
+| option | commit | why (evidence) | replacement |
+|---|---|---|---|
+| `passFusion` (@internal) | P1 | the 'all' branch (variance fused into à-trous 0) is byte-identical but +0.36 ms slower on the RTX 3060 (tracks/d.md "Phase 2 build", cost table); `false` existed only for A/B timing | the D4 gradient fusions always on; the variance fusion code is deleted |
+| `antiLagVersion` | P2 | v2 ≥ v1 on every path (diffuse 39.12 vs 39.13, specular 35.04 vs 34.96 dB), 1.4 ms cheaper, histories 36–43 vs 13 frames (results/M1.md §12.3–12.4) | v2 only; the v1 gradient passes are deleted |
+| `gradientIterations` | P2 | 4 = 5 within ±0.01 dB, 3 = −0.04 dB (M1.md §12.5); 2 trades spill for static boil, "none proposed" (SVGF-FOLLOWUPS §2.3, §6) | constant `GRADIENT_ITERATIONS` = 4 |
+| `feedback` | P3 | off wins on all 7 paths, +0.6…+2.6 dB diffuse, cheaper (M1.md §4; LESSONS) | always off (no history texture) |
+| `momentsAlpha` | P3 | no recorded use or comparison; defaulted to `temporalAlpha` | = `temporalAlpha` |
+| `spatialVarianceBoost` | P3 | A-SVGF code constant; only a cause check, no quality A/B (SVGF-FOLLOWUPS §2.2) | constant 3 |
+| `spatialHistoryWeight` | P3 | null result (T1-recovery §5.3: 35.79 vs 35.80 dB) | removed (its variance variant deleted) |
+| `youngLuminanceWeight` | P3 | a loss (T1-recovery §5.4: specular −0.3…−0.6 dB, blotches unchanged) | removed (its à-trous variant deleted) |
+| `specularNormalWeight` | P3 | 'lobe' +0.65 dB over 'power' (SPEC §4.4 v0.1, PROVENANCE) | 'lobe' only |
+| `shDetailNormalStride` | P4 | "documented dead end": still-view boil +26…+62 % (T5-normal-detail §5, §7) | constant 1 |
+| `shEncoding` | P4 | 'textbook' lost 2.9–7.7 dB (M7 §4–§7) | 'normal-exact' only (the textbook WGSL is deleted) |
+| `shGuard` | P4 | k ≥ 1 identical, 0.5 loses 0.3–0.4 dB (M7 §4, §7) | constant 1 |
+| `shPackTruncate` (@internal) | P4 | test-only emulation of Metal's truncating stores (M7 §1, §7) | removed with registry `m7.truncate` |
+| `shSpecularRatio` | P4 | 'l1' below 'sg' on both pages (M7 §5, §7) | 'sg' (the WGSL keeps its 'l1' branch for sharpness ≤ 0) |
+| `shLightSharpness` | P4 | 2 best of 2 / 8 / 32 on both pages (M7 §5) | constant 2 |
+| `outputAliasing` | P5 | byte-identical, same cost (SVGF-COST §2, §4–§5); no user value | internal: on for the radiance payload, off in `OcclusionDenoiser` |
+| `stabilizeMaxHistory` | P6 | with blend max(α, 1/n) the cap binds only for α < 1/32; at the new α 0.15 it never acts | constant 32 |
+
+Registry settings removed with them: `momentsAlpha`, `spatialVarianceBoost`, `gradientIterations`,
+`spatialHistoryWeight`, `youngLuminanceWeight`, `specularNormalWeight`, `feedback`, `outputAliasing`,
+`stabilizeMaxHistory`, `m7.guard`, `m7.enc`, `m7.ratio`, `m7.lightSharp`, `m7.detailStride`, `m7.truncate`. Review-bench
+rows removed: `svgf.outputAliasing`, `svgf.stabilizeMaxHistory`. Dev page params removed: `feedback`, `specNormal`,
+`boost`, `guard`, `enc`, `lightSharp`, `specRatio`.
+
+**Why not half.** Kept on purpose:
+- used by the pathtracer chain (`pt-sprint` bench / examples): `temporalAlpha`, `maxHistory`, `planeDistance`,
+  `normalThreshold`, `normalTest` (all three values), `historyFallback` (all three), `historyFilter`, `kernel` (both),
+  `atrousIterations`, `sigmaDepth` / `sigmaNormal` / `sigmaLuminance`, `antiLag`, `antiLagRadius`,
+  `antiLagHistoryScale`, `reflectionReprojection`, `reflectionHitTest`, `remodulate`, `timestamps`, `youngNormalPower`,
+  `f16Rounding` (19);
+- open questions in TRIAGE-2026-11-28 / tune lists: `varianceRampFrames` (909 b), `youngNormalPower` (909 a),
+  `f16Rounding` (831), `spatialVarianceRadius` (549), `antiLagGain` (1405), `antiLagNoiseFloor`, `antiLagTemporalNoise` /
+  `antiLagPersistence` / `stabilizeAlpha` / `stabilizeClip` / `stabilizeAntiLagGain` (now defaults or their knobs; the
+  gain's target, lag after small light changes, was not on these captures), `specularMinAlpha` / `specularMirrorHistory`
+  (brief: unmeasured on mirrors);
+- a comparison that did not lose everywhere: `luminanceVariance` 'mean' (+0.3…+0.7 dB, more boil: "a trade"),
+  `historyNormal` 'geometric' (AO +0.40 dB), `shPingPacking` 'u8' (−16 B/px), `shDetailNormalPower` (q27 b), `shSharpen`
+  (the `svgf-sh` registry ids pin 0.75), `shMaxRatio` / `shFadeRoughness` (no conclusion in M7);
+- untested specular model constants (`specularHistoryScale`, `specularHistoryCurve`, `lobeFraction`, `radiusScale`):
+  no evidence either way; candidates once G1 runs;
+- API: `filter`, `payload`, `resolve`, `antiLagChroma` (OcclusionDenoiser pins it), `normalSoftThreshold` /
+  `normalSoftHistory`, `stabilize`, `antiLagRobust`, and the occlusion curve.
+
+### Open items
+
+- **Dennis's visual OK, per signal**, on the review bench (`yarn workspace three-temporal review`): diffuse (`svgf.stabilize`
+  is now "default"; compare "defaults before 2026-11-29" with "shipped" on sponza-orbit and bistro-hold, and the lamp
+  step), specular (`svgf.antiLagRobust` / `svgf.antiLagPersistence` at 0.15 on bistro / sponza pans), AO (unchanged; the
+  stabilize candidate is there to look at). The explain page's stabilize / antiLagRobust cards (examples agent's files)
+  still show "off = {}": with the new defaults their "off" side needs `{ stabilize: false }` / `{ antiLagRobust: false }`.
+- **M5 Pro cost gates** (diffuse + specular ≤ 4 ms at 1080p): not measured. The new defaults add one full-resolution
+  stabilize pass for diffuse (+16 B/px; ~0.45 ms per full-res pass on the M5 in phase 1) and the robust gradient variant
+  (momentsPrev read; specular persistence: a 1/9-res r32float ping-pong and the separate lambda pass instead of the
+  fused one). Cost on this laptop is unreliable (2–3× spread), so no number is quoted.
+- **Recurrent filter: the retire decision and its G1 check** (track R: SVGF with `specularMinAlpha: 0.001`,
+  `specularMirrorHistory: 8` on Ben's hybrid table ≤ FFX 0.59 with FSR3 1.5×, 1.58 without). Needs the reflect bench
+  (Mac). `recurrent.ts` / `shaders/recurrent.ts` were not touched; `OcclusionDenoiser`'s `filter: 'recurrent'` stays.
+- **Mirror-roughness captures**: no capture here has roughness < 0.0316 and no `rm-*` capture exists on this machine, so
+  `specularMinAlpha` / `specularMirrorHistory` stay off and unmeasured where they act. Capture G1 / `rm-*` before any
+  default change there.
+- **Metal checks**: every number here is D3D12 on the RTX 3060. Run the final fast set on the M5 (Chrome / Metal) once:
+  f16 store rounding differs there (`f16Rounding` 'nearest' is the default), and the stabilizer stores rgba16float.
+- **SO**: no SO reference in the golden captures; SO keeps its old defaults (both new options off in `OcclusionDenoiser`).
+- **pt chain**: the pathtracer bench passes `remodulate: true`, so the diffuse stabilizer stays off there (it needs the
+  demodulated output); its specular picks up `antiLagRobust` (persistence 0.15) after `yarn build:lib`.
+- **Prune candidates without evidence yet** (kept): `specularHistoryScale` / `specularHistoryCurve` / `lobeFraction` /
+  `radiusScale` (untested SPEC tune ranges), `luminanceVariance` 'mean', `historyNormal` 'geometric', `shMaxRatio` /
+  `shFadeRoughness`, `stabilizeAntiLagGain` (its target, lag after small light changes, is not in the fast set).
+
+### Commits (sprint/realtime, not pushed), revert newest first
+
+| commit | what |
+|---|---|
+| `44d45c1` | P6 prune: `stabilizeMaxHistory` |
+| `3531cd7` | P5 prune: `outputAliasing` internal |
+| `170c209` | P4 prune: SH `shDetailNormalStride`, `shEncoding`, `shGuard`, `shPackTruncate`, `shSpecularRatio`, `shLightSharpness` |
+| `15e5cf9` | P3 prune: `feedback`, `momentsAlpha`, `spatialVarianceBoost`, `spatialHistoryWeight`, `youngLuminanceWeight`, `specularNormalWeight` |
+| `a34be53` | P2 prune: `antiLagVersion` (v1 passes), `gradientIterations` |
+| `28e9b28` | P1 prune: `passFusion` (and the variance-fusion code) |
+| `bc11d3d` | specular default: `antiLagPersistence` 0.15 |
+| `7be1e03` | diffuse defaults: `stabilize` (0.15 / 0.75, per signal), `antiLagRobust` (diffuse temporal 0.25) |
+
+Shared files (`examples/three-temporal/src/review/options.ts`, `tools/rt-capture/src/denoisers.ts`, README,
+PROVENANCE) were committed hunk by hunk (`git apply --cached` of each commit's own diff), never as whole files:
+track S had uncommitted edits in README / PROVENANCE / `shadow.ts` the whole time. The work happened in a private
+worktree (`C:\dev\sprint-work\p3-dr\wt`, branch `p3dr-work`, deleted afterwards), so the shared checkout's `src/` never
+held a half-edited SVGF file while other agents replayed from it. `yarn build:lib` ran once at the end (it swaps the
+dist under the pathtracer bench).
