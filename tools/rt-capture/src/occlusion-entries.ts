@@ -23,6 +23,8 @@ import {
   DiffuseDenoiser, HitDistanceNormalizer, OcclusionDenoiser, SpecularDenoiser,
 } from '../../../packages/denoiser-realtime/src/index';
 import type { OcclusionDenoiserOptions, RecurrentOptions, SpecularSvgfOptions } from '../../../packages/denoiser-realtime/src/index';
+import type { OcclusionRecurrentOptions, OcclusionSvgfOptions } from '../../../packages/denoiser-realtime/src/occlusion';
+import type { RecurrentTune } from '../../../packages/denoiser-realtime/src/recurrent';
 import { EmaAccumulateDenoiser } from './accumulate-ema';
 import type { DenoiserEntry, ReplayDenoiser, ReplayFrame } from './replay';
 import type { SignalName } from './format';
@@ -34,20 +36,52 @@ export interface OcclusionRegistryHelpers {
   register(entry: DenoiserEntry): void;
   perSignal(make: (device: GPUDevice, signal: SignalName, settings: Record<string, string>) => TemporalDenoiser<object>): DenoiserEntry['create'];
   recurrentOptions(st: Record<string, string>, signal?: 'diffuse' | 'specular'): RecurrentOptions;
-  svgfOptions(st: Record<string, string>, defaults?: SpecularSvgfOptions): SpecularSvgfOptions;
+  svgfOptions(st: Record<string, string>, defaults?: SpecularSvgfOptions, prefixes?: readonly string[]): SpecularSvgfOptions;
+  /** Every SpecularSvgfOptions key (denoisers.ts SVGF_SETTINGS). */
+  svgfOptionKeys: readonly string[];
 }
 
 const val = (v: string) => (v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v));
 
-/** OcclusionDenoiser options from settings (`o.<key>`, `t.<tune>`, plain SVGF keys for filter 'svgf'). */
+/** OcclusionDenoiser's own keys beside the SVGF options (checked against the type both ways). */
+const OCC_SVGF_OWN = { signal: true, hitDistanceScale: true, hitDistanceViewScale: true } satisfies Record<Exclude<keyof OcclusionSvgfOptions, keyof SpecularSvgfOptions>, true>;
+/** Every key of the recurrent occlusion mode (checked against the type both ways). */
+const OCC_RECURRENT_KEYS = {
+  signal: true, hitDistanceScale: true, hitDistanceViewScale: true, timestamps: true, filter: true, blurRadius: true, minBlurRadius: true,
+  maxAccumulatedFrames: true, fastFrames: true, historyFixFrames: true, historyFixDepthTolerance: true, historyFixMinWeight: true,
+  historyFix: true, historyFixRadius: true, historyFixAgeWeight: true, historyFixWideRing: true, historyFixWideRings: true,
+  historyFixWideUse: true, historyFixMips: true, historyFixMipsClamp: true, youngBlurTaps: true, historyFixDense: true,
+  historyFixDenseCap: true, historyFixYoungThreshold: true, historyAntiLag: true, antiLag: true, antiLagSigma: true, antiLagExcess: true,
+  antiLagHitTolerance: true, antiLagCurrentSigma: true, antiLagCurrentHitTolerance: true, antiLagStandardError: true,
+  stabilizationFrames: true, planeDistance: true, lobeFraction: true, blurTaps: true, postBlurTaps: true, specularHistoryScale: true,
+  virtualMotion: true, virtualHitTest: true, normalThreshold: true, normalTest: true, virtualClampSigma: true, virtualAngleScale: true,
+  virtualHitTolerance: true, virtualHitToleranceRoughness: true, specularMinRadiusScale: true, skeleton: true, f16Rounding: true, tune: true,
+} satisfies Record<keyof OcclusionRecurrentOptions, true>;
+const TUNE_KEYS = {
+  geoTolLo: true, geoTolHi: true, normalTight: true, hitTolLo: true, hitTolHi: true, hitTolTight: true, postLo: true, postHi: true,
+  postDelta: true, stabGammaLo: true, stabGammaHi: true, stabBeta: true, virtCurv: true, virtWiden: true, detRough: true,
+  specCentre: true, elong: true, occClamp: true, virtHitTestA: true, virtHitTestB: true,
+} satisfies Record<keyof RecurrentTune, true>;
+
+/**
+ * OcclusionDenoiser options from settings (`o.<key>`, `t.<tune>` for the recurrent mode, plain SVGF keys for filter 'svgf').
+ * A key that is not an option of that mode throws (a typo, or an option removed in phase 3).
+ */
 export function occlusionOptions(st: Record<string, string>, base: Partial<OcclusionDenoiserOptions>,
-  svgfOptions: OcclusionRegistryHelpers['svgfOptions']): OcclusionDenoiserOptions {
-  const o: Record<string, unknown> = { ...(base.filter === 'svgf' ? svgfOptions(st, base as SpecularSvgfOptions) : {}), ...base };
+  svgfOptions: OcclusionRegistryHelpers['svgfOptions'], svgfOptionKeys: readonly string[]): OcclusionDenoiserOptions {
+  const svgf = base.filter === 'svgf';
+  const o: Record<string, unknown> = { ...(svgf ? svgfOptions(st, base as SpecularSvgfOptions, ['o.']) : {}), ...base };
   const tune: Record<string, unknown> = {};
+  const unknown: string[] = [];
+  const oKey = (n: string) => (svgf ? Object.hasOwn(OCC_SVGF_OWN, n) || (svgfOptionKeys.includes(n) && n !== 'remodulate' && n !== 'filter')
+    : Object.hasOwn(OCC_RECURRENT_KEYS, n) && n !== 'tune' && n !== 'filter');
   for (const [k, v] of Object.entries(st)) {
-    if (k.startsWith('o.')) o[k.slice(2)] = val(v);
-    else if (k.startsWith('t.') && base.filter !== 'svgf') tune[k.slice(2)] = val(v);
+    if (k.startsWith('o.') && oKey(k.slice(2))) o[k.slice(2)] = val(v);
+    else if (k.startsWith('t.') && !svgf && Object.hasOwn(TUNE_KEYS, k.slice(2))) tune[k.slice(2)] = val(v);
+    else if (!svgf) unknown.push(k);   // svgf: plain keys were checked by svgfOptions
+    else if (k.startsWith('o.') || k.startsWith('t.')) unknown.push(k);
   }
+  if (unknown.length) throw new Error(`occlusion: unknown setting ${unknown.join(', ')} (not an OcclusionDenoiser ${svgf ? 'SVGF' : 'recurrent'} option)`);
   if (Object.keys(tune).length) o.tune = tune;
   return o as OcclusionDenoiserOptions;
 }
@@ -63,7 +97,7 @@ const hitOf = (frame: ReplayFrame, s: OccSignal) => {
 function occlusionEntry(base: Partial<OcclusionDenoiserOptions>, h: OcclusionRegistryHelpers): DenoiserEntry['create'] {
   return (device, ctx) => {
     const both = ctx.signals.includes('ao') && ctx.signals.includes('so');
-    const opts = (signal: 'diffuse' | 'specular' | 'both') => ({ ...occlusionOptions(ctx.settings, base, h.svgfOptions), signal }) as OcclusionDenoiserOptions;
+    const opts = (signal: 'diffuse' | 'specular' | 'both') => ({ ...occlusionOptions(ctx.settings, base, h.svgfOptions, h.svgfOptionKeys), signal }) as OcclusionDenoiserOptions;
     if (!both) {
       const s = ctx.signals.find((x) => x === 'ao' || x === 'so') as OccSignal;
       const den = new OcclusionDenoiser(device, opts(signalOf(s)));

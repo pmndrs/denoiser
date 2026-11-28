@@ -1,4 +1,4 @@
-// `&sh.<option>=<value>` URL settings for realtimeShadows() (realtime-shadows.html, realtime-gi.html's shadow view).
+// `&sh.<option>=<value>` URL settings for realtimeShadows() (realtime-shadows.html, realtime-gi.html's shadow view, realtime-glass.html).
 // type only (erased): the package source, so the list is checked against the live options even when the built
 // denoiser/three types lag behind
 import type { ShadowDenoiserOptions as ShadowOptions } from '../../../../packages/denoiser-realtime/src/index';

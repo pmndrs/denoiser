@@ -1,4 +1,5 @@
 #!/bin/bash
+# Predates the 2026-11-29 SVGF option prune (tracks/d.md "Removed in phase 3"), removed settings: antiLagVersion, feedback; replays now stop with an error on them.
 # byte-identity query set; usage: byteset.sh <arm> <src-root>
 D=/c/dev/sprint-work/d/scripts
 exec $D/replay.sh "$1" "$2" \

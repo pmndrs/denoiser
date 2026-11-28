@@ -1,3 +1,4 @@
+// Predates the 2026-11-29 SVGF option prune (tracks/d.md "Removed in phase 3"), removed settings: stabilizeMaxHistory (now the constant 32); the registry now stops with an error on it.
 // Track D scratch wrapper (cost variants + diagnostics) (tracks/d.md; scratch, our tool): re-exports the registry and adds joint A-SVGF entries built
 // from several frozen package copies (cost variants), each reporting its CPU encode + submit time as pass 'cpu':
 //   c-<v>   DiffuseSpecularDenoiser (package defaults = svgf-auto) from $S/cost/<v>, registered for 'diffuse' only
