@@ -992,3 +992,37 @@ track S had uncommitted edits in README / PROVENANCE / `shadow.ts` the whole tim
 worktree (`C:\dev\sprint-work\p3-dr\wt`, branch `p3dr-work`, deleted afterwards), so the shared checkout's `src/` never
 held a half-edited SVGF file while other agents replayed from it. `yarn build:lib` ran once at the end (it swaps the
 dist under the pathtracer bench).
+
+## Phase 3 follow-up: lag on light changes (2026-11-29)
+
+**Lag after a light change is no worse at the new defaults on all five events measured here (new ≤ old everywhere), so rule 9's "lag no worse" holds on these captures.** The review's worry was real in phase 1, where `stabilize` added 1–6 frames on the `lc540-*` test-bed paths. It does not show up with the phase-3 values (α 0.15, clip 0.75, `antiLagRobust`) on the four golden light-change captures. The caveats are at the end, and FLIP / PSNR are slightly worse (also below).
+
+_Agent FIX. Tooling and measurement only; no default and no `src/` file was touched. Diffuse signal only, Bistro (960×540, all frames, 4096-spp references), RTX 3060 Laptop on D3D12. The replays ran from a frozen copy of `packages/denoiser-realtime/src` at HEAD `3eb8ed9` (the new defaults); native NRD rows are scored from `C:\dev\nrd-reference` outputs._
+
+Rows: "old defaults" = registry `svgf-auto?stabilize=false&antiLagRobust=false`; "new defaults" = plain `svgf-auto`. The two rows really differ (replay outputs differ in every capture, checked byte-wise; the registry's `svgfOptions` reads both keys).
+
+| capture, event (frame) | lag old → new | native lag reblur / relax | FLIP old → new | PSNR old → new (dB) | calm k=8 smooth · dense · moving, old → new | bias old → new |
+|---|---|---|---|---|---|---|
+| `golden-G4-pan-lamp-switch`, lamp switch (32) | 12 → **11** (start 4 → 2) | 16 / 16 | 0.1313 → 0.1337 (+1.8 %) | 29.17 → 29.10 (−0.07) | 0.0494 · 0.0591 · 0.0859 → 0.0490 · 0.0550 · 0.0808 | +1.85 → +2.35 |
+| `golden-G4-pan-light-colour`, colour step (32) | 8 → **4** (start 4 → 2) | 16 / 12 | 0.1192 → 0.1213 (+1.8 %) | 28.68 → 28.53 (−0.15) | 0.0368 · 0.0447 · 0.0800 → 0.0365 · 0.0408 · 0.0708 | +1.07 → +1.41 |
+| `golden-G4-pan-light-fade`, ramp start (25) | 0 → 0 | 0 / 0 | 0.1468 → 0.1493 (+1.7 %) | 29.15 → 29.07 (−0.08) | 0.0278 · 0.0429 · 0.0705 → 0.0276 · 0.0381 · 0.0654 | −0.69 → −0.49 |
+| `golden-G4-pan-light-fade`, ramp end (40) | 4 → **2** (start 1 → 1) | 12 / 7 | (same run) | (same run) | | |
+| `golden-G4-hold-light-on`, lamp on, still camera (16) | 7 → **5** (start 7 → 5) | 12 / 12 | 0.1242 → 0.1300 (+4.7 %) | 30.56 → 30.40 (−0.16) | 0.1194 · 0.1059 · 0.1167 → 0.1191 · 0.1011 · 0.1136 | −0.98 → −0.56 |
+
+Pooled PSNR over the four captures (frame-weighted MSE): 29.19 → 29.08 dB (**−0.11 dB**, just past rule 9's −0.1 dB; these captures are not the rule-9 set, and the rule-9 set's PSNR was measured in phase 3). FLIP is +1.7…+4.7 % (hold is next to the +5 % line). Boil is lower in every region of every capture (−0 … −12 %; the still-camera hold −0 … −5 %). Lag here is the scorecard's, from the per-frame whole-frame RMSE.
+
+Reading and caveats:
+- The phase-1 numbers (step 8 → 11, hue 9 → 12, lamp switch 12/9 → 18/12, fade 5 → 8) were for `stabilize` as first built (clip 1σ, `stabilizeAntiLagGain` 1, no robust anti-lag) on the test bed's `lc540-*` paths with fixed-seed 256-spp references. Those captures are not on this machine, so **the phase-1 paths themselves were not re-run**; what is shown is the phase-3 defaults on the golden captures, which contain the same four event types (step, colour change, lamp switch, fade).
+- Lag from a whole-frame RMSE has one-frame resolution and can hide a small stale patch: the light-colour change at constant luminance is a small error step, and the fade ramp start never leaves the 10 % band (0 for every row, native included). The stale-history risk is in a small region, so the lag numbers do not prove it away; the crop strips (`G4-pan-lamp-switch-diffuse.png` etc. in the scorecard output) were not inspected by eye. The bias columns show no sign of a stale-dark leftover (they move toward 0 or by about 0.4 levels).
+- Likely why the new defaults do not lag (not isolated by a separate run): `antiLagRobust` adds a temporal-noise floor of 0.25, which makes the anti-lag trigger fire on small real changes; the stabilizer's blend is raised by λ the same way, and clip 0.75 (not 1) rejects stale history sooner. Phase 1 had neither.
+- The `lamp-switch` and `light-colour` captures do not record the change in the per-frame `lights`, so the scorecard found no event in them. `tools/scorecard/lib/metrics.mjs` `captureInfo` now also takes the manifest's `golden.events`, and counts a fade (a run of per-frame light changes) as its first and last change. No existing scene's events change (checked: the committed scenes' captures have no `golden.events` except `golden-G4-pan-light-on`, whose frame 32 was already an event).
+- No default was changed. Nothing is left on the tune list from this run.
+
+```sh
+# frozen src: git archive HEAD packages/denoiser-realtime/src | tar -x -C C:/dev/sprint-work/fix/src-head   (HEAD 3eb8ed9)
+export RT_REALTIME_SRC=C:/dev/sprint-work/fix/src-head/packages/denoiser-realtime/src
+tools/gpu-lock.sh "FIX lag replays" timeout 600 node tools/scorecard/run.mjs --fast --replay-only --keep --work C:/dev/sprint-work/fix/work \
+  --captures C:/dev/nrd-reference/captures --scenes-file fix-scenes.json --rows-file fix-rows.json --rows old,new --scenes <two scenes> --frames 0 --out C:/dev/sprint-work/fix/out-a
+timeout 600 node tools/scorecard/run.mjs --fast --skip-replay --keep --work ... (same flags) --out C:/dev/sprint-work/fix/out-a   # scoring, no GPU
+```
+Two replay runs (lamp-switch + colour 2.2 min, fade + hold 1.8 min) and two scoring runs (3.0 and 2.5 min). `fix-rows.json`: `old` = `{"diffuse": "svgf-auto?stabilize=false&antiLagRobust=false"}`, `new` = `{"diffuse": "svgf-auto"}`; `fix-scenes.json` = the four scenes, `signals: ["diffuse"]`, native NRD from the outputs folder. The committed `scorecard/latest.*` was not touched (`--out`); the raw outputs were deleted.
