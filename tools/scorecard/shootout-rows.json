@@ -21,6 +21,16 @@
   "denoiser": {
    "diffuse": "svgf-auto",
    "specular": "svgf-auto"
+  },
+  "note": "scored 2026-11-29 03:19 with the package defaults of that time (diffuse stabilize off, antiLagRobust off): labelled \"A-SVGF, defaults before phase 3\" in the tables. A re-run of this row now gives the phase-3 defaults, i.e. the same as asvgf-new."
+ },
+ "asvgf-new": {
+  "kind": "ours",
+  "label": "ours, new defaults (phase 3)",
+  "note": "svgf-auto at the package defaults of 2026-11-29 03:21 on (diffuse stabilize 0.15 / 0.75, antiLagRobust); timestamps=1 only gives the output its own folder (asvgf-new--svgf-auto)",
+  "denoiser": {
+   "diffuse": "svgf-auto?timestamps=1",
+   "specular": "svgf-auto?timestamps=1"
   }
  },
  "recurrent": {

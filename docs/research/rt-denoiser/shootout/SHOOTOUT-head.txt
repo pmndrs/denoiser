@@ -20,6 +20,7 @@ the pathtracer repo's exporter.
 >   SVGF and A-SVGF run diffuse and specular in one dispatch, so on glossy their number covers both. OIDN is the Denoiser's
 >   GPU time per frame. Treat all of it as order of magnitude.
 > - **Not run:** native NRD (REBLUR, RELAX) and OIDN 3. The rows are in the tables, marked "not run".
+> - **The A-SVGF rows predate a change of our defaults.** The tables were scored at 03:19 on 2026-11-29; two minutes later the package defaults changed (diffuse output stabilizer on, steadier lag detector on). So "A-SVGF, defaults before phase 3" is the filter as it was, and the one extra row "ours, new defaults (phase 3)" is the same filter at today's defaults, scored afterwards on the four clean-reference captures only (Sponza lamps still, lamps off at frame 24, Sponza glossy still, Cornell still; diffuse, specular where there is any, and the final colour). On the still captures the new row is a little better (FLIP 0 to 0.015 lower, boil in still regions 10 to 75 % lower, PSNR up to 1 dB higher, Cornell 0.1 dB lower) and takes 1 to 3 frames longer to settle after the start. On the lamps-off capture its FLIP is 0.004 higher, it keeps the old light for one frame, and it takes 19 frames to settle against 10 for the old row; that comes from the steadier lag detector (switching it off gives 10 again), so point 2 below is true only of the old defaults. The other rows, including the two pairings that use A-SVGF, were not re-run.
 > - **After-upscaler numbers are live-page only** (the pathtracer's shoot-out page); there is no offline stage for them.
 
 ## What this shows
@@ -44,7 +45,7 @@ the pathtracer repo's exporter.
    the Sponza orbits it is the worst or near it (on those noisy references).
 
 Arms: `accumulate-32` = capped running mean with a depth test; SVGF = the paper's SVGF (package defaults pinned back to
-the paper's); A-SVGF = SVGF with anti-lag `auto` (what the pathtracer chain uses); recurrent = our recurrent blur;
+the paper's); A-SVGF = SVGF with anti-lag `auto`, at the defaults before 2026-11-29 03:21 (the pathtracer chain now runs the newer defaults, the new row); recurrent = our recurrent blur;
 GI-1.0 = `Gi1Denoiser` with port defaults (diffuse only); FFX reflections = FidelityFX reflection denoiser (specular only).
 The beauty tables put the diffuse back through the albedo and the specular through F0, add the emission, and score the
 final colour against the same recomposition of the references. They also show two pairings (GI-1.0 diffuse with A-SVGF

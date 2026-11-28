@@ -1,0 +1,823 @@
+{
+ "generated": "2026-11-28T19:06:10.917Z",
+ "repoCommit": "96f71c1",
+ "packageCommit": "96f71c1",
+ "params": {
+  "settle": 8,
+  "flipEvery": 4,
+  "captures": "C:\\dev\\pt-shootout\\captures",
+  "command": "--scenes-file tools/scorecard/shootout-scenes.json --rows-file tools/scorecard/shootout-rows.json --rows asvgf-new --scenes pt-cornell-still --captures C:/dev/pt-shootout/captures --work C:/dev/sprint-work/fix/so --out C:/dev/sprint-work/fix/so-out/cornell-still --skip-replay --keep --fast",
+  "fast": true,
+  "frames": 48
+ },
+ "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+ "cost": {
+  "measuredAt": "2026-11-28T15:14:43.393Z",
+  "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU (nvidia ampere)",
+  "capture": "synthetic-plane-1080p",
+  "protocol": "rule 11: GPU lock, no other headless Chrome, 50 ms warm-up before each timed dispatch, first frame dropped, median of 3 round(s). Laptop GPU, clocks NOT locked (needs an admin shell): rounds differ by 2-3x, so these are order-of-magnitude only; locked-clock numbers are in docs/research/rt-denoiser/native/results/golden/cost",
+  "rows": {
+   "ours-diffuse-specular": {
+    "label": "ours diffuse+specular (svgf)",
+    "denoiser": "svgf",
+    "signals": [
+     "diffuse",
+     "specular"
+    ],
+    "gpuMs": 36.438,
+    "wallMs": 41.1,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     36.438,
+     62.0954,
+     23.2315
+    ],
+    "passes": {
+     "prepass": 0.3021,
+     "temporal": 3.5482,
+     "variance": 13.0284,
+     "atrous_0": 3.4509,
+     "atrous_1": 5.3125,
+     "atrous_2": 5.334,
+     "atrous_3": 3.8042,
+     "atrous_4": 3.5676
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-diffuse": {
+    "label": "ours diffuse only (svgf-diffuse)",
+    "denoiser": "svgf-diffuse",
+    "signals": [
+     "diffuse"
+    ],
+    "gpuMs": 43.2445,
+    "wallMs": 53.5,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     18.9686,
+     45.9725,
+     43.2445
+    ],
+    "passes": {
+     "prepass": 0.3062,
+     "temporal": 9.3409,
+     "variance": 0.2406,
+     "atrous_0": 6.0385,
+     "atrous_1": 5.0862,
+     "atrous_2": 4.7862,
+     "atrous_3": 4.821,
+     "atrous_4": 4.5486
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-specular": {
+    "label": "ours specular only (svgf-specular)",
+    "denoiser": "svgf-specular",
+    "signals": [
+     "specular"
+    ],
+    "gpuMs": 38.655,
+    "wallMs": 47.4,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     64.0799,
+     38.655,
+     28.8727
+    ],
+    "passes": {
+     "prepass": 0.3062,
+     "temporal": 4.0049,
+     "variance": 7.5315,
+     "atrous_0": 3.6362,
+     "atrous_1": 3.7775,
+     "atrous_2": 5.6934,
+     "atrous_3": 4.3848,
+     "atrous_4": 5.7825
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-shadows": {
+    "label": "ours shadows",
+    "denoiser": "shadows",
+    "signals": [
+     "visibility"
+    ],
+    "gpuMs": 8.5729,
+    "wallMs": 13.5,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     8.5729,
+     5.8921,
+     16.0174
+    ],
+    "passes": {
+     "temporal": 5.9126,
+     "tiles": 0.0092,
+     "spatial0": 0.256,
+     "spatial1": 1.5258,
+     "stabilize": 0.1229
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ours-ao": {
+    "label": "ours AO (occlusion-svgf)",
+    "denoiser": "occlusion-svgf",
+    "signals": [
+     "ao"
+    ],
+    "gpuMs": 16.7322,
+    "wallMs": 22,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     16.7322,
+     16.212,
+     33.622
+    ],
+    "passes": {
+     "prepass": 0.3021,
+     "normalize": 1.5442,
+     "temporal": 2.134,
+     "variance": 4.7432,
+     "atrous_0": 1.9149,
+     "atrous_1": 3.1529,
+     "atrous_2": 3.498
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ffx-shadows": {
+    "label": "FFX shadows",
+    "denoiser": "ffx-shadows",
+    "signals": [
+     "visibility"
+    ],
+    "gpuMs": 14.7098,
+    "wallMs": 25,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     15.8239,
+     14.7098,
+     7.1025
+    ],
+    "passes": {
+     "prepare": 0.2294,
+     "tile_classification": 5.0053,
+     "filter_0": 4.4646,
+     "filter_1": 0.2857,
+     "filter_2": 4.6172
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "ffx-reflections": {
+    "label": "FFX reflections",
+    "denoiser": "ffx-reflections",
+    "signals": [
+     "specular"
+    ],
+    "gpuMs": 49.6189,
+    "wallMs": 59.7,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     49.6189,
+     49.8145,
+     46.9258
+    ],
+    "passes": {
+     "prepare": 0.2365,
+     "reproject": 23.6974,
+     "prefilter": 10.3127,
+     "resolve_temporal": 14.337
+    },
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   },
+   "accumulate-32": {
+    "label": "accumulate-32 (baseline)",
+    "denoiser": "accumulate-32",
+    "signals": [
+     "diffuse",
+     "specular",
+     "visibility"
+    ],
+    "gpuMs": 0,
+    "wallMs": 10.8,
+    "wallNoTimestampsMs": null,
+    "gpuRounds": [
+     0,
+     0,
+     0
+    ],
+    "passes": {},
+    "width": 1920,
+    "height": 1080,
+    "rounds": 3
+   }
+  }
+ },
+ "scenes": [
+  {
+   "id": "pt-cornell-still",
+   "title": "pt Cornell, still",
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "capture": "pt-cornell-still",
+   "width": 512,
+   "height": 512,
+   "frames": 48,
+   "referenceSpp": 2048,
+   "events": [
+    {
+     "frame": 0,
+     "kind": "start"
+    }
+   ],
+   "staticCamera": true,
+   "signals": {
+    "diffuse": {
+     "reference": {
+      "legacyBoil": 0,
+      "regions": {
+       "static": {
+        "boil": 0,
+        "n": 26575440
+       },
+       "moving": {
+        "boil": null,
+        "n": 0
+       },
+       "disocc": {
+        "boil": null,
+        "n": 0
+       },
+       "dense": {
+        "boil": 0,
+        "n": 2750640
+       }
+      },
+      "regionPixelsPerFrame": {
+       "static": 221462,
+       "moving": 0,
+       "disocc": 0,
+       "dense": 22922
+      },
+      "sigma": 0,
+      "strided": {
+       "8": {
+        "static": 0,
+        "moving": null,
+        "disocc": null,
+        "dense": 0
+       }
+      },
+      "sigmaK": {
+       "1": 0,
+       "8": 0
+      }
+     },
+     "rows": [
+      {
+       "frames": 48,
+       "detail": {
+        "flip": 0.4486838029636612,
+        "flipFrames": 12,
+        "psnrPooled": 26.19016555106488,
+        "psnrSettledPooled": 26.188788663592103,
+        "psnrFrame0": 26.15872843996504,
+        "regionPsnr": {
+         "static": 26.036555641963336,
+         "moving": null,
+         "disocc": null,
+         "dense": 28.02419693241076,
+         "penumbra": null,
+         "penumbra0": null
+        },
+        "flicker": 0.042101571079717015,
+        "flickerSettled": 0.0421001382118289
+       },
+       "calm": {
+        "static": {
+         "boil": 0.09760517309351506,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.09760517309351506,
+         "n": 26575440,
+         "p99": 0.338,
+         "refP99": 0.001,
+         "popFrac": 0.659151570021042
+        },
+        "dense": {
+         "boil": 0.07653228333389393,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.07653228333389393,
+         "n": 2750640,
+         "p99": 0.272,
+         "refP99": 0.001,
+         "popFrac": 0.5233476572724893
+        },
+        "moving": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "disocc": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "all": {
+         "boil": 0.09582578761406782,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.09582578761406782,
+         "n": 29326080,
+         "p99": 0.332,
+         "refP99": 0.001,
+         "popFrac": 0.6464138405132905
+        },
+        "k1": {
+         "static": {
+          "boil": 0.09760517309351506,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.09760517309351506,
+          "n": 26575440,
+          "p99": 0.338,
+          "refP99": 0.001,
+          "popFrac": 0.659151570021042
+         },
+         "dense": {
+          "boil": 0.07653228333389393,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.07653228333389393,
+          "n": 2750640,
+          "p99": 0.272,
+          "refP99": 0.001,
+          "popFrac": 0.5233476572724893
+         },
+         "moving": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "disocc": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "all": {
+          "boil": 0.09582578761406782,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.09582578761406782,
+          "n": 29326080,
+          "p99": 0.332,
+          "refP99": 0.001,
+          "popFrac": 0.6464138405132905
+         }
+        },
+        "strided": {
+         "8": {
+          "static": {
+           "boil": 0.09301923634147825,
+           "refBoil": 0,
+           "n": 7086784,
+           "validFrac": 1
+          },
+          "moving": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "disocc": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "dense": {
+           "boil": 0.07279591728162861,
+           "refBoil": 0,
+           "n": 733504,
+           "validFrac": 1
+          },
+          "all": {
+           "boil": 0.09131293690554747,
+           "refBoil": 0,
+           "n": 7820288,
+           "validFrac": 1
+          }
+         }
+        },
+        "sigmaK": {
+         "1": {
+          "sigma": 0.08751573974923386,
+          "refSigma": 0
+         },
+         "8": {
+          "sigma": 0.08495298866732152,
+          "refSigma": 0
+         }
+        },
+        "legacyBoil": 0.09566806275642248,
+        "sigma": {
+         "sigma": 0.08457506112582568,
+         "refSigma": 0,
+         "pixels": 244384
+        }
+       },
+       "lag": [
+        {
+         "frame": 0,
+         "kind": "start",
+         "lag": 0,
+         "settled": 0.04897522122236785,
+         "start": 0.049211157247142874
+        }
+       ],
+       "bias": {
+        "levels": -8.268758371356782,
+        "rawTonemapped": -0.004051290812845825
+       },
+       "nonFinite": 0,
+       "rmseSeries": [
+        0.04921,
+        0.04893,
+        0.04878,
+        0.04888,
+        0.04929,
+        0.04896,
+        0.04902,
+        0.04888,
+        0.04909,
+        0.04911,
+        0.04911,
+        0.04897,
+        0.04929,
+        0.04898,
+        0.04927,
+        0.04902,
+        0.04904,
+        0.04905,
+        0.04935,
+        0.04912,
+        0.04899,
+        0.04894,
+        0.04891,
+        0.04908,
+        0.04911,
+        0.04909,
+        0.04899,
+        0.0492,
+        0.04905,
+        0.04907,
+        0.04897,
+        0.04876,
+        0.04918,
+        0.04905,
+        0.04905,
+        0.04913,
+        0.04902,
+        0.0489,
+        0.04922,
+        0.04899,
+        0.04897,
+        0.04903,
+        0.04913,
+        0.04867,
+        0.0488,
+        0.04901,
+        0.04892,
+        0.04903
+       ],
+       "id": "raw",
+       "rowKey": "raw",
+       "kind": "baseline",
+       "label": "raw 1-ray input",
+       "missing": false
+      },
+      {
+       "frames": 48,
+       "detail": {
+        "flip": 0.048762107579734086,
+        "flipFrames": 12,
+        "psnrPooled": 50.66568954354882,
+        "psnrSettledPooled": 51.12195488046848,
+        "psnrFrame0": 46.148994179846135,
+        "regionPsnr": {
+         "static": 52.251256272500584,
+         "moving": null,
+         "disocc": null,
+         "dense": 46.05389003861858,
+         "penumbra": null,
+         "penumbra0": null
+        },
+        "flicker": 0.00013349794921941826,
+        "flickerSettled": 0.00008371063396436334
+       },
+       "calm": {
+        "static": {
+         "boil": 0.00013783684290206093,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.00013783684290206093,
+         "n": 26575440,
+         "p99": 0.001,
+         "refP99": 0.001,
+         "popFrac": 0
+        },
+        "dense": {
+         "boil": 0.00023962741287046873,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.00023962741287046873,
+         "n": 2750640,
+         "p99": 0.001,
+         "refP99": 0.001,
+         "popFrac": 0
+        },
+        "moving": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "disocc": {
+         "boil": null,
+         "refBoil": null,
+         "ratio": null,
+         "errBoil": null,
+         "n": 0,
+         "p99": null,
+         "refP99": null,
+         "popFrac": null
+        },
+        "all": {
+         "boil": 0.0001503423276404363,
+         "refBoil": 0,
+         "ratio": null,
+         "errBoil": 0.0001503423276404363,
+         "n": 29326080,
+         "p99": 0.001,
+         "refP99": 0.001,
+         "popFrac": 0
+        },
+        "k1": {
+         "static": {
+          "boil": 0.00013783684290206093,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.00013783684290206093,
+          "n": 26575440,
+          "p99": 0.001,
+          "refP99": 0.001,
+          "popFrac": 0
+         },
+         "dense": {
+          "boil": 0.00023962741287046873,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.00023962741287046873,
+          "n": 2750640,
+          "p99": 0.001,
+          "refP99": 0.001,
+          "popFrac": 0
+         },
+         "moving": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "disocc": {
+          "boil": null,
+          "refBoil": null,
+          "ratio": null,
+          "errBoil": null,
+          "n": 0,
+          "p99": null,
+          "refP99": null,
+          "popFrac": null
+         },
+         "all": {
+          "boil": 0.0001503423276404363,
+          "refBoil": 0,
+          "ratio": null,
+          "errBoil": 0.0001503423276404363,
+          "n": 29326080,
+          "p99": 0.001,
+          "refP99": 0.001,
+          "popFrac": 0
+         }
+        },
+        "strided": {
+         "8": {
+          "static": {
+           "boil": 0.0009105048076065406,
+           "refBoil": 0,
+           "n": 7086784,
+           "validFrac": 1
+          },
+          "moving": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "disocc": {
+           "boil": null,
+           "refBoil": null,
+           "n": 0,
+           "validFrac": null
+          },
+          "dense": {
+           "boil": 0.0012271116705395693,
+           "refBoil": 0,
+           "n": 733504,
+           "validFrac": 1
+          },
+          "all": {
+           "boil": 0.0009447211080121638,
+           "refBoil": 0,
+           "n": 7820288,
+           "validFrac": 1
+          }
+         }
+        },
+        "sigmaK": {
+         "1": {
+          "sigma": 0.000185082213274582,
+          "refSigma": 0
+         },
+         "8": {
+          "sigma": 0.0010224366902111947,
+          "refSigma": 0
+         }
+        },
+        "legacyBoil": 0.0002824183147959849,
+        "sigma": {
+         "sigma": 0.0008637479383406065,
+         "refSigma": 0,
+         "pixels": 244384
+        }
+       },
+       "lag": [
+        {
+         "frame": 0,
+         "kind": "start",
+         "lag": 6,
+         "settled": 0.002780061794852221,
+         "start": 0.004926633901343693
+        }
+       ],
+       "bias": {
+        "levels": -0.1988709534503306,
+        "rawTonemapped": -0.0015635663428074692
+       },
+       "nonFinite": 0,
+       "rmseSeries": [
+        0.00493,
+        0.00418,
+        0.00359,
+        0.00332,
+        0.00319,
+        0.00308,
+        0.003,
+        0.00294,
+        0.0029,
+        0.00286,
+        0.00283,
+        0.00281,
+        0.0028,
+        0.00279,
+        0.00278,
+        0.00277,
+        0.00277,
+        0.00276,
+        0.00275,
+        0.00275,
+        0.00275,
+        0.00275,
+        0.00275,
+        0.00275,
+        0.00276,
+        0.00276,
+        0.00277,
+        0.00277,
+        0.00278,
+        0.00278,
+        0.00277,
+        0.00276,
+        0.00276,
+        0.00277,
+        0.00277,
+        0.00277,
+        0.00278,
+        0.00277,
+        0.00277,
+        0.00278,
+        0.00278,
+        0.00279,
+        0.00278,
+        0.00279,
+        0.00279,
+        0.00278,
+        0.00277,
+        0.00277
+       ],
+       "id": "asvgf-new--svgf-auto",
+       "rowKey": "asvgf-new",
+       "kind": "ours",
+       "label": "ours, new defaults (phase 3)",
+       "denoiser": "svgf-auto",
+       "settings": "timestamps=1",
+       "missing": false
+      }
+     ]
+    }
+   },
+   "gates": [],
+   "crops": [
+    {
+     "signal": "diffuse",
+     "file": "crops/pt-cornell-still-diffuse.png",
+     "frame": 28,
+     "window": {
+      "x": 256,
+      "y": 240
+     },
+     "labels": [
+      "raw",
+      "asvgf-new",
+      "reference"
+     ]
+    }
+   ]
+  }
+ ],
+ "nativeCost": {},
+ "config": {
+  "rows": {
+   "raw": {
+    "kind": "baseline",
+    "label": "raw 1-ray input"
+   },
+   "asvgf-new": {
+    "kind": "ours",
+    "label": "ours, new defaults (phase 3)",
+    "note": "svgf-auto at the package defaults of 2026-11-29 03:21 on (diffuse stabilize 0.15 / 0.75, antiLagRobust); timestamps=1 only gives the output its own folder (asvgf-new--svgf-auto)",
+    "denoiser": {
+     "diffuse": "svgf-auto?timestamps=1",
+     "specular": "svgf-auto?timestamps=1"
+    }
+   }
+  },
+  "cost": [],
+  "nativeCost": {}
+ },
+ "gpuReplay": [
+  "NVIDIA GeForce RTX 3060 Laptop GPU"
+ ],
+ "wallMin": 0.41
+}
