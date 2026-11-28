@@ -70,7 +70,20 @@ fn cocg(c: vec3f) -> vec2f { return vec2f(0.5 * (c.r - c.b), 0.25 * (2.0 * c.g -
  * - gain: lambda = min(1, gain x the v2 lambda) (S2 Eq. 14 is gain 1): a relative change of 1 / gain drops the history.
  *   One value per signal of the pass (baked into the code, so signals with different gains still share a pipeline).
  */
-export interface GradientVariant { chroma?: boolean; gain?: number[] }
+export interface GradientVariant { chroma?: boolean; gain?: number[]; robust?: RobustAntiLag }
+
+/**
+ * D2 noise-robust anti-lag (option `antiLagRobust`, track D phase 2, tracks/d.md §5.2; our design). Per signal, baked
+ * into the code like `gain`:
+ * - temporal[i]: the stratum's noise floor also uses the pixel's temporal luminance variance from the reprojected history
+ *   moments (the second moment remembers the rare bright samples of heavy-tailed GI that 9 samples of one frame mostly
+ *   miss): var = max(spatial, temporal[i] x temporal) per sample. 0 = today's spatial floor. Chroma's floor is scaled by
+ *   the same ratio.
+ * - persist[i]: a stratum's term counts in full only where it was also there last frame (a real change persists, a
+ *   noise spike does not): t = min(t, max(t_prev, (1 - persist[i]) t)), t_prev the stratum's own term of the previous
+ *   frame (same screen stratum). 0 = off, 1 = a change needs two frames. Needs a per-stratum r32float ping-pong.
+ */
+export interface RobustAntiLag { temporal: number[]; persist: number[] }
 
 /**
  * v2 gradient samples (our design): one thread per 3x3 stratum and ONE reprojection,
@@ -93,12 +106,15 @@ export function gradientCreatePassV2(count: number, fromInput: boolean, gv: Grad
   b.add('motionTex', 'texture_2d<f32>', 'f');
   b.add('motionZTex', 'texture_2d<f32>', 'f');
   b.add('smp', 'sampler', 's');
+  // D2 temporal noise floor (robust): read the history moments at the stratum centre's reprojection
+  const RT = (i: number) => !fromInput && (gv.robust?.temporal[i] ?? 0) > 0;
   I.forEach((i) => {
     b.add(`input${i}`, 'texture_2d<f32>', 'f');
     b.add(`accumPrev${i}`, 'texture_2d<f32>', 'F');
     b.add(`gradInput${i}`, 'texture_2d<f32>', 'f');
     b.add(`outG${i}`, 'texture_storage_2d<rgba32uint, write>', 'rgba32uint');   // packG()
     if (C) b.add(`outC${i}`, 'texture_storage_2d<rg32uint, write>', 'rg32uint');   // (delta Co, delta Cg | sigma Co, sigma Cg)
+    if (RT(i)) b.add(`momentsPrev${i}`, 'texture_2d<f32>', 'f');
   });
   const taps = [...Array(9).keys()].map((k) => [k % 3, Math.floor(k / 3)]);
   const code = /* wgsl */ `
@@ -139,11 +155,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   ${fromInput ? '' : /* wgsl */ `
   // history mean over the stratum (needs the centre, all 9 pixels on surfaces)
   var hasHist = false;
-  var uA = vec2f(0.0); var uB = vec2f(0.0); var wA = vec2f(0.0); var wB = vec2f(0.0);   // per axis: tap uv, weight
+  var uA = vec2f(0.0); var uB = vec2f(0.0); var wA = vec2f(0.0); var wB = vec2f(0.0);   // per axis: tap uv, weight${I.some(RT) ? `
+  var qM = vec2i(0);   // robust: texel of the centre's history moments` : ''}
   if (!hasFlag(FRAME_RESET) && cnt == 9.0 && pAny.x == p0.x + 1 && pAny.y == p0.y + 1) {
     let r = reproject(pAny, g, P0.planeTol, P0.normalTol);
     if (r.allValid) {
-      hasHist = true;
+      hasHist = true;${I.some(RT) ? `
+      qM = clampPix(vec2i(floor(r.prevUV * F.dims)));` : ''}
       let pp = r.prevUV * F.dims - 0.5;
       let bse = floor(pp);
       let f = pp - bse;
@@ -177,7 +195,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
               + luma(textureSampleLevel(accumPrev${i}, smp, vec2f(uB.x, uA.y), 0.0).rgb) * wB.x * wA.y
               + luma(textureSampleLevel(accumPrev${i}, smp, vec2f(uA.x, uB.y), 0.0).rgb) * wA.x * wB.y
               + luma(textureSampleLevel(accumPrev${i}, smp, vec2f(uB.x, uB.y), 0.0).rgb) * wB.x * wB.y) / 9.0;`}
-      g0 = vec4f(m - mh, max(m, mh), v / cnt, 1.0);
+      ${RT(i) ? /* wgsl */ `// D2 (robust): per-sample noise from the history's temporal moments where they exceed this frame's spatial spread
+      let mt = textureLoad(momentsPrev${i}, qM, 0).rg;
+      let vr = max(v, ${(gv.robust!.temporal[i]).toFixed(6)} * max(0.0, mt.y - mt.x * mt.x));${C ? `
+      gc = vec4f(gc.xy, gc.zw * sqrt(min(vr / max(v, 1e-20), 16.0)));   // chroma: same ratio, at most 4x` : ''}
+      g0 = vec4f(m - mh, max(m, mh), vr / cnt, 1.0);` : 'g0 = vec4f(m - mh, max(m, mh), v / cnt, 1.0);'}
     }`}
     textureStore(outG${i}, s, packG(g0, vec4f(m, v, zAny, dz)));${C ? `
     textureStore(outC${i}, s, vec4u(pack2x16float(gc.xy), pack2x16float(gc.zw), 0u, 0u));` : ''}
@@ -274,12 +296,18 @@ export function gradientLambdaPassV2(count: number, gv: GradientVariant = {}): P
   const I = [...Array(count).keys()];
   const C = !!gv.chroma;
   const gain = (i: number) => gv.gain?.[i] ?? 1;
+  // D2 persistence (robust): this frame's raw per-stratum terms -> outT, last frame's <- prevT
+  const RP = (i: number) => (gv.robust?.persist[i] ?? 0) > 0;
   const b = new Bindings();
   I.forEach((i) => b.uniform(`P${i}`, 'Params'));
   I.forEach((i) => {
     b.add(`inG${i}`, 'texture_2d<u32>', 'i');
     if (C) b.add(`inC${i}`, 'texture_2d<u32>', 'i');
     b.add(`outL${i}`, 'texture_storage_2d<r32float, write>', 'r32float');
+    if (RP(i)) {
+      b.add(`prevT${i}`, 'texture_2d<f32>', 'f');
+      b.add(`outT${i}`, 'texture_storage_2d<r32float, write>', 'r32float');
+    }
   });
   const code = /* wgsl */ `
 ${PARAMS_STRUCT}
@@ -292,7 +320,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (s.x >= P0.gradDims.x || s.y >= P0.gradDims.y) { return; }
   ${I.map((i) => /* wgsl */ `
   {
-    var lam = 0.0;
+    var lam = 0.0;${RP(i) ? `
+    var tSelf = 0.0;` : ''}
     for (var dy = -P${i}.gradRadius; dy <= P${i}.gradRadius; dy++) {
       for (var dx = -P${i}.gradRadius; dx <= P${i}.gradRadius; dx++) {
         let v = unpackG0(textureLoad(inG${i}, clamp(s + vec2i(dx, dy), vec2i(0), P${i}.gradDims - 1), 0));
@@ -308,10 +337,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
           let dc = max(vec2f(0.0), abs(cv.xy) - P${i}.gradNoiseK * sqrt(cv.zw * sk));
           d = max(d, max(dc.x, dc.y));
         }` : ''}
-        lam = max(lam, ${gain(i) !== 1 ? `${gain(i).toFixed(6)} * d / v.y` : 'd / v.y'});
+        ${RP(i) ? /* wgsl */ `// D2 (robust): full strength only where the same stratum's term was there last frame too
+        let t = ${gain(i) !== 1 ? `${gain(i).toFixed(6)} * d / v.y` : 'd / v.y'};
+        if (dx == 0 && dy == 0) { tSelf = t; }
+        let tp = textureLoad(prevT${i}, clamp(s + vec2i(dx, dy), vec2i(0), P${i}.gradDims - 1), 0).r;
+        lam = max(lam, min(t, max(tp, ${(1 - gv.robust!.persist[i]).toFixed(6)} * t)));` : `lam = max(lam, ${gain(i) !== 1 ? `${gain(i).toFixed(6)} * d / v.y` : 'd / v.y'});`}
       }
     }
-    textureStore(outL${i}, s, vec4f(clamp(lam, 0.0, 1.0)));
+    textureStore(outL${i}, s, vec4f(clamp(lam, 0.0, 1.0)));${RP(i) ? `
+    textureStore(outT${i}, s, vec4f(tSelf));` : ''}
   }`).join('')}
 }
 `;

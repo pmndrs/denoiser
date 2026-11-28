@@ -438,6 +438,29 @@ export const OPTIONS: ReviewOption[] = [
     look: 'Byte-identical by design (it only skips work in fully lit / fully shadowed areas): the difference view must stay black at any gain; anything else is a bug.',
     where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', view: 'diff' },
   },
+
+  // ---- SVGF core, phase 2 (track D, tracks/d.md "Phase 2 build") ------------------------------------------------
+  {
+    id: 'svgf.antiLagRobust', filter: 'svgf', key: 'antiLagRobust', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.antiLag': ['auto'] },
+    values: [false, true], default: false, candidate: true, status: 'opt-in',
+    look: 'Still camera: diffuse and AO on moldings, window frames and railings should boil less (anti-lag stops firing on noise); a light switch should still clear within a frame or two more.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', note: 'watch the facade detail once the camera holds; then press "light step" (key B)' },
+  },
+  {
+    id: 'svgf.antiLagTemporalNoise', filter: 'svgf', key: 'antiLagTemporalNoise', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.antiLagRobust': [true] }, tuning: true,
+    values: [-1, 0, 1, 2], valueLabels: { '-1': 'per signal (1 diffuse / AO, 0 specular)' }, default: -1, status: 'opt-in',
+    look: 'Higher trusts the history\'s own noise more: calmer still views, slower reaction to small changes. 0 = only this frame\'s 9 samples.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse' },
+  },
+  {
+    id: 'svgf.antiLagPersistence', filter: 'svgf', key: 'antiLagPersistence', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.antiLagRobust': [true] }, tuning: true,
+    values: [-1, 0, 0.5, 1], valueLabels: { '-1': 'per signal (1 diffuse / AO, 0 specular)' }, default: -1, status: 'opt-in',
+    look: '1: a change must show up two frames in a row before the history drops (noise spikes ignored, one frame later on real changes).',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
+  },
 ];
 
 export const DECISIONS: Decision[] = [

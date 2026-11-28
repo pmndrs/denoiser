@@ -143,6 +143,26 @@ export interface SvgfOptions {
    */
   antiLagGain?: number;
   /**
+   * Noise-robust anti-lag (track D phase 2, item D2; our design, tracks/d.md §5.2 and "Phase 2 build"). On still views of
+   * heavy-tailed GI (sun through gaps: single samples many times the mean) 'auto' anti-lag fires on noise on 40-70 % of
+   * pixel-frames and keeps histories short. With this on, two per-signal parts (antiLagTemporalNoise, antiLagPersistence)
+   * make the gradient ignore noise spikes. Default false (today's anti-lag, unchanged). Needs antiLag 'auto' (v2) and
+   * payload 'radiance'. Structural; +8 B per 3x3 stratum per signal with persistence.
+   */
+  antiLagRobust?: boolean;
+  /**
+   * antiLagRobust: noise floor from the pixel's temporal luminance variance (its history moments) as well as from this
+   * frame's 9 samples: per-sample variance = max(spatial, this x temporal). 0 = spatial only (today). Per signal.
+   * Default (-1): 1 for diffuse and AO, 0 for specular and SO (track R sets those). Tune list.
+   */
+  antiLagTemporalNoise?: number;
+  /**
+   * antiLagRobust: how much a stratum's change must persist: its term becomes min(t, max(t_prev, (1 - this) t)), t_prev
+   * the same stratum's term last frame. 1 = a change counts only from its second frame (one frame later reaction to
+   * real changes), 0 = off. Per signal. Default (-1): 1 for diffuse and AO, 0 for specular and SO (track R). Tune list.
+   */
+  antiLagPersistence?: number;
+  /**
    * Multiply the result by the demodulation factor (`inputs.demodulation`, or
    * `guides.albedo` for diffuse). Default false: output stays demodulated,
    * like the input (CAPTURE-FORMAT).
@@ -388,6 +408,9 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     // q26 (a): on where it can run ('auto' v2, radiance payload; it throws elsewhere)
     antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && antiLagVersion === 2 && o.payload !== 'sh'),
     antiLagGain: Math.max(0, o.antiLagGain ?? 1),
+    antiLagRobust: o.antiLagRobust ?? false,
+    antiLagTemporalNoise: o.antiLagTemporalNoise === undefined || o.antiLagTemporalNoise < 0 ? -1 : o.antiLagTemporalNoise,
+    antiLagPersistence: o.antiLagPersistence === undefined || o.antiLagPersistence < 0 ? -1 : Math.min(1, o.antiLagPersistence),
     remodulate: o.remodulate ?? false,
     timestamps: o.timestamps ?? false,   // D5: opt-in (was true)
     outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // default since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
@@ -427,6 +450,12 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
 }
 
 /** The specular reflection-tracking variant of the temporal pass is on (reflectionReprojection / reflectionHitTest). */
+/** antiLagRobust per-signal values (-1 = the kind's default: diffuse-kind 1, specular-kind 0 until track R tunes them). */
+export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
+  temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 1,
+  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0 : 1,
+});
+
 export const reflVariant = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.reflectionReprojection !== 'surface' || o.reflectionHitTest);
 
 /** Effective SH resolve of a signal: the option, else 'none' for diffuse and 'fused' for specular (SPEC M7-11). */
@@ -466,6 +495,8 @@ class SignalState {
   hist?: GPUTexture;
   ping: GPUTexture[] = [];
   grad: GPUTexture[] = [];   // g0a, g1a, g0b, g1b, lambda
+  /** antiLagRobust persistence: per-stratum raw terms, ping-pong (this frame writes robT[cur]) */
+  robT: GPUTexture[] = [];
   out?: GPUTexture;
   /** stabilize: stabilized output ping-pong (current = stab[cur]) */
   stab: GPUTexture[] = [];
@@ -477,7 +508,8 @@ class SignalState {
   }
 
   destroyTargets() {
-    for (const t of [...this.accum, ...this.moments, ...this.ping, ...this.grad, ...this.stab]) t.destroy();
+    for (const t of [...this.accum, ...this.moments, ...this.ping, ...this.grad, ...this.stab, ...this.robT]) t.destroy();
+    this.robT = [];
     this.stab = []; this.final = undefined;
     this.hist?.destroy();
     if (!this.ping.includes(this.out!)) this.out?.destroy();   // outputAliasing: out is a ping-pong texture
@@ -498,6 +530,7 @@ export function structuralKey(o: ResolvedOptions) {
   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
   if (o.stabilize) k.push('stab');
+  if (o.antiLagRobust) k.push('rob');
   return k.join('|');
 }
 
@@ -534,6 +567,8 @@ export class SvgfPipeline {
   private fusePair = false;
   /** D4: its last iteration and the lambda max run as one pass ('gatrouslam') */
   private fuseLambda = false;
+  /** antiLagRobust with persistence on some signal: the lambda pass reads / writes SignalState.robT */
+  private persist = false;
 
   constructor(private device: GPUDevice, signals: { kind: SignalKind; opts: ResolvedOptions }[], private label: string) {
     const d = device;
@@ -557,8 +592,12 @@ export class SvgfPipeline {
     this.kinds = kinds;
     this.sh = o.payload === 'sh';
     // antiLagGain is per signal (not structural): each signal's value is baked into the shared lambda pass
-    this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1)
-      ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain) } : undefined;
+    const rob = o.antiLagRobust ? signals.map((s) => robustOf(s.kind, s.opts)) : undefined;
+    this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1) || rob
+      ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain),
+        ...(rob ? { robust: { temporal: rob.map((r) => r.temporal), persist: rob.map((r) => r.persist) } } : {}) } : undefined;
+    this.persist = !!rob?.some((r) => r.persist > 0);
+    if (o.antiLagRobust && (o.antiLag !== 'auto' || o.antiLagVersion !== 2)) throw new Error(`${label}: antiLagRobust needs antiLag 'auto' with antiLagVersion 2`);
     if (this.gradVariant && this.sh) throw new Error(`${label}: antiLagChroma / antiLagGain need payload 'radiance'`);
     if (o.outputAliasing && this.sh) throw new Error(`${label}: outputAliasing needs payload 'radiance'`);
     const box = o.kernel === '3x3';
@@ -617,7 +656,7 @@ export class SvgfPipeline {
       const v1 = o.antiLagVersion === 1;
       if (this.gradVariant) {
         // review target 3 options (antiLagChroma / antiLagGain): v2 'auto' only
-        if (v1 || o.antiLag !== 'auto') throw new Error(`${label}: antiLagChroma / antiLagGain need antiLag 'auto' with antiLagVersion 2`);
+        if (v1 || o.antiLag !== 'auto') throw new Error(`${label}: antiLagChroma / antiLagGain / antiLagRobust need antiLag 'auto' with antiLagVersion 2`);
         make('gcreate', gradientCreatePassV2(kinds.length, false, this.gradVariant));
         make('gatrous', gradientAtrousPassV2(kinds.length, this.gradVariant));
         make('glambda', gradientLambdaPassV2(kinds.length, this.gradVariant));
@@ -630,7 +669,8 @@ export class SvgfPipeline {
       // iteration + lambda when every signal's lambda max has radius 1 (the fused tile holds one stratum of border)
       if (!v1 && o.passFusion) {
         const G = o.gradientIterations;
-        this.fuseLambda = G >= 1 && signals.every((s) => s.opts.antiLagRadius === 1);
+        // (antiLagRobust persistence keeps the separate lambda pass, which carries it)
+        this.fuseLambda = G >= 1 && signals.every((s) => s.opts.antiLagRadius === 1) && !this.persist;
         this.fusePair = G >= (this.fuseLambda ? 3 : 2);
         if (this.fusePair) make('gatrous2', gradientAtrousPairPassV2(kinds.length, this.gradVariant));
         if (this.fuseLambda) make('gatrouslam', gradientAtrousLambdaPassV2(kinds.length, this.gradVariant));
@@ -701,6 +741,7 @@ export class SvgfPipeline {
         s.grad.push(tex('lambda', 'r32float', this.gw, this.gh));
         // antiLagChroma: chroma gradients, rg32uint ping-pong after lambda (grad[3], grad[4])
         if (this.gradVariant?.chroma) s.grad.push(tex('ca', 'rg32uint', this.gw, this.gh), tex('cb', 'rg32uint', this.gw, this.gh));
+        if (this.persist) s.robT = [tex('robust t0', 'r32float', this.gw, this.gh), tex('robust t1', 'r32float', this.gw, this.gh)];
       }
       if (this.opts.stabilize) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
       this.writeParams(s);
@@ -821,7 +862,7 @@ export class SvgfPipeline {
       const ch = !!this.gradVariant?.chroma;
       runPass(enc, timer, name('gradient_create'), this.pipes.gcreate, this.group('gcreate', per((s, f) => ({
         input: f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
-        ...(ch ? { outC: s.grad[3] } : {}),
+        ...(ch ? { outC: s.grad[3] } : {}), ...(o.antiLagRobust ? { momentsPrev: s.moments[c ^ 1] } : {}),
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
       const G = o.gradientIterations;
@@ -843,6 +884,7 @@ export class SvgfPipeline {
       } else {
         runPass(enc, timer, name('gradient_lambda'), this.pipes.glambda, this.group('glambda', per((s) => ({
           inG: s.grad[a], outL: s.grad[2], ...(ch ? { inC: s.grad[3 + a] } : {}),
+          ...(s.robT.length ? { prevT: s.robT[c ^ 1], outT: s.robT[c] } : {}),
         }))), sx, sy);
       }
       this.sigs.forEach((s, i) => { gradResult[i] = s.grad[2]; });
