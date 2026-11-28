@@ -527,3 +527,124 @@ target is for the M5 Pro and not compared here. `thin` not measured (contended t
 3. `uniformFastPath` default on after a Metal byte check (it can't change quality); then the next cost step is the
    reprojection in uniform tiles (carry A / g / n_g / E from one tap, an inexact path that needs its own byte budget),
    or fix-plan item 4 (`clampGeometry` cost split).
+
+## Phase 3: tune and prune (2026-11-29)
+
+_Agent P3-S, spec / implementer role (RULES.md §8): no NRD / NRD-Sample code, README, fork or port opened. Branch
+`sprint/realtime`, shared checkout; every replay ran on a frozen copy of the package `src/` (`git archive HEAD`, plus the
+two Track S files where stated: `p3/mk-src.sh`, `RT_REALTIME_SRC`), so other tracks' edits never reached a measurement.
+Windows laptop, RTX 3060 Laptop GPU (every run printed `GPU adapter: NVIDIA GeForce RTX 3060 Laptop GPU`). Scratch in
+`C:\dev\sprint-work\s3` (junctions to the read-only captures, outputs), deleted at the end; tables in
+`results/data/s/p3/`._
+
+Two scorers on the same outputs, all 48 scored frames of `golden-G2-occluder` (the fast scorecard's frame set):
+
+- the **fast scorecard** (`tools/scorecard/run.mjs --fast --scenes G2-golden-occluder`): calm k = 8 / k = 1 per region
+  (smooth · dense · moving), disoccluded k = 1, p99, FLIP, pooled PSNR, lag, bias;
+- the **phase-1 scorer** `knot-boil.mjs --frames 48` on the kept outputs (`--keep`, no GPU): static-penumbra boilG / p99,
+  moving-region boilG, per-region PSNR. These are the "calm static / p99 / moving" numbers of the target. Phase 2 quoted
+  them over the first 32 frames (shipped 0.0056 / 0.0192 / 0.0111, FFX 0.0051 / 0.0112 / 0.0095); over 48 frames shipped
+  is 0.0054 / 0.0177 / 0.0108 and FFX 0.0047 / 0.0100 / 0.0084, so every comparison below is within one run and one frame set.
+
+Rule-9 limits used for "no regression" (TASKS rule 9): pooled PSNR ≥ −0.1 dB, FLIP ≤ +5 %, boil ≤ +5 % in every region
+(only counted where it ends above both the reference's own and shipped's), on this one scene.
+
+### Tune runs (5 allowed; each ≤ 10 min under the lock)
+
+Every run:
+
+```sh
+RT_REALTIME_SRC='C:\dev\sprint-work\s3\src-head\packages\denoiser-realtime\src' \
+tools/gpu-lock.sh "P3-S tune runN" timeout 600 node tools/scorecard/run.mjs --fast --scenes G2-golden-occluder --port 5304 \
+  --keep --work C:/dev/sprint-work/s3/runN --out C:/dev/sprint-work/s3/runN/scorecard --variant "<name>:<settings>" ...
+RT_CAPTURE_DIR='C:\dev\sprint-work\s3' node docs/research/rt-denoiser/results/data/s/knot-boil.mjs golden-G2-occluder \
+  shadows,ffx-shadows,ours_<name>--shadows,... --outputs C:/dev/sprint-work/s3/runN/outputs --frames 48
+```
+
+Variant names: `sK` = `antiLagSignificance: K`, `bK` = `stabilizeBoxSigma: K`, `gK` = `antiLagGain: K`, `cX` =
+`stabilizeBox: 0.X`. Full tables: `p3/runN-scorecard.md`, `p3/runN-kb.txt`. Runs 4 and 5 add G4 (`golden-G4-pan-light-on`,
+the fast scorecard's other shadow scene: a camera pan and a light switched on) and use shadows-only rows
+(`--rows-file p3/run4-rows.json --rows ffx,sh,...`, so no SVGF replays).
+
+| run | variants | time | why this run |
+|---|---|---|---|
+| 1 | `s05b1`, `s05b2`, `b3` | 5.9 min | phase 2's k = 1 pair cost −0.23 dB pooled: does a smaller significance k cost less, and how far does the box alone go? |
+| 2 | `s2`, `s2b1`, `s2b2` | 8.3 min | run 1: k = 0.5 cost *more* (−0.44 dB) and `b3` blew up disocclusions: try the other direction |
+| 3 | `s3b1`, `s2b1g16`, `s2b1c03` | 6.3 min | run 2: k = 2 gains PSNR; one step further, plus the gain and the smaller constant box with σ on |
+| 4 | `s2b1`, `s3b1`, `s4b1` on G2 + G4 | 7.1 min | run 3: k = 3 better again; check the trend's end and the light-change lag on G4 |
+| 5 | `s3`, `b1`, `s3b05` on G2 + G4 | 6.0 min | run 4: G4 loses −0.24 … −0.29 dB pooled with both on; which half costs it? |
+
+**G2, fast scorecard** (calm k = 8 and k = 1 as smooth · dense · moving; p99 at k = 1 dense · moving; bold = meets / beats FFX):
+
+| row | calm k = 8 | boil k = 1 | disocc k = 1 | p99 | FLIP | PSNR | lag | bias |
+|---|---|---|---|---|---|---|---|---|
+| reference's own | 0.0012 · 0.0053 · 0.0191 | 0.0004 · 0.0007 · 0.0086 | 0.0003 | | 0 | ∞ | | 0 |
+| shipped | 0.0030 · 0.0106 · 0.0229 | 0.0010 · 0.0056 · 0.0140 | 0.0008 | 0.018 · 0.060 | 0.0195 | 36.39 | 2 | −0.19 |
+| FFX | 0.0030 · 0.0102 · 0.0190 | 0.0007 · 0.0054 · 0.0219 | 0.0046 | 0.012 · 0.104 | 0.0480 | 28.57 | 0 | +0.04 |
+| `s05b1` | 0.0026 · 0.0095 · 0.0212 | 0.0007 · 0.0041 · 0.0112 | 0.0012 | 0.011 · 0.048 | 0.0195 | 35.95 | 1 | −0.15 |
+| `s05b2` | 0.0026 · 0.0093 · 0.0198 | 0.0006 · 0.0038 · 0.0093 | 0.0018 | 0.010 · 0.041 | 0.0195 | 35.92 | 1 | −0.15 |
+| `b3` | 0.0027 · 0.0096 · 0.0196 | 0.0006 · 0.0040 · 0.0089 | **0.0038** | 0.010 · 0.039 | 0.0195 | 36.35 | 2 | −0.19 |
+| `s2` | 0.0026 · 0.0093 · 0.0207 | 0.0008 · 0.0040 · 0.0108 | 0.0006 | 0.013 · 0.046 | 0.0183 | 36.70 | 1 | −0.16 |
+| `s2b1` | 0.0025 · 0.0091 · 0.0202 | 0.0007 · 0.0037 · 0.0101 | 0.0006 | 0.011 · 0.044 | 0.0183 | 36.66 | 2 | −0.16 |
+| `s2b2` | 0.0025 · 0.0090 · 0.0191 | 0.0006 · 0.0035 · 0.0088 | 0.0018 | 0.009 · 0.040 | 0.0183 | 36.63 | 2 | −0.16 |
+| `s2b1g16` | 0.0025 · 0.0090 · 0.0201 | 0.0007 · 0.0037 · 0.0099 | 0.0006 | 0.010 · 0.044 | 0.0185 | 36.62 | 2 | −0.17 |
+| `s2b1c03` | 0.0025 · 0.0092 · 0.0205 | 0.0007 · 0.0038 · 0.0104 | 0.0006 | 0.011 · 0.045 | 0.0183 | 36.68 | 2 | −0.16 |
+| **`s3b1`** | 0.0025 · 0.0090 · 0.0200 | 0.0007 · 0.0036 · 0.0098 | 0.0006 | 0.010 · 0.043 | 0.0179 | 36.94 | 2 | −0.19 |
+| `s4b1` | 0.0025 · 0.0090 · 0.0199 | 0.0007 · 0.0035 · 0.0096 | 0.0006 | 0.010 · 0.043 | 0.0177 | 37.02 | 2 | −0.20 |
+| `s3` | 0.0026 · 0.0093 · 0.0205 | 0.0008 · 0.0039 · 0.0103 | 0.0006 | 0.012 · 0.045 | 0.0179 | 36.98 | 2 | −0.19 |
+| `b1` | 0.0028 · 0.0102 · 0.0221 | 0.0008 · 0.0052 · 0.0126 | 0.0012 | 0.015 · 0.056 | 0.0195 | 36.38 | 2 | −0.19 |
+| `s3b05` | 0.0025 · 0.0091 · 0.0203 | 0.0007 · 0.0038 · 0.0101 | 0.0006 | 0.011 · 0.044 | 0.0179 | 36.96 | 2 | −0.19 |
+
+**G2, phase-1 scorer** (`knot-boil.mjs`, 48 frames; the target's three calm numbers, ≤ FFX in bold) **and G4** (fast scorecard):
+
+| row | static penumbra boilG | static p99 | moving boilG | moving PSNR | disocc PSNR (boilG) | G4 PSNR | G4 FLIP | G4 lag (light) |
+|---|---|---|---|---|---|---|---|---|
+| shipped | 0.0054 | 0.0177 | 0.0108 | 28.60 | 38.61 (0.0009) | 23.43 | 0.0615 | 11 |
+| FFX | 0.0047 | 0.0100 | 0.0084 | 19.26 | 26.80 (0.0046) | 18.41 | 0.1665 | 9 |
+| `s05b1` | **0.0039** | **0.0100** | **0.0074** | 28.16 | 36.68 (0.0012) | | | |
+| `s05b2` | **0.0035** | **0.0078** | **0.0057** | 27.97 | 34.61 (0.0018) | | | |
+| `b3` | **0.0038** | **0.0082** | **0.0056** | 27.67 | 32.21 (0.0040) | | | |
+| `s2` | **0.0038** | 0.0120 | **0.0064** | 28.51 | 36.65 (0.0007) | | | |
+| `s2b1` | **0.0035** | **0.0094** | **0.0060** | 28.23 | 36.16 (0.0007) | 23.19 | 0.0618 | 11 |
+| `s2b2` | **0.0033** | **0.0075** | **0.0050** | 28.11 | 34.44 (0.0018) | | | |
+| `s2b1g16` | **0.0035** | **0.0093** | **0.0056** | 28.24 | 36.16 (0.0007) | | | |
+| `s2b1c03` | **0.0036** | 0.0103 | **0.0061** | 28.34 | 36.50 (0.0007) | | | |
+| **`s3b1`** | **0.0035** | **0.0093** | **0.0056** | 28.31 | 36.02 (0.0007) | 23.16 | 0.0617 | 11 |
+| `s4b1` | **0.0034** | **0.0091** | **0.0057** | 28.06 | 36.14 (0.0007) | 23.14 | 0.0617 | 11 |
+| `s3` | **0.0038** | 0.0118 | **0.0060** | 28.61 | 36.47 (0.0007) | 23.32 | 0.0605 | 11 |
+| `b1` | 0.0049 | 0.0132 | 0.0085 | 28.45 | 36.68 (0.0012) | 23.26 | 0.0627 | 11 |
+| `s3b05` | **0.0036** | 0.0103 | **0.0058** | 28.48 | 36.40 (0.0008) | 23.28 | 0.0609 | 11 |
+
+What the runs say:
+
+- **The significance k works the other way round from the tune list's guess.** k = 0.5 costs −0.44 dB pooled, k = 1
+  −0.23 (phase 2), k = 2 **+0.31**, k = 3 +0.59, k = 4 +0.63 on G2. A small k widens the window only a little but still
+  stops restarts, so a clamped, biased history lives on (phase 1's `antiLagNoise` mechanism); a large k mostly stops the
+  clamp from moving a history that agrees within its own noise, which is phase 1's `clampHistoryNoise` gain (+0.7 … 1 dB
+  static penumbra). Static-penumbra PSNR: 28.53 → 29.30 at k = 3. The moving region on G2 gives back 0 … −0.5 dB
+  (still +9 dB over FFX); lag on G2 (start) and after G4's light change is unchanged.
+- **The σ box needs the significance test with it.** Alone it is mild at k = 1 (p99 still 1.3× FFX) and at k = 3
+  it wrecks disocclusions (boil 0.0009 → 0.0040, −6.4 dB on the 323 px/frame of disoccluded pixels): with a short
+  history E / √(A + 1) is large, the box opens and the stabilizer keeps blending its stale history. With significance
+  k ≥ 2 on, box k = 1 keeps disocclusions at 0.0007 (below shipped); k = 2 does not (0.0018).
+- `antiLagGain: 16` with significance on: no change in calm, −0.04 dB, FLIP +1 %. `stabilizeBox: 0.03` with σ on: a little
+  less calm (p99 0.0103), no gain elsewhere. Both stay as they are.
+- **G4 is where every combination loses.** Pooled PSNR on G4: `s3` −0.11 dB, `b1` −0.17, `s3b05` −0.15, `s2b1` −0.24,
+  `s3b1` −0.27, `s4b1` −0.29 (FLIP +0.3 … +2 %, every boil region a little lower, lag unchanged). G4's shadows are
+  noisy (our pooled PSNR 23.4, FFX 18.4), the camera pans; which pixels lose was not split out (next step below).
+- The fast scorecard's own gate "calm k = 8 moving ≤ FFX" stays failed by every variant (best 0.0191 vs FFX 0.0190):
+  the reference's own k = 8 moving boil is 0.0191, so FFX sits at the floor there by lagging. The knot-boil moving-region
+  number (bilinear history, gated by the reference's own second difference) is the one the target was written against.
+
+### Decision: no quality default flipped
+
+The target (calm static boil, static p99 and moving boil ≤ FFX on G2, FLIP better than FFX) is met by `s2b1`, `s2b1g16`,
+**`s3b1`** and `s4b1` (and `s05b2`, `s2b2`, `b3`, which break other rules), and on G2 alone `s3b1` passes rule 9 with room
+(+0.55 dB pooled, FLIP −8 %, every boil region lower, disoccluded included). But each of them costs **−0.24 … −0.29 dB
+pooled on G4**, past rule 9's −0.1 dB, and the only variants near the limit there (`s3` −0.11, `s3b05` −0.15) miss the
+G2 p99 target (0.0118 / 0.0103 vs FFX 0.0100). Per the brief, nothing is flipped. **Best candidate: `{ antiLagSignificance:
+3, stabilizeBoxSigma: 1 }`** (G2: static 0.0035 / p99 0.0093 / moving 0.0056 vs FFX 0.0047 / 0.0100 / 0.0084, PSNR 36.94
+vs 36.39, FLIP 0.0179 vs 0.0195; G4: 23.16 vs 23.43 dB). The bench rows' candidates and a `p3` preset on
+`realtime-shadows.html` now point at it (defaults unchanged). What would settle it: split G4's −0.27 dB by region and by
+frame (is it the pan's moving edges, the light-on event, or the disocclusions at the frame edge?), then Dennis's eye on
+`knot-orbit` and a G4-like pan with the candidate on.
