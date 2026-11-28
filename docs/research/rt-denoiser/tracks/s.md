@@ -749,3 +749,67 @@ fixed value silently).
 | three-knot-orbit, defaults, after prune 2 | 40 / 40 |
 
 **Option count: 71 → 41** (30 removed: 4 in prune 1, 26 in prune 2).
+
+### Final fast scorecard at the new defaults
+
+```sh
+RT_REALTIME_SRC='C:\dev\sprint-work\s3\src-final\packages\denoiser-realtime\src' \   # git archive of 7250d80
+tools/gpu-lock.sh "P3-S final scorecard" timeout 600 node tools/scorecard/run.mjs --fast \
+  --scenes G2-golden-occluder,G4-golden-pan-light-on --port 5304 --work C:/dev/sprint-work/s3/final --out C:/dev/sprint-work/s3/final/scorecard
+```
+
+4.3 min, the two fast scenes with a shadow signal, written to scratch (`p3/final-scorecard.md`; the committed scorecard is
+untouched). The default `ours` row is `"visibility": "shadows"` (registry id `shadows`, `scenes.json`), and the frozen
+src resolves `uniformFastPath ?? true`, so the row is the new defaults. It equals shipped in every column, as the byte
+checks say it must:
+
+| scene | row | calm k = 8 smooth · dense · moving | p99 dense · moving | FLIP | PSNR | lag | bias |
+|---|---|---|---|---|---|---|---|
+| G2 | ours (new defaults) | 0.0030 · 0.0106 · 0.0229 | 0.018 · 0.060 | 0.0195 | 36.39 | start 2 | −0.19 |
+| G2 | FFX | 0.0030 · 0.0102 · 0.0190 | 0.012 · 0.104 | 0.0480 | 28.57 | start 0 | +0.04 |
+| G4 | ours (new defaults) | 0.0130 · 0.0742 · 0.1659 | 0.266 · 0.512 | 0.0615 | 23.43 | start 0, light 11 | +1.49 |
+| G4 | FFX | 0.0104 · 0.0447 · 0.0771 | 0.121 · 0.347 | 0.1665 | 18.41 | start 0, light 9 | +6.34 |
+
+**Cost, one locked run** (not a gate check: the 0.6 ms gate is defined on the M5 Pro; this laptop's clocks move between
+pages). 1080p test bed, `orbit`, 200 frames after 20 warm-up, 3 alternating rounds after a throwaway page, frozen
+`src-final`; `p3/bench.sh` + `p3/bench-win.mjs` (copies of phase 2's), raw `p3/bench-p3.log`:
+
+```sh
+PAGES='[[...default...],[...uniformFastPath=false...],[...candidate...],[...ffx-shadows...]]' \
+  tools/gpu-lock.sh "P3-S cost" timeout 600 bash p3/bench.sh <src-final> 3 200 bench-p3.jsonl
+```
+
+| GPU ms, median of 200 frames (rounds 1 / 2 / 3) | total | temporal |
+|---|---|---|
+| ours, new defaults (fast path on) | 0.941 / 0.944 / 0.970 | 0.625 / 0.628 / 0.646 |
+| ours, `uniformFastPath: false` (= old defaults) | 0.975 / 0.991 / 1.105 | 0.660 / 0.674 / 0.719 |
+| ours, candidate `s3b1` | 0.945 / 0.970 / 0.997 | 0.631 / 0.649 / 0.665 |
+| FFX shadows | 0.861 / 0.867 / 0.720 | – |
+
+Ours is ~1.1× FFX here (0.94 vs 0.86 ms, round 3's FFX page landed in a fast clock state); the fast path saves 0.03 …
+0.07 ms of the temporal pass in the same rounds (5–10 %); the candidate costs ~+0.01 … 0.03 ms over the new default
+(the stabilizer's extra E read). The M5 Pro gate stays open.
+
+### Tune list left after phase 3
+
+| item | what to try | why |
+|---|---|---|
+| G4's −0.27 dB with `s3b1` | split the loss by region and frame (pan edges, light-on event, frame-edge disocclusions) before any new k | the only thing stopping the candidate; G2 has room on every rule-9 number |
+| σ box on short histories | gate the box's σ term by history length (e.g. E / √(A + 1) only above A ≥ 2, or min(A, cap)) | `b3` / `s2b2` lose disocclusions because a young history opens the box; a code change, not a value |
+| split of k between window and restart | k_w for the quadrature window, k_r for the restart margin | the PSNR gain comes from the window (large k); the tracking cost may come from the restart margin |
+| fix-plan items 4–6 | `clampGeometry` cost split, contacts hysteresis, fast-camera term | unchanged from phase 2 |
+
+### Open items
+
+- **Dennis's visual OK**: preset 9 (`p3`) on `realtime-shadows.html` and the bench rows `shadows.antiLagSignificance` (3) +
+  `shadows.stabilizeBoxSigma` (1) on `knot-static` / `knot-orbit` and a panning view; nothing changed visually by
+  default tonight (the only flip is bit-identical).
+- **Metal byte check** of `uniformFastPath` (now default on): replay a capture on the M5 Pro with
+  `sh.uniformFastPath=false` and `=true` and `cmp` the outputs (`p3/replay.sh`, `p3/cmp.sh`). If any byte differs, set
+  the default back to false (one line in `resolveShadowOptions`).
+- **M5 Pro cost gate** (≤ 0.6 ms at 1080p): not measured; this laptop says ~1.1× FFX.
+- Not on this machine: `sponza-move` / `bistro-move` (tracking on sun-lit moving occluders) for the candidate.
+- Old results scripts under `docs/research/rt-denoiser/results/data/**` still pass removed `sh.<option>` settings
+  (e.g. `sh.catmullRom=false`, `sh.debugStabilize`); the registry forwards them and the denoiser now ignores them, so
+  re-running those scripts reproduces the fixed value, not the old variant. SPEC.md still lists some removed option
+  names (coordinator's file).
