@@ -202,11 +202,14 @@ hard test left AO boiling at 2.6× the reference's own level and diffuse at 2.1�
 | `temporal` | input + reprojected history → integrated color + history length n; luminance moments | rgba16float ×2 (rgb, n), rg32float ×2 |
 | `variance` | → color + **standard deviation** (bilateral spatial estimate blended in while n < 4) | rgba16float |
 | `atrous_0..K-1` | edge-avoiding à-trous ping-pong; the last writes the output | rgba16float ×2, output (rgba16float) |
+| `stabilize` (on for diffuse by default; off with `remodulate` or payload 'sh') | filtered output + the previous stabilized output, reprojected and clipped to this frame's 3×3 mean ± 0.75 σ (YCoCg), blended with max(0.15, 1 / n) raised by the anti-lag λ → the output | rgba16float ×2 per stabilized signal (+16 B/px) |
 
 Internal memory per signal: 56 B/px including the output,
 plus 20 B/px shared geometry: ≈ 132 B/px for diffuse + specular
 (SPEC §10.2 estimates 112 without outputs; SVGF is the baseline, not the
-memory-target filter). Anti-lag adds 4 B/px per signal.
+memory-target filter). Anti-lag adds 4 B/px per signal. The phase-3 defaults add more: +16 B/px for diffuse
+`stabilize` (two rgba16float) and about +0.9 B/px for the specular persistence history (two r32float at 1/3 × 1/3 resolution), so
+≈ 149 B/px for diffuse + specular at the defaults, plus the anti-lag 4 B/px per signal. `stabilize: false` and `antiLagRobust: false` give 132 back.
 
 ## Results (dev page, synthetic scene, 1920×1080, Apple M5 Pro, Chrome)
 

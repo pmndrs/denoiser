@@ -23,7 +23,7 @@ set `stabilize: false` and `antiLagRobust: false` (diffuse and specular) to get 
 
 | option | signal | what it trades | default today |
 |---|---|---|---|
-| `stabilize` | diffuse, specular, AO | A still picture goes calm instead of shimmering. On diffuse it also keeps detail; on specular and AO it softens it a little. | `true` for diffuse, `false` for specular and AO |
+| `stabilize` | diffuse, specular, AO | A still picture goes calm instead of shimmering. On diffuse it also keeps detail; on specular and AO it softens it a little. | `true` for diffuse, `false` for specular and AO. It stays off for diffuse when `remodulate` is set or the payload is `'sh'`, and asking for it then throws |
 | `stabilizeAlpha`, `stabilizeClip`, `stabilizeAntiLagGain` | same | Tuning for `stabilize`: how long it averages, how much old picture it keeps, and how fast a light change flushes it. | `0.15`, `0.75`, `1` |
 | `antiLagRobust` | diffuse, specular, AO | Anti-lag stops mistaking plain noise for a light change, so still views get less grain. Real small changes can be one or two frames slower. Needs `antiLag: 'auto'`. | `true` for diffuse and specular, `false` for AO |
 | `antiLagTemporalNoise`, `antiLagPersistence` | same | Tuning for `antiLagRobust`: how much the history's own noise counts, and how many frames in a row a change must show up. | diffuse `0.25` and `0`; specular `0` and `0.15` |

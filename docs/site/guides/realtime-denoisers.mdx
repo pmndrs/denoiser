@@ -303,6 +303,8 @@ const out = gi.dispatchBoth(
 );
 ```
 
+With `remodulate: true` the diffuse `stabilize` pass stays off (it works on the demodulated picture), so the output is a little less calm than a plain `DiffuseDenoiser`; asking for `stabilize: true` there throws.
+
 Notes:
 
 - `SpecularDenoiser` and `DiffuseSpecularDenoiser` throw without `guides.roughness`.

@@ -967,8 +967,14 @@ rows removed: `svgf.outputAliasing`, `svgf.stabilizeMaxHistory`. Dev page params
 - **Metal checks**: every number here is D3D12 on the RTX 3060. Run the final fast set on the M5 (Chrome / Metal) once:
   f16 store rounding differs there (`f16Rounding` 'nearest' is the default), and the stabilizer stores rgba16float.
 - **SO**: no SO reference in the golden captures; SO keeps its old defaults (both new options off in `OcclusionDenoiser`).
-- **pt chain**: the pathtracer bench passes `remodulate: true`, so the diffuse stabilizer stays off there (it needs the
-  demodulated output); its specular picks up `antiLagRobust` (persistence 0.15) after `yarn build:lib`.
+- **pt chain** (corrected 2026-11-29, follow-up FIX): the pathtracer's joint arms and chain variants (`default`, `auto`, `paper`, `recurrent`) pass `remodulate: true`, so
+  the diffuse stabilizer stays off there; but its two pair arms (`auto+ffx`, `gi1+auto`: bench `svgf-auto+ffx`, `gi1+svgf-auto`) build a `DiffuseDenoiser` / `SpecularDenoiser` without
+  `remodulate`, so the `svgf-auto+ffx` diffuse side has the stabilizer on, and every SVGF arm on the defaults picks up `antiLagRobust` (diffuse temporal 0.25, specular persistence
+  0.15) after `yarn build:lib`. The paper presets (`svgf`, `paper`) now pin `stabilize: false, antiLagRobust: false` explicitly (pt `e9730f7`).
+- **Old results do not reproduce under the same ids**: registry ids `svgf-auto` and `recurrent-svgfspec` now include the phase-3 defaults (diffuse `stabilize`, `antiLagRobust`, specular persistence), so any
+  result cited before 2026-11-29 03:21 under those ids (phase-2 tables, the 2026-11-29 shoot-out's "A-SVGF" rows, scorecards) was made with the old defaults and will not reproduce byte for byte. To get them back run
+  `svgf-auto?stabilize=false&antiLagRobust=false` (checked in the follow-up above: the outputs differ from the defaults). The pinned ids (`svgf`, `svgf-diffuse`, `svgf-specular`) pin both off in `SVGF_PINNED`.
+- **Missing JSDoc (not fixed here, `src/` is another agent's)**: `remodulate` in `svgf.ts` (line ~141) does not say that it turns the diffuse `stabilize` default off (`stabilizeOf`: diffuse, payload 'radiance', no `remodulate`).
 - **Prune candidates without evidence yet** (kept): `specularHistoryScale` / `specularHistoryCurve` / `lobeFraction` /
   `radiusScale` (untested SPEC tune ranges), `luminanceVariance` 'mean', `historyNormal` 'geometric', `shMaxRatio` /
   `shFadeRoughness`, `stabilizeAntiLagGain` (its target, lag after small light changes, is not in the fast set).
