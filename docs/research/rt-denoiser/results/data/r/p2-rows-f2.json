@@ -1,0 +1,4 @@
+{
+ "f2": { "kind": "ours", "label": "ours + F2 (specularMinAlpha 0.001, specularMirrorHistory 8)", "base": "ours",
+         "denoiser": { "specular": "svgf-auto?specularMinAlpha=0.001&specularMirrorHistory=8" } }
+}

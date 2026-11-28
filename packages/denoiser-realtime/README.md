@@ -131,6 +131,17 @@ same values and cost, output valid until the next dispatch as for every output; 
 results/SVGF-COST.md]. Specular only:
 `specularHistoryScale` [1], `specularHistoryCurve` [0.5], `lobeFraction`
 [0.75], `specularNormalWeight` ['lobe' | 'power'], `radiusScale` [1].
+Reflections that move (specular only, need `inputs.hitDistance`, 0 = miss; opt-in, they failed the real-scene check
+under motion): `reflectionReprojection` ['surface' | 'virtual' | 'dual'] picks where the history is fetched: where the
+surface was ('surface'), where the reflected image was ('virtual', less smear on mirrors, can duplicate images), or a
+blend of both on smooth surfaces ('dual'); `reflectionHitTest` [false] drops history whose reflected depth changed
+(shorter trails behind moving reflected objects, noisier reflection edges; +8 B/px).
+Mirrors (specular only, radiance payload, opt-in; track R): `specularMinAlpha` [0] treats roughness below
+√`specularMinAlpha` as that roughness in the history cap. At 0 a roughness-0 pixel keeps 1 frame of history, so mirrors
+pass through unfiltered; 0.001 matches three's GGX sampler, which never traces a perfect mirror anyway. No change on
+surfaces rougher than that. `specularMirrorHistory` [1 = off] keeps at least this many frames (e.g. 8) where camera
+motion would cut the history shorter, and clips that extra history to the current frame's 3×3 so slid reflections and
+screen-space hit / miss flips don't linger.
 History tests (review target 6, results `T6-boundaries.md`): `historyFallback` ['3x3' |
 'off' | 'strict'] (the SVGF paper's 3×3 fallback when the 2×2 footprint fails; 'off' wins on the test bed but loses
 on Bistro / Sponza AO; measured, not adopted), `normalTest` ['soft' since 2026-10-27 (Dennis q31 (a)) | 'center' |

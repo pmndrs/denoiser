@@ -141,7 +141,12 @@ export function baseBindings(kinds: SignalKind[]) {
 
 // ---- temporal accumulation ------------------------------------------------------
 
-export function capWgsl(kind: SignalKind, i: number): string {
+/**
+ * `minAlpha` (option specularMinAlpha, track R F2, our design): the cap's GGX alpha is max(r^2, minAlpha). three's GGX
+ * sampler never traces a perfect mirror (it clamps alpha to 0.001), so a guide roughness of 0 is a small lobe; at 0
+ * the cap is 1 frame whatever the motion. 0 = today's text.
+ */
+export function capWgsl(kind: SignalKind, i: number, minAlpha = 0): string {
   const P = `P${i}`;
   if (kind === 'diffuse') return `fn historyCap${i}(g: Geo, world: vec3f, expPrev: vec3f) -> f32 { return ${P}.maxHistory; }`;
   return /* wgsl */ `
@@ -156,7 +161,7 @@ fn historyCap${i}(g: Geo, world: vec3f, expPrev: vec3f) -> f32 {
   let c = clamp(dot(vCur, vPrev), -1.0, 1.0);
   let parallax = sqrt(max(0.0, 1.0 - c * c)) / max(c, 1e-4);
   let NoV = max(dot(g.n, -vCur), 1e-4);
-  let a = g.rough * g.rough;
+  let a = ${minAlpha > 0 ? `max(g.rough * g.rough, ${minAlpha.toFixed(6)});   // specularMinAlpha` : 'g.rough * g.rough;'}
   let thetaL = atan(a * sqrt(${P}.lobeFraction / (1.0 - ${P}.lobeFraction)));
   let aSpec = ${P}.specScale * thetaL * pow(NoV, ${P}.specKappa) / max(parallax, 1e-4);
   return clamp(aSpec + 1.0, 1.0, ${P}.maxHistory);
@@ -167,6 +172,34 @@ export function antilagWgsl(i: number): string {
   // lambda per stratum, already max-filtered (gradient.ts gradientLambdaPass)
   return `fn antilagLambda${i}(p: vec2i) -> f32 {
   return textureLoad(grad${i}, min(p / P${i}.gradDown, P${i}.gradDims - 1), 0).r;
+}`;
+}
+
+/** Clip width of the mirror-history guard, in standard deviations of this frame's 3x3 input (tune list). */
+export const MIRROR_CLIP_GAMMA = 1;
+
+/**
+ * Clamp guard of the minimum mirror history (option specularMirrorHistory, track R F2, our design after the TAA
+ * literature: Karis 2014, "High-Quality Temporal Supersampling", SIGGRAPH Advances, clamp the reprojected history to the
+ * current neighbourhood; Salvi 2016, "An Excursion in Temporal Supersampling", GDC, clip to mean +- gamma sigma). Used only
+ * where the floor keeps more history than the R-8 cap would: there the history may hold a slid reflection or an SSR hit /
+ * miss flip, and the clip pulls it back to what this frame's 3x3 shows.
+ */
+export function mirrorClipWgsl(i: number): string {
+  return /* wgsl */ `
+fn mirrorClip${i}(p: vec2i, h: vec3f) -> vec3f {
+  var s1 = vec3f(0.0);
+  var s2 = vec3f(0.0);
+  for (var dy = -1; dy <= 1; dy++) {
+    for (var dx = -1; dx <= 1; dx++) {
+      let c = finite3(max(textureLoad(input${i}, clampPix(p + vec2i(dx, dy)), 0).rgb, vec3f(0.0)));
+      s1 += c;
+      s2 += c * c;
+    }
+  }
+  let mu = s1 / 9.0;
+  let sd = sqrt(max(s2 / 9.0 - mu * mu, vec3f(0.0)));
+  return clamp(h, mu - ${MIRROR_CLIP_GAMMA.toFixed(6)} * sd, mu + ${MIRROR_CLIP_GAMMA.toFixed(6)} * sd);
 }`;
 }
 
@@ -224,6 +257,12 @@ export interface TemporalVariant {
    * next frames.
    */
   lamScale?: boolean[];
+  /**
+   * Per signal, specular only (track R F2, our design; options specularMinAlpha / specularMirrorHistory): minAlpha floors
+   * the R-8 cap's GGX alpha (capWgsl); minHistory > 1 lets the history reach at least that many frames where the cap is
+   * shorter, the history then clipped to this frame's 3x3 (mirrorClipWgsl). Compiled in only when set.
+   */
+  mirror?: { minAlpha: number[]; minHistory: number[] };
 }
 
 /** Octahedral 16 + 16-bit packing of the geometric normal (historyNormal 'geometric'); (0, 0) = no surface. */
@@ -414,6 +453,11 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
   const TV = (q: string, tol: string) => (geoN ? `tapValidG(${q}, gnC, r.expPrev, P0.planeTol, ${tol})` : `tapValid(${q}, g, r.expPrev, P0.planeTol, ${tol})`);
   const softN = (i: number) => (soft ? `
         if (sAgree <= 1.0) { n = min(n, 1.0 + ${((soft.frames[i] ?? 1) - 1).toFixed(6)} * sAgree); }   // normalTest 'soft'` : '');
+  // track R F2 (specularMinAlpha / specularMirrorHistory): per specular signal, compiled in only when set
+  const mA = (i: number) => (kinds[i] === 'specular' ? tv.mirror?.minAlpha[i] ?? 0 : 0);
+  const mH = (i: number) => (kinds[i] === 'specular' ? tv.mirror?.minHistory[i] ?? 1 : 1);
+  const mClip = (i: number) => (mH(i) > 1 ? `
+        if (n > capR) { hist = mirrorClip${i}(p, hist); }   // specularMirrorHistory: the floor's extra history, clipped` : '');
   const b = new Bindings();
   b.uniform('F', 'Frame');
   kinds.forEach((_, i) => b.uniform(`P${i}`, 'Params'));
@@ -484,7 +528,8 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
         }
         if (sumW > 0.0) { hist /= sumW; }
       }
-      let cap = historyCap${i}(g, r.world, r.expPrev);
+      ${mH(i) > 1 ? `let capR = historyCap${i}(g, r.world, r.expPrev);
+      let cap = max(capR, ${mH(i).toFixed(6)});   // specularMirrorHistory` : `let cap = historyCap${i}(g, r.world, r.expPrev);`}
       var nS = 0.0;
       if (sumW > 0.0) {
         nPrev /= sumW;
@@ -557,7 +602,7 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
       } else if (sumW > 0.0) {
         n = nS;
       }`}
-      if (sumW > 0.0 || okV) {${softN(i)}
+      if (sumW > 0.0 || okV) {${softN(i)}${mClip(i)}
         var a = max(${P}.alpha, 1.0 / n);
         var am = max(${P}.momentsAlpha, 1.0 / n);
         if ((${P}.flags & P_ANTILAG) != 0u) {
@@ -626,7 +671,8 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
       if (sumW > 0.0) {
         nPrev /= sumW;
         mHist /= sumW;
-        n = min(nPrev + 1.0, historyCap${i}(g, r.world, r.expPrev));${softN(i)}
+        ${mH(i) > 1 ? `let capR = historyCap${i}(g, r.world, r.expPrev);
+        n = min(nPrev + 1.0, max(capR, ${mH(i).toFixed(6)}));   // specularMirrorHistory` : `n = min(nPrev + 1.0, historyCap${i}(g, r.world, r.expPrev));`}${softN(i)}${mClip(i)}
         var a = max(${P}.alpha, 1.0 / n);
         var am = max(${P}.momentsAlpha, 1.0 / n);
         if ((${P}.flags & P_ANTILAG) != 0u) {
@@ -652,7 +698,7 @@ ${FRAME_WGSL}
 ${PARAMS_STRUCT}
 ${b.wgsl}
 ${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}
-${kinds.map((k, i) => capWgsl(k, i) + antilagWgsl(i)).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
+${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {

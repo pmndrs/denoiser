@@ -496,6 +496,23 @@ export const OPTIONS: ReviewOption[] = [
     look: 'History cap of the stabilizer: higher is calmer on still views and slower to settle.',
     where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse' },
   },
+
+  // ---- reflections, phase 2 (track R, tracks/r.md "Phase 2 build") ------------------------------------------------
+  {
+    id: 'svgf.specularMinAlpha', filter: 'svgf', key: 'specularMinAlpha', targets: ['gi.specular'],
+    radianceOnly: true,
+    values: [0, 0.001], valueLabels: { '0': 'off (roughness 0 = 1 frame)', '0.001': "three's sampler floor" }, default: 0, candidate: 0.001, status: 'opt-in',
+    look: 'Mirrors (roughness 0) on a still camera: off, SVGF passes them through unfiltered (1 frame of history); 0.001 lets them accumulate like any smooth surface.',
+    where: { scene: 'corner', path: 'knot-orbit', signal: 'specular', note: 'roughness-0 surfaces only; the reflection bench (reflect-bench.html, Ben preset) shows it best' },
+    benchNote: 'Byte-identical wherever roughness >= 0.032 (alpha >= 0.001): none of the golden captures has such pixels.',
+  },
+  {
+    id: 'svgf.specularMirrorHistory', filter: 'svgf', key: 'specularMirrorHistory', targets: ['gi.specular'],
+    radianceOnly: true,
+    values: [1, 4, 8], valueLabels: { '1': 'off' }, default: 1, candidate: 8, status: 'opt-in',
+    look: 'Smooth reflections under camera motion: a few frames of history even where the reflection slides, clipped to the current frame; watch for trails behind reflected edges and for less flicker on SSR mirrors.',
+    where: { scene: 'corner', path: 'orbit', signal: 'specular' },
+  },
 ];
 
 export const DECISIONS: Decision[] = [

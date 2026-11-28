@@ -589,6 +589,15 @@ async function main() {
   fssr.add(ui, 'ssrQuality', 0.1, 1, 0.05).name('quality (step count)').onChange((v: number) => { g.ssrNode.quality.value = v; });
   fssr.add(ui, 'ssrStepExponent', 1, 3, 0.25).name('step exponent').onChange((v: number) => { g.ssrNode.stepExponent = v; });
   fssr.add(ui, 'ssrBinaryRefine').name('binary refine').onChange((v: boolean) => { g.ssrNode.binaryRefine = v; });
+  // track R phase 2 (F2): SVGF mirror options; a change rebuilds the graph (new denoisers, histories dropped)
+  const mir = { minAlpha: 0, mirrorHistory: 1 };
+  const setMirror = () => {
+    exp.svgf = { ...exp.svgf, specularMinAlpha: mir.minAlpha, specularMirrorHistory: mir.mirrorHistory };
+    setResolve();
+  };
+  const fsv = gui.addFolder('ours: SVGF mirrors');
+  fsv.add(mir, 'minAlpha', { 'off (roughness 0 = 1 frame)': 0, "0.001 (three's sampler)": 0.001 }).name('roughness floor').onChange(setMirror);
+  fsv.add(mir, 'mirrorHistory', { off: 1, '4 frames': 4, '8 frames': 8 }).name('min mirror history').onChange(setMirror);
   gui.add({ reset: resetHistories }, 'reset').name('reset denoiser histories');
 
   buildOutput();
