@@ -470,6 +470,248 @@ cache in `gpu.ts` / `guides.ts`, one compute pass per frame in `denoisers.ts` (`
 Outputs and the re-captured `lc540-*` captures were deleted at the end of the phase (regenerate with
 [`lc.sh`](../results/data/d/lc.sh), ≈ 30 s per capture).
 
+## Phase 2 build (2026-11-28)
 
+_Agent D, implementer (RULES.md §8: no NRD / NRD-Sample code, README, fork or port opened). Branch `sprint/realtime`,
+Windows laptop, RTX 3060 Laptop on D3D12 (headless Chrome 157; every replay's run.json names the NVIDIA adapter).
+Build list: TRACKS.md / issue #39. Every new behaviour is behind an option whose default keeps the output
+byte-identical; items 1–2 change no output at all._
 
+### Summary
 
+| item | status | commit |
+|---|---|---|
+| 1. D5 host overhead | **landed, byte-identical** (206 files) | 591eb6a |
+| 2. D4 pass fusion | **landed, byte-identical** (206 files each): gradient chain 6 → 4 passes (default); variance fused into à-trous 0 (byte-identical but +0.36 ms on the RTX, so opt-in `passFusion: 'all'`); chroma-into-luminance texture **not possible** (below). No GPU saving measured on the RTX (below) | 3429162, 2abdc50, c162c3b, bdd4860 |
+| 3. D2 noise-robust anti-lag | **landed as option** `antiLagRobust` (default off), per-signal parameters; measured once (below) | d627fd9 |
+| 4. D1 / D6 stabilization | **landed as option** `stabilize` (default off) for diffuse, specular and OcclusionDenoiser; measured once (below) | 4bd4cc7 |
+| D3 longer window | tune list only (`temporalAlpha` with `antiLagRobust`) | – |
+
+**Track R may start after 2abdc50** (items 2 and 3 are in; later commits only touch the stabilizer and make the variance
+fusion opt-in, same output). Current D head: bdd4860.
+
+**Lesson (shared checkout):** `git commit -- <path>` commits the whole working-tree file, including another track's
+uncommitted hunks in a shared file (c162c3b took R's `svgf.ts` F2 edits; bdd4860 took them back out of HEAD without
+touching R's working copy). For shared files, stage only your hunks (`git apply --cached` of a filtered diff,
+`results/data/d/p2/stage.py`) and commit the index.
+
+### Options added
+
+| option | default | what it does |
+|---|---|---|
+| `timestamps` (SVGF, OcclusionDenoiser 'svgf') | **false** (was true) | per-pass GPU timestamps. Off, a frame's dispatches share one compute pass. The replay registry keeps them on (`timestamps=0` now honoured, so the scorecard's "wall, timestamps off" column works) |
+| `passFusion` (@internal) | true | the D4 fusions; false = separate passes, for A/B timing only |
+| `antiLagRobust` | false | noise-robust 'auto' anti-lag (needs 'auto' v2, radiance payload). Structural |
+| `antiLagTemporalNoise` | −1 = per kind: 1 diffuse / AO, 0 specular / SO | per-sample noise of the gradient = max(spatial variance of the stratum's 9 samples, this × the pixel's temporal luminance variance from its reprojected history moments); chroma floor scaled by the same ratio (≤ 4×) |
+| `antiLagPersistence` | −1 = per kind: 1 diffuse / AO, 0 specular / SO | a stratum's λ term t counts as min(t, max(t_prev, (1 − this)·t)), t_prev = the same screen stratum's term last frame (r32float ping-pong at 1/9 res, +8 B per stratum) |
+| `stabilize` | false | the phase-1 experiment made a documented option: re-accumulates the filtered output (reprojected, YCoCg variance-clipped, blend max(α, 1/n), λ flushes it); never fed back into the filter. Joint pipelines stabilize both signals; OcclusionDenoiser takes it (AO / SO) |
+| `stabilizeAlpha` / `stabilizeClip` / `stabilizeMaxHistory` | 0.1 / 1 / 32 | blend floor, clip half-width in σ, history cap; per signal |
+| `stabilizeAntiLagGain` | 1 (= as built) | the stabilizer flushes with min(1, gain·λ): the knob for the +1…+6 frames of lag after small light changes (§5.1) |
+
+All have replay settings in `tools/rt-capture/src/denoisers.ts` (`d.` / `s.` per signal in joint replays) and
+review-bench rows (`svgf.antiLagRobust`, `svgf.antiLagTemporalNoise`, `svgf.antiLagPersistence`, `svgf.stabilize`,
+`svgf.stabilizeAlpha`, `svgf.stabilizeClip`, `svgf.stabilizeAntiLagGain`, `svgf.stabilizeMaxHistory`; targets gi + ao).
+PROVENANCE.md: section "Track D phase 2".
+
+### Item 1: D5 host overhead (591eb6a)
+
+- `gpu.ts`: `viewOf()` caches each texture's default view; `makeBindGroup()` returns a cached bind group when the layout
+  and the resource list are identical (16 per layout, most recent first). This covers every caller (SVGF, recurrent,
+  shadows, occlusion), so S and R get it without changes. After the first two frames the SVGF pipeline creates no views
+  or bind groups.
+- `beginSharedPass()` / `endSharedPass()`: without a timer, `SvgfPipeline.encode` (and `OcclusionDenoiser.run`, which
+  also folds its prepass and normalization in) records all dispatches in one compute pass. Dispatches in a compute pass
+  are each their own usage scope, so the output is the same.
+- `timestamps` default false (SVGF; OcclusionDenoiser with 'svgf'). The recurrent filter's own default (true) is
+  R's file and unchanged.
+- **Not in my files** (for the coordinator): `denoisers.ts` `Base.run` could open the shared pass before
+  `gp.encode()` (2 lines: `const own = beginSharedPass(enc, !!this.timer)` … `if (own) endSharedPass(enc)` before
+  `timer?.end`) so the prepass joins too (today: 2 passes per joint frame instead of 1); `guides.ts` creates a depth
+  view and a bind group per frame (`createView({ aspect: 'depth-only' })`, cache it per depth texture). Tools that show
+  GPU ms outside the replay registry (review bench ms readout, golden engine `gpuMs`, `packages/denoiser-three`
+  callers) now need `timestamps: true` to get per-pass times.
+
+### Item 2: D4 pass fusion (3429162, 2abdc50)
+
+- **Gradient chain**: à-trous iterations 0 + 1 in one pass (`gradientAtrousPairPassV2`: the 12×12 stride-1 results the
+  block's stride-2 taps need, packed in workgroup memory, computed at clamped coordinates exactly as the texture held
+  them), and the last iteration + λ max in one pass (`gradientAtrousLambdaPassV2`, radius 1; the last iteration's
+  results are never stored). Default chain: create, (0+1), 2, (3+λ) = 4 passes instead of 6. Other radii,
+  `antiLagRobust` persistence, v1 and the SH payload keep the separate passes.
+- **Variance into à-trous 0**: each 8×8 workgroup computes the variance output of its 10×10 tap tile (1.56× the
+  variance work) into workgroup memory, rounded with `rn16_4` exactly as the f16 store would be, then filters; the
+  16×16 variance tile also holds the geometry the taps read (15.9 KB of workgroup memory joint). Only with the 3×3
+  kernel, the tiled variance pass and `f16Rounding: 'nearest'` (the defaults); 'store' rounding is platform-defined,
+  so it keeps the separate pass. The young-tile flags are still written for iterations 1–4.
+- **Chroma into the luminance gradient texture: not done, cannot be byte-identical.** The luminance state is 8 halves
+  (δ, Δ, σ_δ, 1 + v, mean l, σ_l, z, |dz|) = a full rgba32uint; chroma adds 4 halves. 12 halves don't fit one texel
+  (no 96-bit storage format), and the only shareable part (z, |dz|, identical for both signals) frees 2 halves per
+  signal, leaving 10. Packing chroma at lower precision would change the output. The gradient passes are cheap enough
+  that the second texture load is not worth an output change in phase 2.
+- **Byte checks** (all items): 13 replays before (frozen HEAD 3794e90 src) and after (frozen snapshot), `timestamps=0`
+  so the shared-pass path runs: std540-orbit (svgf-auto joint 12 frames, plain `svgf`, timestamps on, diffuse only,
+  antiLagVersion 1 + feedback, stabilize, chroma off + gain 2), std540-glossy (reflectionReprojection 'dual' +
+  reflectionHitTest), golden-G3-orbit (svgf-auto, occlusion-svgf-auto AO+SO and AO only), v1-bumpy (SH payload,
+  historyNormal 'geometric'): **206 files, 0 differ** for D5, D5 + gradient fusion, and D5 + all D4. The non-fused
+  generators' WGSL text is identical over 1008 variants (rolldown bundle of both trees, string compare).
+  Scripts: `results/data/d/p2/` (`replay.sh`, `byteset.sh`, `bytecmp.mjs`, `textcheck.mjs`).
+
+### Cost of items 1–2 (RTX 3060 Laptop, 1080p, synthetic-plane-1080p)
+
+Protocol: the existing cost path (replay of `synthetic-plane-1080p`, 50 ms warm-up before each dispatch, first frame
+dropped), 5 rounds per arm, arms interleaved per round, each arm a frozen `src` snapshot, GPU lock held:
+
+```sh
+tools/gpu-lock.sh "D cost final" timeout 600 results/data/d/p2/cost2.sh 5 base:<3794e90 src> w1:<D5> w2:<D5 + gradient fusion> w6d4:<D5 + all D4>
+node results/data/d/p2/costsum.mjs <arm>        # medians; minima from the same timings.csv
+```
+
+**The GPU was not idle**: desktop apps (Chrome windows, Camera Hub, ChatGPT, Cursor) kept it at 20–40 % utilization and
+moved it between P0 and P5 during every run, so frame totals scattered 5–80 ms and medians moved ±50 % between rounds
+(a 3-round run an hour earlier gave other medians again). The table gives both; **the minimum over the 35 timed frames
+per pass is the only stable number** and is what I read.
+
+| pass (GPU ms) | before (3794e90) min / median | D5 (591eb6a) | D5 + gradient fusion (3429162) | + variance fusion ('all') |
+|---|---|---|---|---|
+| gradient à-trous × 4 + λ (5 passes) | 0.383 / 0.59 | 0.390 / 0.56 | **0.417 / 0.75** (3 passes: 0.180 + 0.079 + 0.158) | 0.430 / 0.77 |
+| variance + à-trous 0 | 0.394 + 0.578 = 0.972 | 0.418 + 0.550 | 0.393 + 0.558 | **1.330** (one pass) |
+| total (sum of passes) | 5.11 / 9.24 | 5.50 / 10.39 | 5.43 / 10.52 | 5.63 / 18.17 |
+| wall, timestamps on | 8.3 / 14.7 | 8.1 / 18.6 | 7.9 / 22.4 | 8.8 / 20.6 |
+| wall, timestamps off | 8.7 / 26.7 | 8.1 / 16.9 | **7.0 / 12.6** | 10.0 / 21.6 |
+
+Reading:
+- **D5**: no GPU change (as expected). Wall with timestamps off, min 8.7 → 8.1 ms (D5) → 7.0 ms (with the two fewer
+  gradient dispatches); the medians agree in direction but not in size. Not a clean number: re-measure on an idle GPU.
+- **Gradient fusion**: on this GPU the fused chain is not cheaper in GPU time (0.383 → 0.417 ms min, timestamped, i.e.
+  each pass in its own compute pass); the saving on the M5 Pro was expected from per-pass fixed cost (§6.1: 0.06 ms
+  per 1/9-res pass), which the RTX doesn't have. It removes two dispatches and two barriers per frame. Kept as the
+  default (byte-identical, not slower beyond noise); `passFusion: false` restores the separate passes for an A/B.
+- **Variance fusion: slower, +0.36 ms**, so it is opt-in (`passFusion: 'all'`, c162c3b / bdd4860). Likely cause:
+  15.9 KB of workgroup memory per 64-thread workgroup (variance tile with colours and moments, geometry, the 10×10
+  outputs) caps occupancy, plus the serial second round over the border. Next step if anyone wants it: read the young
+  loop's colours and moments from the textures instead of workgroup memory (same values, so still byte-identical;
+  7.6 KB), and recompute only the 36 border texels in the second round.
+- Totals here (5.1–5.6 ms min, 9–18 ms median) are far above the M5 Pro's 4.04 ms and the committed scorecard's cost
+  table; with this contention they are not a statement about the RTX. TRACKS.md numbers are the M5's.
+
+### Item 3: D2 noise-robust anti-lag (d627fd9)
+
+Mechanism in `shaders/gradient.ts` (`GradientVariant.robust`, per-signal constants baked like `gain`): see the options
+table. Why these two parts and not the third idea of §5.2 (clamping each sample to history mean + cσ): a clamped mean
+is biased low against an unclamped history mean, so on heavy-tailed GI it would read as a steady negative gradient
+everywhere; the temporal floor and the persistence test have no such bias. With persistence on, the λ max runs in the
+separate lambda pass (the D4 lambda fusion is skipped). Specular / SO keep 0 / 0 (their code is unchanged: G5 specular
+is bit-identical with the option on).
+
+**Measurement** (one fast scorecard run, G3 / G4 / G5, 48 frames; rows = package defaults `svgf-auto` +
+`occlusion-svgf-auto` vs the same with `antiLagRobust=1`; `src` pinned to the D2 commit):
+
+```sh
+RT_REALTIME_SRC=<frozen d627fd9 src> tools/gpu-lock.sh "D scorecard D2" timeout 600 node tools/scorecard/run.mjs --fast \
+  --captures C:/dev/nrd-reference/captures --rows-file results/data/d/p2/rows-d.json --rows raw,auto,robust \
+  --scenes G3-golden-orbit,G4-golden-pan-light-on,G5-golden-turntable      # 8.4 min
+```
+
+| scene / signal | calm k=8 (smooth · dense · moving) | disocc k=1 | FLIP | PSNR | lag | bias |
+|---|---|---|---|---|---|---|
+| G3 diffuse, defaults | 0.0050 · 0.0246 · 0.0422 | 0.0110 | 0.1715 | 31.95 | start 4 | −0.01 |
+| G3 diffuse, robust | **0.0044 · 0.0214 · 0.0378** (−12 · −13 · −10 %) | 0.0094 | **0.1697** | 32.12 | start 4 | +0.57 |
+| G3 AO, defaults → robust | 0.0037 · 0.0182 · 0.0475 → 0.0036 · 0.0181 · 0.0472 | 0.0074 → 0.0073 | 0.0624 → 0.0627 | 30.54 → 30.49 | 2 → 2 | 0 → 0 |
+| G4 diffuse, defaults | 0.0931 · 0.0955 · 0.1115 | 0.0361 | 0.1573 | 29.07 | start 1, light 6 | +0.26 |
+| G4 diffuse, robust | 0.0896 · 0.0916 · **0.0996** (−4 · −4 · −11 %) | **0.0269** | 0.1582 | **27.46 (−1.6 dB)** | start 1, light 6 | −0.69 |
+| G5 diffuse, defaults → robust | 0.0015 · 0.0099 · 0.0811 → 0.0015 · 0.0098 · 0.0800 | 0.0101 → 0.0098 | 0.0325 → 0.0327 | 37.96 → 37.87 | 0 → 0 | +0.05 → +0.05 |
+| G5 specular | identical (specular defaults 0 / 0) | | | | | |
+
+Reading: calmer everywhere on diffuse (−10…−13 % on G3, −11 % moving and −25 % disoccluded on G4), detail level
+(FLIP ±1 %), light-switch lag unchanged (6 frames). But on G4 PSNR drops 1.6 dB and the moving region's pop rate
+doubles (7.3 → 14.7 %), bias moves −1 level: some pixels keep stale (dark) history after the light comes on, i.e. the
+temporal floor is too high there (bright new light vs a history variance from the dark frames, or persistence
+delaying a ramp). AO barely moves: AO's anti-lag rarely fired on noise in the first place on G3 (its gradient is
+normalized ĥ, not heavy-tailed radiance). **Not a default candidate as is**; the values are phase 3's (tune list). The
+still-camera captures where §4 found the false triggers (bistro-hold, `-move`) are not in the fast set; phase 3 should
+add one.
+
+### Item 4: D1 / D6 stabilization (4bd4cc7)
+
+The pass is the phase-1 experiment (b8f0f8b), now documented, counted in OcclusionDenoiser's timestamp capacity, with
+replay settings and bench rows, plus one new knob, `stabilizeAntiLagGain` (default 1 = the measured phase-1 pass; its
+WGSL is unchanged at 1). The output with `stabilize: true` and the other values at their defaults is byte-identical to
+the phase-1 experiment (std540-orbit replay, 16 files). OcclusionDenoiser needed no code beyond the pass count: the
+option passes through `resolveOptions` and the pipeline returns the stabilized texture.
+
+**Measurement** (one fast scorecard run, same scenes and protocol as item 3, rows = package defaults vs
+`stabilize=1` on diffuse, specular and AO; `src` pinned to 4bd4cc7; 6.1 min):
+
+| scene / signal | calm k=8 (smooth · dense · moving) | disocc k=1 | FLIP | PSNR | lag | bias |
+|---|---|---|---|---|---|---|
+| G3 diffuse, defaults → stabilize | 0.0050 · 0.0246 · 0.0422 → **0.0039 · 0.0179 · 0.0317** (−22 · −27 · −25 %) | 0.0110 → 0.0070 | 0.1715 → **0.1697** | 31.95 → 32.30 | start 4 → 2 | −0.01 → −0.01 |
+| G3 AO | 0.0037 · 0.0182 · 0.0475 → 0.0028 · 0.0159 · 0.0416 (−24 · −13 · −12 %) | 0.0074 → 0.0057 | 0.0624 → 0.0666 (+7 %) | 30.54 → 29.64 | 2 → 1 | 0 → 0 |
+| G4 diffuse | 0.0931 · 0.0955 · 0.1115 → 0.0928 · 0.0921 · 0.1075 (0 · −4 · −4 %) | 0.0361 → 0.0327 | 0.1573 → 0.1580 | 29.07 → 29.13 | start 1, light 6 → **light 4** | +0.26 → +0.44 |
+| G5 diffuse | 0.0015 · 0.0099 · 0.0811 → 0.0013 · 0.0086 · 0.0742 (−13 · −13 · −9 %) | 0.0101 → 0.0072 | 0.0325 → 0.0332 (+2 %) | 37.96 → 37.61 | 0 → 0 | +0.05 → +0.04 |
+| G5 specular | 0.0022 · 0.0094 · 0.0731 → 0.0023 · 0.0087 · 0.0683 (0 · −7 · −7 %) | 0.0041 → 0.0036 | 0.0361 → 0.0381 (+6 %) | 49.23 → 47.77 | 16 → 17 | −0.08 → −0.10 |
+
+```sh
+RT_REALTIME_SRC=<frozen 4bd4cc7 src> tools/gpu-lock.sh "D scorecard D1" timeout 600 node tools/scorecard/run.mjs --fast \
+  --captures C:/dev/nrd-reference/captures --rows-file results/data/d/p2/rows-d.json --rows raw,auto,stab \
+  --scenes G3-golden-orbit,G4-golden-pan-light-on,G5-golden-turntable
+```
+
+Reading: the clearest win of phase 2 on diffuse: G3 orbit −22…−27 % boil and −36 % in disocclusions with better
+FLIP and PSNR, and on G4 the light-switch lag **drops** 6 → 4 frames (the phase-1 lag concern was the test-bed
+`lc540-*` paths; on G4 the anti-lag λ is large enough). AO and specular get calmer but lose detail at the default
+α / clip (AO FLIP +7 %, −0.9 dB; specular FLIP +6 %, −1.5 dB): their values want their own tuning (tune list; specular
+is R's). Raw tables: `results/data/d/p2/scorecard-d1.md`, `scorecard-d2.md`.
+
+### Tune list (phase 3; no sweeps were run)
+
+| parameter | default now | range to try | number it should move (and the price) |
+|---|---|---|---|
+| `antiLagRobust` + `antiLagTemporalNoise` (diffuse / AO) | off; 1 when on | 0.25–1 | calm static / dense ↓ (G3 −12 % at 1); price: G4 PSNR / moving-region pops after the light switch (−1.6 dB at 1) and bias. Start at 0.5 |
+| `antiLagPersistence` (diffuse / AO) | 1 when on | 0.5–1 | calm ↓ on still views (bistro-hold, `-move`); lag +≤1 frame on light events |
+| `antiLagTemporalNoise` / `antiLagPersistence` (specular / SO) | 0 / 0 | 0–1 | **track R**: specular calm on G1 / G5; specular lag under motion (k = 1 floor already) |
+| `antiLagNoiseFloor` (diffuse) | 2 | 1.5–3 with robust on | calm vs light-change lag (t10 ≤ 12 on `lc540-*`) |
+| D3: `temporalAlpha` (α_min) with robust on | 0.1 | 0.05–0.03 | calm on detail pixels (§4 C3: only pays once false triggers are gone); lag after light changes |
+| `stabilizeAlpha` | 0.1 | 0.05–0.2 | calm ↓ / lag ↑ |
+| `stabilizeClip` | 1 | 0.5–1.5 | lower: less stale light after small changes (G4 lag), more boil |
+| `stabilizeAntiLagGain` | 1 | 1–4 | G4 light lag back to ≤ the defaults' (phase 1: +1…+6 frames at 1) |
+| `stabilizeMaxHistory` | 32 | 16–64 | still-view calm vs settle time |
+| `atrousIterations` with `stabilize` | 5 | 4 | −1 full-res pass (−0.45 ms on the M5); phase 1: same calm, +0.3…+1.1 dB |
+| `passFusion` | true | true / false / 'all' | cost only (byte-identical): re-time on an idle RTX and on the M5 |
+
+### Risks
+
+- `timestamps` default false: anything that shows GPU ms from the package outside the replay registry (review-bench ms
+  readout, golden engine `gpuMs`, `denoiser-three` users) now gets `undefined` unless it passes `timestamps: true`.
+  The registry and scorecard keep timings (registry default on).
+- Bind-group cache: keyed by resource identity; a caller that recreates textures every frame just misses the cache
+  (bounded at 16 per layout), no stale binding is possible (a destroyed texture's object is never passed again).
+- Persistence works on the screen-space stratum, not a reprojected one: under fast camera motion a real change at a
+  moving edge can be held back a frame. Disocclusions are untouched (geometry test, not anti-lag).
+- `antiLagRobust` on G4 loses 1.6 dB (see item 3): not a default candidate before phase 3 tunes it.
+- `stabilize`'s light-change lag (§5.1) is unchanged at the default gain 1.
+- c162c3b picked up track R's uncommitted `svgf.ts` hunk (shared working tree; `git commit -- <path>` takes the whole
+  file); bdd4860 takes it back out of HEAD, R's working copy was not touched. Lesson below.
+
+### Notes for track R
+
+- Per-signal anti-lag values for specular / SO: `antiLagTemporalNoise`, `antiLagPersistence` (set them under
+  `specular: { … }` in a joint pipeline; replay `s.antiLagTemporalNoise=…`). They need `antiLagRobust: true` (shared,
+  structural). With both at 0 the specular code is unchanged (G5 specular bit-identical with robust on).
+- `stabilize` is per signal in its values (`specular: { stabilizeAlpha, stabilizeClip, stabilizeAntiLagGain }`); turning
+  it off for specular only splits the joint pipeline in two (structural key).
+- D4 touched only the gradient chain and (opt-in) variance / à-trous 0; specular branches of the temporal pass and
+  `weightsWgsl` are unchanged. `atrousPass` gained `fuseVariance` hooks (`tiG`), text-identical when off.
+- `gpu.ts` `runPass` joins an open shared pass when there is no timer: don't record other encoder commands (copies,
+  clears, own `beginComputePass`) between `beginSharedPass` and `endSharedPass`.
+
+### Notes for phase 3 and the coordinator
+
+- Scorecard: `scenes.json` row "ours" is labelled "shipped defaults" but maps to the registry's `svgf` /
+  `occlusion-svgf`, which pin antiLag 'off', normalTest 'center', f16Rounding 'store' (SVGF_PINNED). The package
+  defaults are `svgf-auto` / `occlusion-svgf-auto`. My runs used a rows file (`results/data/d/p2/rows-d.json`); Tooling
+  should check which one "ours" should be.
+- Add a still-camera diffuse capture (bistro-hold or a G3 hold) to the fast set: it is where anti-lag's false triggers
+  live (§4), and none of G3 orbit / G4 pan / G5 turntable is still.
+- `denoisers.ts` / `guides.ts` follow-ups of D5 (prepass into the shared pass, cached depth view) are 4 lines, not in
+  D's files.
+- Cost needs an idle GPU on this laptop (close Chrome windows / Camera Hub, or run when Dennis is away).
