@@ -370,3 +370,160 @@ python3 $D/cost-hacks.py uniform && PAGES_FILTER='^default$' node $D/bench.mjs 3
   the reference's on 1-ray input (black-box only).
 - **GPU queue:** short replay batches lost the lock to back-to-back batches for ~40 min twice; a FIFO ticket (e.g. a
   queue file) instead of `mkdir` polling would make the lock fair.
+
+## Phase 2 build (2026-11-28)
+
+_Agent S, implementer role (RULES.md §8): no NRD / NRD-Sample code, README, fork or port opened. Branch `sprint/realtime`,
+shared checkout (Track D edits the SVGF core in parallel: replays ran on a frozen copy of the package `src/` with only
+the two Track S files from the working tree, `RT_REALTIME_SRC`). Windows laptop, RTX 3060 Laptop GPU (every run printed
+the adapter: `nvidia / ampere / NVIDIA GeForce RTX 3060 Laptop GPU`). Items 1–3 of TRACKS "S" (fix plan §7 items 1–3);
+items 4–6 not built (tune list / later)._
+
+### Options
+
+| option | default | what it does |
+|---|---|---|
+| `antiLagSignificance` (k) | 0 (off) | One significance test for the temporal clamp and its anti-lag restart. The clamp compares two noisy means (the 5×5 raw mean, whose standard error the 0.4σ√(25/n) window already holds, and the history, an (A + 1)-sample mean with standard error σ/√(A + 1)). With k > 0 the window becomes √(window² + (k·σ/√(A+1))²) and the restart fires only where the history is outside it by more than k·σ/√(A+1) more (edgeBox's extra move at hard edges still restarts). Replaces the phase-1 experiments `clampHistoryNoise` / `antiLagNoise` when set (they stay, as experiments, until phase 3 prunes). |
+| `stabilizeBoxSigma` (k) | 0 (off) | The stabilizer's box gate width = `stabilizeBox` + k·E/√(A + 1), E = the accumulated H18 noise estimate (already in the geometry texture's roughness byte), A = temporal history length. The 3×3 output range is gradient (the constant, resolution-scaled box) plus leftover noise (this term, not resolution-scaled); `stepTest` makes E = 0 at clean hard steps, so hard edges keep the constant box. Needs `noiseBlend` > 0 (default). One extra 8-byte texel read per stabilized pixel. |
+| `uniformFastPath` | false | Exact shortcuts in the temporal pass: in an 8×8 tile whose shared raw tile (with halo) is all 0 or all 1, the 25-tap clamp sums, the H18 noise estimate (+ step test) and the edgeBox 3×3 loop are replaced by their known values (mean = value, σ = 0, E = 0, min = max = value); wherever the 4 history taps agree, the Catmull-Rom fetch is skipped (its clamp to the taps' range returns that value anyway). Bit-identical output by construction. Needs `clampGeometry` (default true). |
+
+All three are opaque-path only (ignored with `translucency`), pipeline variants (the default WGSL text is unchanged:
+2715 generated variant texts compared before / after each commit, `wgsl-check`), with a review-bench row
+(`examples/three-temporal/src/review/options.ts`) and a preset on `realtime-shadows.html` (keys 6–9: `sig`, `box`,
+`p2` = items 1 + 2, `fast`). No replay setting row was needed: the registry passes any `sh.<option>`.
+
+### Commits
+
+- `f880b71` item 1, `antiLagSignificance` (+ `knot-boil.mjs --frames N` for short replays).
+- `eeb4be1` item 2, `stabilizeBoxSigma`.
+- `eefdea6` item 3, `uniformFastPath`.
+- this report + `results/data/s/p2/` (scripts, scores, the fast-scorecard table) in the commit after. The scripts carry
+  the scratch paths of this run (`C:\dev\sprint-work\s`, deleted afterwards: a junction to the read-only capture,
+  `outputs/`, frozen `src-*` copies made by `mk-src.sh`); change them to reuse.
+
+Each commit: `tsc --noEmit` clean for `packages/denoiser-realtime` and `examples/three-temporal` (the only error in the
+checkout was Track D's unfinished `shaders/gradient.ts`, `TS6133` unused `i`, not ours), default WGSL identical
+(`p2/wgsl-check.mjs`: 2715 temporal / spatial / stabilize / tiles / translucency variant texts, base vs working tree),
+default replay byte-identical (below). Only the Track S hunks of `options.ts` were committed for item 3 (Track D had
+uncommitted rows in the same file; staged with `git update-index` from HEAD + our row).
+
+### Measurements
+
+**Byte identity** (replay `golden-G2-occluder`, first 32 frames, `p2/replay.sh` + `p2/cmp.sh`, frozen `src/`; HEAD
+`3794e90` = `base-def`):
+
+| run | vs | identical frames |
+|---|---|---|
+| defaults after item 1 / 2 / 3 | `base-def` | 32 / 32 each |
+| `uniformFastPath: true` | `base-def` | **32 / 32** |
+| `uniformFastPath` + items 1 + 2 (k = 1) | items 1 + 2 without it | **32 / 32** |
+
+So item 3 changes nothing on any tile, uniform or not (NVIDIA / D3D12; the shortcuts are exact algebra, but a Metal
+check on the M5 is still owed before it becomes a default).
+
+**One fast scorecard run for all three items** (Tooling's `--fast` was documented in `tools/scorecard/README.md` by
+then; one scene, three variants, all 64 frames, 6.2 min, adapter line `NVIDIA GeForce RTX 3060 Laptop GPU`):
+
+```sh
+tools/gpu-lock.sh "S scorecard fast" timeout 600 node tools/scorecard/run.mjs --fast --scenes G2-golden-occluder \
+  --work C:/dev/sprint-work/s/sc-work --out C:/dev/sprint-work/s/sc-out \
+  --variant "sig1:sh.antiLagSignificance=1" --variant "box1:sh.stabilizeBoxSigma=1" --variant "fast:sh.uniformFastPath=true"
+```
+
+G2-golden-occluder / visibility (table: `results/data/s/p2/scorecard-fast-G2.md`; regions smooth · dense · moving):
+
+| row | calm k = 8 | boil k = 1 | p99 k = 1 | FLIP | PSNR | lag (start) | bias |
+|---|---|---|---|---|---|---|---|
+| ours (shipped) | 0.0030 · 0.0106 · 0.0229 | 0.0010 · 0.0056 · 0.0140 | 0.003 · 0.018 · 0.060 | 0.0195 | 36.39 | 2 | −0.19 |
+| FFX | 0.0030 · 0.0102 · **0.0190** | 0.0007 · 0.0054 · 0.0219 | 0.003 · 0.012 · 0.104 | 0.0480 | 28.57 | 0 | +0.04 |
+| + `antiLagSignificance: 1` | **0.0026 · 0.0095** · 0.0213 | 0.0008 · **0.0042 · 0.0117** | 0.002 · 0.013 · **0.048** | **0.0190** | 36.16 | 1 | −0.14 |
+| + `stabilizeBoxSigma: 1` | 0.0028 · 0.0102 · 0.0221 | 0.0008 · 0.0052 · 0.0126 | 0.002 · 0.015 · 0.056 | 0.0195 | 36.38 | 2 | −0.19 |
+| + `uniformFastPath` | identical to shipped in every column | | | | | | |
+| native SIGMA (imported) | 0.0286 · 0.0720 · 0.2535 | | | 0.0503 | 21.48 | 0 | −0.98 |
+
+(The scorecard's GPU-ms column for variants is copied from the committed baseline, so it is not a measurement here.)
+
+**Static penumbra and moving region** with the phase-1 scorer (`knot-boil.mjs`, bilinear history, first 32 frames,
+`p2/kb-i2.txt`), the numbers the fix plan was written against:
+
+| row | static penumbra boilG / p99 / PSNR | moving region boilG / p99 / PSNR / trail |
+|---|---|---|
+| ours (shipped) | 0.0056 / 0.0192 / 28.47 | 0.0111 / 0.0510 / 28.91 / −0.0016 |
+| FFX | 0.0051 / 0.0112 / 20.55 | 0.0095 / 0.0367 / 19.48 / −0.0211 |
+| item 1, k = 1 | **0.0041** (−27 %) / 0.0128 (−33 %) / 28.21 | **0.0078** (−30 %) / **0.0320** / 28.92 / −0.0002 |
+| item 2, k = 1 | 0.0050 (−11 %) / 0.0141 (−27 %) / 28.49 | 0.0087 (−22 %) / 0.0377 / 28.79 / −0.0011 |
+| items 1 + 2 | **0.0038** (−32 %, 0.75× FFX) / **0.0101** (−47 %, 0.90× FFX) / 28.20 | **0.0069** (0.73× FFX) / **0.0287** / 28.67 / +0.0002 |
+
+- Item 1 alone puts static-penumbra boil below FFX and closes most of the p99 gap (1.71× → 1.14× FFX); items 1 + 2
+  together are below FFX on both, the phase-1 target, on this capture. The moving region gets calmer too and keeps
+  its accuracy (28.9 dB vs FFX 19.5); the cost is −0.26 dB static-penumbra PSNR (knot-boil) / −0.23 dB pooled
+  (scorecard); the scorecard's own penumbra PSNR goes *up* +0.35 dB (29.05 → 29.40, `p2/score-i2.json`: different
+  region and frame set), and the start-up lag drops 2 → 1 frame.
+- Item 2: debug `weight` with it on (`p2/kb-i2dbg.txt`): 13 % of static-penumbra pixels unstabilized, mean weight
+  0.37. No PSNR cost (+0.02 static penumbra, −0.12 moving). Smaller than the constant 2× box of phase 1 on the knot
+  captures; k is the knob (tune list).
+- **Not measured here: the tracking side on sun-lit moving occluders** (`sponza-move`, `bistro-move`, where phase 1
+  saw the −0.9 … −2 dB cost of each half): those captures are not on this machine. G2-occluder's moving region shows
+  no loss, but its moving region is small (899 px/frame).
+
+**Cost (item 3)**, 1080p test bed (`examples/realtime-denoiser`, `mode=bench&preset=full&path=orbit`, 200 frames after
+20 warm-up, one configuration per page, throwaway page first, rounds alternating, GPU lock held; `p2/bench.sh`,
+`p2/bench-win.mjs`, frozen `src/` with item 3; raw `p2/bench-i3*.jsonl|log`):
+
+```sh
+PAGES='[["shadows default","denoiser=shadows","orbit"],["shadows uniformFastPath","denoiser=shadows&sh.uniformFastPath=true","orbit"],["ffx-shadows","denoiser=ffx-shadows","orbit"]]' \
+  tools/gpu-lock.sh "S item3 cost retry" timeout 600 bash p2/bench.sh <frozen src> 3 200 bench-i3b.jsonl
+```
+
+| run (GPU ms, median of 200 frames) | ours default: total / temporal | `uniformFastPath`: total / temporal | FFX total |
+|---|---|---|---|
+| bench 1, round 1 | 1.025 / 0.705 | 0.748 / 0.501 | 0.827 |
+| retry, round 1 | 0.937 / 0.635 | 0.773 / 0.515 | 0.682 |
+| retry, round 2 | 1.000 / 0.682 | 0.932 / 0.622 | 0.739 |
+| retry, round 3 | 2.584 / 0.708 | 1.027 / 0.678 | 0.779 |
+
+**The laptop's clock state moved between pages in every round** (the fixed-cost `tiles` pass read 0.0061 → 0.0072 ms,
+the unchanged spatial passes moved by up to 20 % between neighbouring pages; the first bench's rounds 2–3 and every
+`thin` page were 2–4× high and are not used). Raw deltas (−0.03 … −0.20 ms in the temporal pass) are therefore mostly
+clock. Normalised to the spatial passes of the same page (code the option doesn't touch), the temporal pass is
+**3–5 % cheaper with `uniformFastPath`, about −0.02 … −0.035 ms** at 1080p on `orbit`: well short of the −0.08 … −0.15
+estimated in §6. The exact shortcuts remove the clamp sums, E and the Catmull-Rom fetch, but the uniform tiles still
+reproject and load the 4 history taps (they must, to carry A / g / n_g / E bit for bit), and that is most of the
+probe's −0.19 ms ceiling. On this machine ours is 0.94–1.0 ms vs FFX 0.68–0.78 ms (orbit, same rounds); the 0.6 ms
+target is for the M5 Pro and not compared here. `thin` not measured (contended twice; rule 7: stopped).
+
+### Tune list (phase 3; no sweeps were run)
+
+| parameter | range | number it should move | other side |
+|---|---|---|---|
+| `antiLagSignificance` k | 0.5 … 2 | static-penumbra p99 / pop %, k = 1 boil (down as k grows) | moving-region PSNR and lag on `sponza-move` / `bistro-move` (phase 1: k = 2 / 3 cost more tracking than 1) |
+| split of k between the window (quadrature term) and the restart margin (one k today) | window k_w ∈ [0, k] | static-penumbra PSNR (the window term reduces clamp bias: phase 1's `clampHistoryNoise` +0.7 … 1 dB) | tracking (the window term lets a moving shadow lag) |
+| `antiLagGain` with item 1 on | 8 … 64 | pops that survive the significance test (graded instead of full restarts) | lag after a real change |
+| `stabilizeBoxSigma` k | 0.5 … 3 | unstabilized share of penumbra pixels (debug `weight`), static p99, k = 8 calm | edge sharpness / moving PSNR (−0.12 dB at k = 1) |
+| `stabilizeBox` (constant) with item 2 on | 0.03 … 0.05 @1080p | edge sharpness on fast hard edges (the σ term covers the noise part, so the constant can shrink) | calm in wide smooth penumbrae |
+| √(A + 1) in item 2 | A vs min(A, cap) | box on short-capped near-hard edges | — |
+| `uniformFastPath` | none (exact) | — | — |
+
+### Risks
+
+- **Tracking on sun-lit moving occluders is unmeasured for items 1–2** (no `sponza-move` / `bistro-move` capture on
+  this machine). Phase 1 measured each half of item 1 at −0.9 … −2.0 dB changing-region PSNR there and 0.6–0.7 frames
+  of lag (shipped 0), still ahead of FFX. Rule 9 will flag it against shipped: Dennis's call on the bench.
+- Item 2 relies on E being 0 at clean steps, i.e. on `stepTest` (default on). With `stepTest: false`, E is large at
+  every hard edge, the box widens there and the stabilizer blurs it (the −5.5 dB mechanism of M4 §12.3).
+- Item 3 is exact algebra, checked byte for byte on NVIDIA / D3D12 only. A shader compiler that contracts the
+  remaining arithmetic differently across the new branches could in principle move a bit; check on Metal before
+  making it a default. Its saving is limited: the reprojection (4 geometry + 4 history loads) still runs in uniform
+  tiles, because g / A / n_g / E must be carried exactly.
+- G2-occluder's moving region is small (899 px/frame); the moving-region numbers have few pixels behind them.
+
+### What phase 3 should try first
+
+1. Look at preset `p2` (items 1 + 2, k = 1) on `realtime-shadows.html` and the bench rows; replay `sponza-move` /
+   `bistro-move` (Mac captures) with `sh.antiLagSignificance=1&sh.stabilizeBoxSigma=1` for the tracking side. If it
+   holds, propose both as defaults (calm below FFX on G2 in mean and p99, FLIP unchanged).
+2. Prune: with item 1 in, drop `clampHistoryNoise` and `antiLagNoise` (it replaces them) and `debugStabilize` if no
+   one uses it.
+3. `uniformFastPath` default on after a Metal byte check (it can't change quality); then the next cost step is the
+   reprojection in uniform tiles (carry A / g / n_g / E from one tap, an inexact path that needs its own byte budget),
+   or fix-plan item 4 (`clampGeometry` cost split).
