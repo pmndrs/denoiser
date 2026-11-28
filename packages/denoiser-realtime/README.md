@@ -75,7 +75,7 @@ Additions to `@pmndrs/denoiser-core/temporal.ts` (additive): `FrameGuides.viewZ`
 - `'auto'`: temporal gradients estimated from the signal itself (per 3×3
   stratum: current mean luminance vs the reprojected accumulated history, with
   the noise of the current mean subtracted as a k·σ floor). No renderer work.
-- **v2** (`antiLagVersion: 2`, default since 2026-10-25; results/M1.md §12): the noise
+- **v2** (since 2026-10-25; results/M1.md §12): the noise
   floor uses the variance of the *reconstructed* gradient (local var δ × ΣK² of the
   composite à-trous kernel, tracked through the iterations). v1 propagated var as if
   every tap were independent, so σ came out ~4.5× too small, λ was > 0 on ~90 % of
@@ -85,8 +85,8 @@ Additions to `@pmndrs/denoiser-core/temporal.ts` (additive): `FrameGuides.viewZ`
   reprojection per stratum (history mean from 4 bilinear taps), packed f16 state, 4
   reconstruction iterations, and a 3×3 young-history variance for specular. Same
   quality as v1 (diffuse 39.12 vs 39.13, specular 35.04 vs 34.96 dB pooled, 7 paths)
-  for +0.25 ms over `'off'` on the joint denoiser (v1: +1.7 ms). `antiLagVersion: 1`
-  restores the M1 passes for comparisons.
+  for +0.25 ms over `'off'` on the joint denoiser (v1: +1.7 ms). v1 (the old `antiLagVersion: 1`) was removed in
+  phase 3 (2026-11-29): it never won a comparison.
 - `'gradient'`: A-SVGF proper. The renderer supplies `inputs.gradient`, one texel
   per 3×3 stratum (`ceil(W/3) × ceil(H/3)`, rgba32float/rgba16float):
   r = luminance of the forward-projected sample as shaded last frame,
@@ -102,8 +102,8 @@ anti-lag], `momentsAlpha` [= temporalAlpha], `maxHistory` [64],
 `feedback` [false; the paper's true compounds blur, results/M1.md §4], `sigmaDepth/Normal/Luminance` [1, 128, 4],
 `varianceRampFrames` [4], `spatialVarianceBoost` [3], `spatialVarianceRadius` [3; 1 for
 specular with anti-lag v2], `luminanceVariance`
-['sample' | 'mean'], `antiLag` ['auto' | 'off' | 'gradient'], `antiLagVersion` [2 | 1],
-`antiLagNoiseFloor` [diffuse 2, specular 1; v1: 2], `antiLagRadius` [1], `gradientIterations` [4; v1: 5],
+['sample' | 'mean'], `antiLag` ['auto' | 'off' | 'gradient'],
+`antiLagNoiseFloor` [diffuse 2, specular 1], `antiLagRadius` [1],
 `youngNormalPower` [16 since 2026-10-26 (Dennis q18 (a); the SH payload since review target 5); 0 for
 `OcclusionDenoiser`: the normal edge-stop exponent of a pixel's first frame, ramping to `sigmaNormal` over
 `varianceRampFrames`; removes the blotches on curved surfaces in the first frames after a reset, +5 % cost on the RTX
@@ -200,7 +200,7 @@ hard test left AO boiling at 2.6× the reference's own level and diffuse at 2.1�
 |---|---|---|
 | (each pass below handles one or both signals per thread) | | |
 | `prepass` (shared) | depth / viewZ, normal, roughness → tap geometry (linear depth f32, oct normal 12+12 b, roughness 8 b) and depth slope (2×f16) | rg32uint ×2 (ping-pong), r32uint |
-| `gradient_create`, `gradient_atrous_0..3`, `gradient_lambda` (anti-lag only) | input, history → per 3×3 stratum (δ, Δ, σ δ, 1 + kernel variance), (mean l, σ l, z, ∣∇z∣) as 8 × f16 → λ max-filtered over 3×3 strata | rgba32uint ×2 + r32float at 1/3 res (v1: rgba32float ×4, 5 iterations) |
+| `gradient_create`, `gradient_atrous_0..3`, `gradient_lambda` (anti-lag only) | input, history → per 3×3 stratum (δ, Δ, σ δ, 1 + kernel variance), (mean l, σ l, z, ∣∇z∣) as 8 × f16 → λ max-filtered over 3×3 strata | rgba32uint ×2 + r32float at 1/3 res |
 | `temporal` | input + reprojected history → integrated color + history length n; luminance moments | rgba16float ×2 (rgb, n), rg32float ×2 |
 | `variance` | → color + **standard deviation** (bilateral spatial estimate blended in while n < 4) | rgba16float |
 | `atrous_0..K-1` | edge-avoiding à-trous ping-pong; iteration 0 also writes the feedback history; the last writes the output | rgba16float ×2, + history (rgba16float), output (rgba16float) |
@@ -208,7 +208,7 @@ hard test left AO boiling at 2.6× the reference's own level and diffuse at 2.1�
 Internal memory per signal: 56 B/px including the output (+8 with feedback),
 plus 20 B/px shared geometry: ≈ 148 B/px for diffuse + specular with feedback
 (SPEC §10.2 estimates 112 without outputs; SVGF is the baseline, not the
-memory-target filter). Anti-lag adds 4 B/px per signal (v1: ~7.6).
+memory-target filter). Anti-lag adds 4 B/px per signal.
 
 ## Results (dev page, synthetic scene, 1920×1080, Apple M5 Pro, Chrome)
 

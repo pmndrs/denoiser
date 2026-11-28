@@ -24,6 +24,7 @@ import {
   recurrentPassCount, RecurrentPipeline, resolveRecurrent, usesDeprecatedAntiLag, warnDeprecatedAntiLag, type RecurrentOptions,
   type ResolvedRecurrent,
 } from './recurrent';
+import { GRADIENT_ITERATIONS } from './shaders/gradient';
 import { normalizeHitWgsl, OCC_NORM_SIZE } from './shaders/occlusion';
 import { resolveOptions, SvgfPipeline, type ResolvedOptions, type SpecularSvgfOptions } from './svgf';
 
@@ -201,7 +202,7 @@ export class OcclusionDenoiser implements TemporalDenoiser<OcclusionInputs> {
       this.svgf = new SvgfPipeline(device, r.signals.map((k, i) => ({ kind: k, opts: r.perSignal[i] })), this.name);
       this.norm = new HitDistanceNormalizer(device, 'geo', `${this.name} normalize`, r.o.f16Rounding);
       this.norm.setCurve(r.hitDistanceScale, r.hitDistanceViewScale);
-      passes = 3 + r.o.atrousIterations + (r.o.antiLag !== 'off' ? 2 + r.o.gradientIterations : 0) + (this.svgf.stabilizes ? 1 : 0);
+      passes = 3 + r.o.atrousIterations + (r.o.antiLag !== 'off' ? 2 + GRADIENT_ITERATIONS : 0) + (this.svgf.stabilizes ? 1 : 0);
     }
     const ts = r.o.timestamps;
     this.timer = ts && PassTimer.supported(device) ? new PassTimer(device, passes + 2) : undefined;

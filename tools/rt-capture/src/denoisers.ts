@@ -174,7 +174,7 @@ registerDenoiser({
 
 const SVGF_NUM = ['temporalAlpha', 'momentsAlpha', 'maxHistory', 'planeDistance', 'normalThreshold', 'atrousIterations',
   'sigmaDepth', 'sigmaNormal', 'sigmaLuminance', 'varianceRampFrames', 'spatialVarianceBoost', 'antiLagNoiseFloor',
-  'antiLagRadius', 'gradientIterations', 'specularHistoryScale', 'specularHistoryCurve', 'lobeFraction', 'radiusScale',
+  'antiLagRadius', 'specularHistoryScale', 'specularHistoryCurve', 'lobeFraction', 'radiusScale',
   'spatialVarianceRadius', 'spatialHistoryWeight', 'youngLuminanceWeight', 'youngNormalPower', 'antiLagGain',
   'normalSoftThreshold', 'normalSoftHistory',
   'stabilizeAlpha', 'stabilizeClip', 'stabilizeMaxHistory', 'antiLagTemporalNoise', 'antiLagPersistence',

@@ -12,8 +12,8 @@ import { beginSharedPass, endSharedPass, makeBindGroup, makeLayout, makePipeline
 import type { GuidePass } from './guides';
 import type { PassDef } from './shaders/bindings';
 import {
-  GRADIENT_DOWNSAMPLE, gradientAtrousLambdaPassV2, gradientAtrousPairPassV2, gradientAtrousPass, gradientAtrousPassV2, gradientCreatePass,
-  gradientCreatePassV2, gradientLambdaPass, gradientLambdaPassV2, type GradientVariant,
+  GRADIENT_DOWNSAMPLE, GRADIENT_ITERATIONS, gradientAtrousLambdaPassV2, gradientAtrousPairPassV2, gradientAtrousPassV2,
+  gradientCreatePassV2, gradientLambdaPassV2, type GradientVariant,
 } from './shaders/gradient';
 import { gradientCreatePassSh } from './shaders/sh-gradient';
 import { SH_PACK_NEAREST, SH_PACK_TRUNCATE, type ShEncoding } from './shaders/sh';
@@ -109,21 +109,11 @@ export interface SvgfOptions {
   /**
    * 'auto' anti-lag: gradient noise floor in standard deviations. Default (-1 = per signal):
    * 2 for diffuse (static regions keep long histories), 1 for specular (stays sensitive to
-   * view-dependent drift: +0.11 dB pooled on the test bed); 2 for both with antiLagVersion 1.
+   * view-dependent drift: +0.11 dB pooled on the test bed).
    */
   antiLagNoiseFloor?: number;
-  /**
-   * Anti-lag implementation. 2 (default): gradient samples per stratum from one
-   * reprojection, packed f16 reconstruction, and a noise floor from the composite
-   * reconstruction kernel (v1 underestimated the noise ~4.5x, so static regions never
-   * kept more than ~13 frames of history). 1: the M1 passes (results/M1.md §4), for
-   * comparisons.
-   */
-  antiLagVersion?: 1 | 2;
   /** Anti-lag: neighbourhood (in strata) for the max over lambda. Default 1 (3x3, A-SVGF). */
   antiLagRadius?: number;
-  /** Anti-lag: a-trous iterations of the gradient reconstruction. Default 4 (5 with antiLagVersion 1, as A-SVGF). */
-  gradientIterations?: number;
   /**
    * 'auto' anti-lag (v2) also detects colour changes (review target 3, results/T3-light-changes.md): the stratum's YCoCg
    * chroma change goes through the same reconstruction, and lambda takes the larger of the luminance and chroma terms.
@@ -402,7 +392,6 @@ const atrousTile = (o: ResolvedOptions, it: number) => (o.kernel === '3x3' && 1 
 export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
   if (o.filter && o.filter !== 'svgf') throw new Error(`denoiser-realtime: unknown filter '${o.filter}'`);
   const antiLag = o.antiLag ?? 'auto';
-  const antiLagVersion = o.antiLagVersion ?? 2;
   const temporalAlpha = o.temporalAlpha ?? (antiLag === 'off' ? 0.2 : 0.1);
   return {
     temporalAlpha,
@@ -426,13 +415,11 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     youngNormalPower: Math.max(0, o.youngNormalPower ?? 16), // 16: Dennis q18 (a) (radiance), T5 (SH payload); OcclusionDenoiser pins 0
     antiLag,
     antiLagNoiseFloor: o.antiLagNoiseFloor ?? -1,
-    antiLagVersion,
     antiLagRadius: o.antiLagRadius ?? 1,
-    gradientIterations: o.gradientIterations ?? (antiLagVersion === 1 ? 5 : 4),
     // q26 (a): on where it can run ('auto' v2, radiance payload; it throws elsewhere)
-    antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && antiLagVersion === 2 && o.payload !== 'sh'),
+    antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && o.payload !== 'sh'),
     antiLagGain: Math.max(0, o.antiLagGain ?? 1),
-    antiLagRobust: o.antiLagRobust ?? (antiLag === 'auto' && antiLagVersion === 2 && o.payload !== 'sh'),   // phase 3: per-signal values below
+    antiLagRobust: o.antiLagRobust ?? (antiLag === 'auto' && o.payload !== 'sh'),   // phase 3: per-signal values below
     antiLagTemporalNoise: o.antiLagTemporalNoise === undefined || o.antiLagTemporalNoise < 0 ? -1 : o.antiLagTemporalNoise,
     antiLagPersistence: o.antiLagPersistence === undefined || o.antiLagPersistence < 0 ? -1 : Math.min(1, o.antiLagPersistence),
     remodulate: o.remodulate ?? false,
@@ -564,7 +551,7 @@ class SignalState {
 
 /** Options that change the pass structure: signals in one pipeline must agree on these. */
 export function structuralKey(o: ResolvedOptions) {
-  const k: (string | number | boolean)[] = [o.atrousIterations, o.kernel, o.feedback, o.antiLag, o.gradientIterations, o.antiLagVersion];
+  const k: (string | number | boolean)[] = [o.atrousIterations, o.kernel, o.feedback, o.antiLag];
   if (o.payload !== 'radiance') k.push(o.payload, o.shEncoding, o.shPackTruncate, o.shPingPacking);
   if (o.f16Rounding !== 'store') k.push(o.f16Rounding);
   if (o.historyFallback !== '3x3') k.push(`fb-${o.historyFallback}`);
@@ -622,7 +609,7 @@ export class SvgfPipeline {
     this.opts = signals[0].opts;
     const o = this.opts;
     const kinds = signals.map((s) => s.kind);
-    for (let i = 0; i < Math.max(o.atrousIterations, o.gradientIterations); i++) {
+    for (let i = 0; i < Math.max(o.atrousIterations, GRADIENT_ITERATIONS); i++) {
       const b = d.createBuffer({ label: `${label} iter ${i}`, size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       d.queue.writeBuffer(b, 0, new Int32Array([1 << i, i, 0, 0]));
       this.iterParams.push(b);
@@ -644,12 +631,11 @@ export class SvgfPipeline {
       ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain),
         ...(rob ? { robust: { temporal: rob.map((r) => r.temporal), persist: rob.map((r) => r.persist) } } : {}) } : undefined;
     this.persist = !!rob?.some((r) => r.persist > 0);
-    if (o.antiLagRobust && (o.antiLag !== 'auto' || o.antiLagVersion !== 2)) throw new Error(`${label}: antiLagRobust needs antiLag 'auto' with antiLagVersion 2`);
+    if (o.antiLagRobust && o.antiLag !== 'auto') throw new Error(`${label}: antiLagRobust needs antiLag 'auto'`);
     if (this.gradVariant && this.sh) throw new Error(`${label}: antiLagChroma / antiLagGain need payload 'radiance'`);
     if (o.outputAliasing && this.sh) throw new Error(`${label}: outputAliasing needs payload 'radiance'`);
     const box = o.kernel === '3x3';
     if (this.sh) {
-      if (o.antiLag !== 'off' && o.antiLagVersion === 1) throw new Error(`${label}: payload 'sh' needs antiLagVersion 2`);
       if (signals.some((s) => reflVariant(s.kind, s.opts))) throw new Error(`${label}: reflectionReprojection / reflectionHitTest need payload 'radiance'`);
       if (signals.some((s) => mirrorOn(s.kind, s.opts))) throw new Error(`${label}: specularMinAlpha / specularMirrorHistory need payload 'radiance'`);
       if (o.historyFallback !== '3x3' || o.normalTest !== 'center') throw new Error(`${label}: historyFallback / normalTest need payload 'radiance'`);
@@ -705,22 +691,21 @@ export class SvgfPipeline {
       }
     }
     if (o.antiLag !== 'off' && !this.sh) {
-      const v1 = o.antiLagVersion === 1;
       if (this.gradVariant) {
-        // review target 3 options (antiLagChroma / antiLagGain): v2 'auto' only
-        if (v1 || o.antiLag !== 'auto') throw new Error(`${label}: antiLagChroma / antiLagGain / antiLagRobust need antiLag 'auto' with antiLagVersion 2`);
+        // review target 3 options (antiLagChroma / antiLagGain): 'auto' only
+        if (o.antiLag !== 'auto') throw new Error(`${label}: antiLagChroma / antiLagGain / antiLagRobust need antiLag 'auto'`);
         make('gcreate', gradientCreatePassV2(kinds.length, false, this.gradVariant));
         make('gatrous', gradientAtrousPassV2(kinds.length, this.gradVariant));
         make('glambda', gradientLambdaPassV2(kinds.length, this.gradVariant));
       } else {
-        make('gcreate', (v1 ? gradientCreatePass : gradientCreatePassV2)(kinds.length, o.antiLag === 'gradient'));
-        make('gatrous', (v1 ? gradientAtrousPass : gradientAtrousPassV2)(kinds.length));
-        make('glambda', (v1 ? gradientLambdaPass : gradientLambdaPassV2)(kinds.length));
+        make('gcreate', gradientCreatePassV2(kinds.length, o.antiLag === 'gradient'));
+        make('gatrous', gradientAtrousPassV2(kinds.length));
+        make('glambda', gradientLambdaPassV2(kinds.length));
       }
-      // D4 fusions (v2): iterations 0 + 1 when at least one iteration is left for the lambda fusion; the last
+      // D4 fusions: iterations 0 + 1 when at least one iteration is left for the lambda fusion; the last
       // iteration + lambda when every signal's lambda max has radius 1 (the fused tile holds one stratum of border)
-      if (!v1) {
-        const G = o.gradientIterations;
+      {
+        const G = GRADIENT_ITERATIONS;
         // (antiLagRobust persistence keeps the separate lambda pass, which carries it)
         this.fuseLambda = G >= 1 && signals.every((s) => s.opts.antiLagRadius === 1) && !this.persist;
         this.fusePair = G >= (this.fuseLambda ? 3 : 2);
@@ -787,10 +772,8 @@ export class SvgfPipeline {
         s.out = tex('output', this.sh && shResolveOf(s.kind, s.opts) !== 'fused' ? 'rgba32uint' : 'rgba16float', width, height, GPUTextureUsage.COPY_SRC);
       }
       if (this.opts.antiLag !== 'off') {
-        // v1: (g0, g1) rgba32float ping-pong; v2: one packed rgba32uint ping-pong
-        s.grad = this.opts.antiLagVersion === 1
-          ? ['g0a', 'g1a', 'g0b', 'g1b'].map((n) => tex(n, 'rgba32float', this.gw, this.gh))
-          : ['ga', 'gb'].map((n) => tex(n, 'rgba32uint', this.gw, this.gh));
+        // one packed rgba32uint ping-pong
+        s.grad = ['ga', 'gb'].map((n) => tex(n, 'rgba32uint', this.gw, this.gh));
         s.grad.push(tex('lambda', 'r32float', this.gw, this.gh));
         // antiLagChroma: chroma gradients, rg32uint ping-pong after lambda (grad[3], grad[4])
         if (this.gradVariant?.chroma) s.grad.push(tex('ca', 'rg32uint', this.gw, this.gh), tex('cb', 'rg32uint', this.gw, this.gh));
@@ -812,7 +795,7 @@ export class SvgfPipeline {
     f[8] = o.varianceRampFrames; f[9] = o.spatialVarianceBoost;
     f[10] = o.specularHistoryScale; f[11] = o.specularHistoryCurve;
     f[12] = o.lobeFraction; f[14] = o.radiusScale;
-    f[13] = o.antiLagNoiseFloor >= 0 ? o.antiLagNoiseFloor : this.opts.antiLagVersion === 1 || s.kind === 'diffuse' ? 2 : 1;
+    f[13] = o.antiLagNoiseFloor >= 0 ? o.antiLagNoiseFloor : s.kind === 'diffuse' ? 2 : 1;
     u[15] = (o.historyFilter === 'catmull-rom' ? P_CATMULL : 0) | (this.opts.antiLag !== 'off' ? P_ANTILAG : 0)
       | (o.remodulate ? P_REMODULATE : 0) | (this.opts.antiLag === 'gradient' ? P_GRADIENT_INPUT : 0)
       | (this.opts.kernel === '3x3' ? P_KERNEL_BOX3 : 0) | (o.luminanceVariance === 'mean' ? P_VAR_OF_MEAN : 0)
@@ -821,7 +804,7 @@ export class SvgfPipeline {
     f[21] = o.spatialHistoryWeight;   // Params.pad0 (bitcast in the variance pass when spatialHistoryWeight > 0)
     if (o.youngLuminanceWeight !== 1 || o.youngNormalPower > 0) { f[22] = o.youngLuminanceWeight; f[23] = o.youngNormalPower; }   // pad1, pad2 (a-trous)
     i32[20] = o.spatialVarianceRadius >= 0 ? o.spatialVarianceRadius
-      : this.opts.antiLag !== 'off' && this.opts.antiLagVersion !== 1 && s.kind === 'specular' ? 1 : 3;
+      : this.opts.antiLag !== 'off' && s.kind === 'specular' ? 1 : 3;
     if (this.sh) {
       f[P_SH_OFFSET] = o.shGuard; f[P_SH_OFFSET + 1] = o.shSharpen;
       f[P_SH_OFFSET + 3] = o.shSpecularRatio === 'l1' ? 0 : Math.max(o.shLightSharpness, 1e-3); f[P_SH_OFFSET + 4] = o.shMaxRatio; f[P_SH_OFFSET + 5] = o.shFadeRoughness;
@@ -841,8 +824,8 @@ export class SvgfPipeline {
   debugTexture(name: 'accum' | 'gradient', signal = 0): GPUTexture | undefined {
     const s = this.sigs[signal];
     if (name === 'accum') return s.accum[this.cur ^ 1];
-    // lambda: grad[4] in v1 (g0a, g1a, g0b, g1b, lambda), grad[2] in v2 (ga, gb, lambda[, ca, cb with antiLagChroma])
-    return s.grad[this.opts.antiLagVersion === 1 ? 4 : 2];
+    // lambda: grad[2] (ga, gb, lambda[, ca, cb with antiLagChroma])
+    return s.grad[2];
   }
 
   private group(name: string, res: Record<string, Res>): GPUBindGroup {
@@ -897,31 +880,15 @@ export class SvgfPipeline {
     };
 
     const gradResult: GPUTexture[] = this.sigs.map(() => gp.dummy32);
-    if (o.antiLag !== 'off' && o.antiLagVersion === 1) {
-      runPass(enc, timer, name('gradient_create'), this.pipes.gcreate, this.group('gcreate', per((s, f) => ({
-        input: f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG0: s.grad[0], outG1: s.grad[1],
-      }))), Math.ceil(W / 9), Math.ceil(H / 9));
-      let a = 0;
-      for (let it = 0; it < o.gradientIterations; it++) {
-        const res = per((s) => ({ inG0: s.grad[a], inG1: s.grad[a + 1], outG0: s.grad[a ^ 2], outG1: s.grad[(a ^ 2) + 1] }));
-        res.It = this.iterParams[it];
-        runPass(enc, timer, name(`gradient_atrous_${it}`), this.pipes.gatrous, this.group('gatrous', res),
-          Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
-        a ^= 2;
-      }
-      runPass(enc, timer, name('gradient_lambda'), this.pipes.glambda, this.group('glambda', per((s) => ({
-        inG0: s.grad[a], outL: s.grad[4],
-      }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
-      this.sigs.forEach((s, i) => { gradResult[i] = s.grad[4]; });
-    } else if (o.antiLag !== 'off') {
-      // v2: thread per stratum, packed rgba32uint ping-pong (grad[0], grad[1]), lambda grad[2]
+    if (o.antiLag !== 'off') {
+      // thread per stratum, packed rgba32uint ping-pong (grad[0], grad[1]), lambda grad[2]
       const ch = !!this.gradVariant?.chroma;
       runPass(enc, timer, name('gradient_create'), this.pipes.gcreate, this.group('gcreate', per((s, f) => ({
         input: f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
         ...(ch ? { outC: s.grad[3] } : {}), ...(this.gradVariant?.robust ? { momentsPrev: s.moments[c ^ 1] } : {}),
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
-      const G = o.gradientIterations;
+      const G = GRADIENT_ITERATIONS;
       const sx = Math.ceil(this.gw / 8), sy = Math.ceil(this.gh / 8);
       for (let it = 0; it < (this.fuseLambda ? G - 1 : G); it++) {
         // D4: iterations 0 and 1 in one pass (gatrous2 reads iteration 0's stride and doubles it)
@@ -1019,7 +986,7 @@ export class SvgfPipeline {
         ...load(f), accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
-      for (let it = 0; it < o.gradientIterations; it++) {
+      for (let it = 0; it < GRADIENT_ITERATIONS; it++) {
         const res = per((s) => ({ inG: s.grad[a], outG: s.grad[a ^ 1] }));
         res.It = this.iterParams[it];
         runPass(enc, timer, name(`gradient_atrous_${it}`), this.pipes.gatrous, this.group('gatrous', res),
