@@ -56,6 +56,7 @@ const SH_PRESETS = {
   q24: { label: 'q24: terminatorAnalytic + horizonSnap', opts: { terminatorAnalytic: true, horizonSnap: true } },
   all: { label: 'q23 + q24 + floorE 0.05 (q29)', opts: { stepTest: true, edgeBox: true, rotationStep: 0, terminatorAnalytic: true, horizonSnap: true, floorE: 0.05 } },
   light: { label: 'q30: lightMotion 1 (moving lights)', opts: { lightMotion: 1 } },
+  sig: { label: 'antiLagSignificance 1 (fewer pops)', opts: { antiLagSignificance: 1 } },
 } as const;
 type ShPreset = keyof typeof SH_PRESETS;
 const VIEW_LABEL: Record<View, string> = {

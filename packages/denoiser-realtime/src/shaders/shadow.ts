@@ -180,6 +180,12 @@ export interface TemporalVariant {
   historyNoise?: number;
   /** (option antiLagNoise, track S phase 1 experiment) anti-lag restart only beyond the window + k x sigma / sqrt(A + 1). */
   antiLagNoise?: number;
+  /**
+   * (option antiLagSignificance, track S phase 2) both of the above as one test with k = this: the clamp window adds the
+   * history's standard error k x sigma / sqrt(A + 1) in quadrature, and the restart fires only beyond that window by
+   * more than the same amount. Replaces historyNoise / antiLagNoise when set.
+   */
+  significance?: number;
 }
 
 export function shadowTemporalWgsl(depthIsDepthFormat: boolean, young = false, youngRadius = 2, withE = false, clampGeo = false, tr?: TrVariant, stepTest = false, edgeBox = false, normalCos = 0, normalRelative = false, tv: TemporalVariant = {}): string {
@@ -605,12 +611,18 @@ ${tv.lightMotion ? `      // (lightMotion, results/SHADOWS-FOLLOWUPS.md, our des
 ` : ''}      // near-hard edges (v2.1, our design): a 5x5 mean is a biased estimate of a pixel next to a
       // step (up to ~0.4 off), so the window grows by up to 1 (no clamp) as the penumbra width
       // falls below clampEdgePx; such pixels keep a short history anyway (cap ~ W_px^2)
-      let win = SP.clampSigma * sigma${clampGeo ? ' * sqrt(25.0 / nS)' : ''} + SP.clampFloor
+      let ${tv.significance ? 'win0' : 'win'} = SP.clampSigma * sigma${clampGeo ? ' * sqrt(25.0 / nS)' : ''} + SP.clampFloor
         + select(0.0, saturate(1.0 - wPx / SP.clampEdgePx), SP.clampEdgePx > 0.0)${tv.historyNoise ? `
         // (clampHistoryNoise, track S experiment, our design) the history is itself a noisy (A + 1)-sample mean of the
         // 1-ray samples: widen the window by its standard error, so statistical disagreement doesn't fire the clamp
         // (and the anti-lag restart behind it) in static penumbrae
-        + ${tv.historyNoise.toFixed(6)} * sigma * inverseSqrt(max(A, 0.0) + 1.0)` : ''};
+        + ${tv.historyNoise.toFixed(6)} * sigma * inverseSqrt(max(A, 0.0) + 1.0)` : ''};${tv.significance ? `
+      // (antiLagSignificance, track S phase 2, our design) the clamp compares two noisy estimates: the 5x5 mean (its
+      // standard error is in win0) and the history, an (A + 1)-sample mean of 1-ray samples. Add the history's standard
+      // error in quadrature (variance of a difference of independent means), so statistical disagreement doesn't move
+      // the history; the restart below needs the history beyond this window by one more such error
+      let seH = ${tv.significance.toFixed(6)} * sigma * inverseSqrt(max(A, 0.0) + 1.0);
+      let win = sqrt(win0 * win0 + seH * seH);` : ''}
       var vC = clamp(vH, mu - win, mu + win);
 ${edgeBox ? `      // (edgeBox, results/SHADOWS-MOTION.md) at hard edges the window above opens toward no clamp; there clamp to the
       // 3x3 raw min / max instead (TAA neighbourhood clamping): a pixel the edge has left sees one value only
@@ -628,7 +640,10 @@ ${edgeBox ? `      // (edgeBox, results/SHADOWS-MOTION.md) at hard edges the win
       }
 ` : ''}      if (A >= 0.0) {
         // anti-lag (our design): a history the clamp had to move is short-lived
-        let c = ${tv.antiLagNoise ? `saturate(max(abs(vH - mu) - win - ${tv.antiLagNoise.toFixed(6)} * sigma * inverseSqrt(max(A, 0.0) + 1.0), abs(vC - clamp(vH, mu - win, mu + win))) * SP.antiLag);
+        let c = ${tv.significance ? `saturate(max(abs(vH - mu) - win - seH, abs(vC - clamp(vH, mu - win, mu + win))) * SP.antiLag);
+        // (antiLagSignificance) restart only where the history is outside the window above by more than its own standard
+        // error (a real change, not a false alarm); edgeBox's extra move at hard edges still restarts`
+          : tv.antiLagNoise ? `saturate(max(abs(vH - mu) - win - ${tv.antiLagNoise.toFixed(6)} * sigma * inverseSqrt(max(A, 0.0) + 1.0), abs(vC - clamp(vH, mu - win, mu + win))) * SP.antiLag);
         // (antiLagNoise, track S experiment, our design) restart only where the history sits outside the clamp window by more
         // than k standard errors of itself (an (A + 1)-sample mean of 1-ray samples): the clamp still moves it, but a
         // statistical false alarm no longer restarts it (edgeBox's extra move at hard edges still does)`

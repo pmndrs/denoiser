@@ -418,6 +418,14 @@ export const OPTIONS: ReviewOption[] = [
     look: "AO after a cut: 16 is the diffuse fix (q18) applied to AO, unmeasured there (OcclusionDenoiser keeps 0).",
     where: { scene: 'corner', signal: 'ao', event: 'cut' },
   },
+
+  // ---- shadows, phase 2 (track S, tracks/s.md "Phase 2 build") --------------------------------------------------
+  {
+    id: 'shadows.antiLagSignificance', filter: 'shadows', key: 'antiLagSignificance', targets: ['shadows'],
+    values: [0, 1, 2], default: 0, candidate: 1, status: 'opt-in',
+    look: 'Still soft shadows: 1 removes most of the single-pixel pops (a pixel restarting and jumping for a frame); check that a moving shadow still keeps up.',
+    where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the floor shadows of the table and chair, and the knot's wall shadow" },
+  },
 ];
 
 export const DECISIONS: Decision[] = [

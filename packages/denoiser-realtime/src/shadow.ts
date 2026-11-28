@@ -328,6 +328,16 @@ export interface ShadowDenoiserOptions {
    * error); the clamp itself is unchanged. Opaque path only.
    */
   antiLagNoise?: number;
+  /**
+   * Significance-gated anti-lag (track S phase 2, our design; default 0 = off, WGSL unchanged): the temporal clamp compares
+   * two noisy estimates, the 5x5 raw mean and the history (an (A + 1)-sample mean of 1-ray samples). With k > 0 the clamp
+   * window also counts the history's standard error, k x sigma / sqrt(A + 1), added in quadrature, and the anti-lag
+   * restart fires only where the history is outside that window by more than the same amount. Static penumbrae stop
+   * restarting on chance disagreement (the isolated pops); a real change (a moving shadow) still restarts. One option for
+   * the two phase-1 experiments `clampHistoryNoise` (window) and `antiLagNoise` (restart), which it replaces when set.
+   * Opaque path only.
+   */
+  antiLagSignificance?: number;
 }
 
 type Resolved = Required<Omit<ShadowDenoiserOptions, 'light' | 'antiLag' | 'debugStabilize'>> & { light?: ShadowLight; debugStabilize?: 'weight' | 'age' };
@@ -388,6 +398,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     lightMotion: o.lightMotion ?? 0,
     clampHistoryNoise: o.clampHistoryNoise ?? 0,
     antiLagNoise: o.antiLagNoise ?? 0,
+    antiLagSignificance: o.antiLagSignificance ?? 0,
     backfacePass: o.backfacePass ?? true,
     terminatorRadius: o.terminatorRadius ?? 16,
     translucency: o.translucency ?? false,
@@ -574,8 +585,14 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
     if (!tr) {
       if (o.horizonSnap) this.temporalVariant.horizonSnap = true;
       if (o.lightMotion > 0) this.temporalVariant.lightMotion = true;
-      if (o.clampHistoryNoise > 0) this.temporalVariant.historyNoise = o.clampHistoryNoise;
-      if (o.antiLagNoise > 0) this.temporalVariant.antiLagNoise = o.antiLagNoise;
+      if (o.antiLagSignificance > 0) {
+        // one test for both phase-1 experiments: it replaces them
+        this.temporalVariant.significance = o.antiLagSignificance;
+        if (o.clampHistoryNoise > 0 || o.antiLagNoise > 0) console.warn('ShadowDenoiser: antiLagSignificance replaces clampHistoryNoise / antiLagNoise (ignored)');
+      } else {
+        if (o.clampHistoryNoise > 0) this.temporalVariant.historyNoise = o.clampHistoryNoise;
+        if (o.antiLagNoise > 0) this.temporalVariant.antiLagNoise = o.antiLagNoise;
+      }
     }
     this.tilesPipe = this.mkPipe('shadows tiles', tr ? shadowTilesWgsl(true) : SHADOW_TILES_WGSL, this.layouts.tiles);
     if (tr && !tr.packed) {
