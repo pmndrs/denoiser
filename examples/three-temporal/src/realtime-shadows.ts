@@ -59,6 +59,7 @@ const SH_PRESETS = {
   sig: { label: 'antiLagSignificance 1 (fewer pops)', opts: { antiLagSignificance: 1 } },
   box: { label: 'stabilizeBoxSigma 1 (noise-scaled stabilizer box)', opts: { stabilizeBoxSigma: 1 } },
   p2: { label: 'phase 2: antiLagSignificance 1 + stabilizeBoxSigma 1', opts: { antiLagSignificance: 1, stabilizeBoxSigma: 1 } },
+  fast: { label: 'uniformFastPath (same image, less GPU time)', opts: { uniformFastPath: true } },
 } as const;
 type ShPreset = keyof typeof SH_PRESETS;
 const VIEW_LABEL: Record<View, string> = {

@@ -186,6 +186,13 @@ export interface TemporalVariant {
    * more than the same amount. Replaces historyNoise / antiLagNoise when set.
    */
   significance?: number;
+  /**
+   * (option uniformFastPath, track S phase 2) exact shortcuts: in a workgroup whose shared raw tile is all 0 or all 1, the
+   * clamp statistics, the noise estimate and the edge box are known (mean = the value, sigma = 0, E = 0) and not computed;
+   * where the four history taps agree, the Catmull-Rom fetch is skipped (its clamp to the taps' range returns that value).
+   * Same output bit for bit. Needs clampGeo (the tile's min / max come from its atomics); opaque path only.
+   */
+  fast?: boolean;
 }
 
 export function shadowTemporalWgsl(depthIsDepthFormat: boolean, young = false, youngRadius = 2, withE = false, clampGeo = false, tr?: TrVariant, stepTest = false, edgeBox = false, normalCos = 0, normalRelative = false, tv: TemporalVariant = {}): string {
@@ -219,6 +226,7 @@ export function shadowTemporalWgsl(depthIsDepthFormat: boolean, young = false, y
   const histDecl = packed ? 'texture_2d<u32>' : 'texture_2d<f32>';
   const histOutFmt = packed ? 'rgba32uint' : 'rgba16float';
   const eArr = tr ? 'sE' : 'sV';
+  const fast = !!tv.fast && clampGeo && !tr;   // uniformFastPath (needs the clampGeo tile atomics)
   return /* wgsl */ `
 ${FRAME_WGSL}
 ${paramsWgsl(!!tr)}
@@ -412,7 +420,8 @@ var<workgroup> wgMinG: atomic<u32>;     // min penumbra scale over the tile (f32
 var<workgroup> wgFlags: atomic<u32>;    // 1 fractional history, 2 raw < 1, 4 raw > 0
 ${clampGeo ? `var<workgroup> wgHi: atomic<u32>;       // max raw visibility over the shared tile (f32 bits; zero-initialized)
 var<workgroup> wgLoInv: atomic<u32>;    // max of 1 - raw visibility
-var<workgroup> wgMixed: u32;            // the shared tile's raw samples disagree (normal tile loaded)` : ''}
+var<workgroup> wgMixed: u32;            // the shared tile's raw samples disagree (normal tile loaded)` : ''}${fast ? `
+var<workgroup> wgUni: u32;              // (uniformFastPath) the shared tile is all 0 (1) or all 1 (2), else 0` : ''}
 ${tr ? `var<workgroup> sT: array<vec3f, ${SW * SW}>;   // raw translucency T, same tile
 var<workgroup> sE: array<f32, ${SW * SW}>;     // v x mean(T): the noise estimate's input (= v where T = 1)
 var<workgroup> wgTr: atomic<u32>;       // some lit sample of the shared tile is attenuated (T < 1)
@@ -443,10 +452,15 @@ ${tr ? `  // translucency (M8): raw T of the shared tile (each thread its own te
 ` : ''}${clampGeo ? `  atomicMax(&wgHi, bitcast<u32>(tHi));
   atomicMax(&wgLoInv, bitcast<u32>(1.0 - tLo));
   workgroupBarrier();
-  if (li == 0u) { wgMixed = select(0u, 1u, bitcast<f32>(atomicLoad(&wgHi)) > 1.0 - bitcast<f32>(atomicLoad(&wgLoInv))); }
+  if (li == 0u) { wgMixed = select(0u, 1u, bitcast<f32>(atomicLoad(&wgHi)) > 1.0 - bitcast<f32>(atomicLoad(&wgLoInv)));${fast ? `
+    // (uniformFastPath) every raw sample of the shared tile is 0, or every one is 1 (binary: the shortcuts below are exact)
+    let uHi = bitcast<f32>(atomicLoad(&wgHi));
+    wgUni = select(0u, select(1u, 2u, uHi == 1.0), wgMixed == 0u && (uHi == 0.0 || uHi == 1.0));` : ''} }
   // normal tile only where the raw samples disagree somewhere in it (elsewhere every
   // 5x5 subset agrees and the geometry test can't change anything)
-  let mixedTile = workgroupUniformLoad(&wgMixed) != 0u;
+  let mixedTile = workgroupUniformLoad(&wgMixed) != 0u;${fast ? `
+  let uniTile = workgroupUniformLoad(&wgUni);
+  let uVal = select(0.0, 1.0, uniTile == 2u);` : ''}
 ${tr ? `  let trTile = atomicLoad(&wgTr) != 0u;   // (translucency: the tau clamp's normal test needs the normal tile too)
 ` : ''}  if (mixedTile${tr ? ' || trTile' : ''}) {
     for (var i = li; i < ${SW * SW}u; i += 64u) {
@@ -518,7 +532,13 @@ ${packed ? `          let hu = textureLoad(histPrev, clampPix(r.base + TAP_OFFS[
         vH = acc.x;
         if (spFlag(SF_CATMULL) && r.allValid) {
           // sharper resampling: repeated bilinear reprojection blurs narrow penumbrae
-          vH = clamp(${packed ? 'catmullRom16V(r.prevUV)' : 'sampleCatmullRom(histPrev, smp, r.prevUV).x'}, lo, hi);
+${fast ? `          // (uniformFastPath) the four taps agree: the clamp below returns that value whatever the fetch, so skip it
+          if (lo == hi) {
+            vH = lo;
+          } else {
+            vH = clamp(sampleCatmullRom(histPrev, smp, r.prevUV).x, lo, hi);
+          }`
+    : `          vH = clamp(${packed ? 'catmullRom16V(r.prevUV)' : 'sampleCatmullRom(histPrev, smp, r.prevUV).x'}, lo, hi);`}
         }
         A = acc.z;
         nW = acc.w;
@@ -528,7 +548,7 @@ ${packed ? `        trH += trAcc * ws;
       // ---- penumbra scale sample: W = lightSize * gS (M12 Eq. 13 rewritten for h)
       var gS = -1.0;
       if (spFlag(SF_NOISE)) {
-        gS = noiseE(l);
+        ${fast ? 'if (uniTile != 0u) { gS = 0.0; } else { gS = noiseE(l); }   // (uniformFastPath: E = 0 in a uniform window)' : 'gS = noiseE(l);'}
       } else if (vRaw < 0.999) {
         let h = textureLoad(hitTex, p, 0).r;
         if (h > 0.0) {
@@ -592,7 +612,11 @@ ${nbG.join('\n')}
           m2 = 0.0;
 ${nb.map((t) => '    ' + t).join('\n')}
         }
-      } else {` : '      {'}
+      } else ${fast ? `if (uniTile != 0u) {
+        // (uniformFastPath) all 25 samples are uVal (0 or 1): the sums below, exactly
+        m1 = 25.0 * uVal;
+        m2 = m1;
+      } else ` : ''}{` : '      {'}
 ${nb.join('\n')}
       }
       let mu = m1 / nS;
@@ -629,14 +653,20 @@ ${edgeBox ? `      // (edgeBox, results/SHADOWS-MOTION.md) at hard edges the win
       if (SP.clampEdgePx > 0.0 && wPx < SP.clampEdgePx) {
         var lo3 = 1.0;
         var hi3 = 0.0;
-        for (var dy = 0u; dy < 3u; dy++) {
+${fast ? `        if (uniTile != 0u) {
+          // (uniformFastPath) every sample is uVal
+          lo3 = uVal;
+          hi3 = uVal;
+        } else {
+` : ''}        for (var dy = 0u; dy < 3u; dy++) {
           for (var dx = 0u; dx < 3u; dx++) {
             let s3 = sV[(l.y + dy + ${HB - 1}u) * ${SW}u + l.x + dx + ${HB - 1}u];
             lo3 = min(lo3, s3);
             hi3 = max(hi3, s3);
           }
         }
-        vC = mix(vC, clamp(vC, lo3, hi3), saturate(1.0 - wPx / SP.clampEdgePx));
+${fast ? `        }
+` : ''}        vC = mix(vC, clamp(vC, lo3, hi3), saturate(1.0 - wPx / SP.clampEdgePx));
       }
 ` : ''}      if (A >= 0.0) {
         // anti-lag (our design): a history the clamp had to move is short-lived
@@ -744,7 +774,10 @@ ${tbG.join('\n')}
       }
 ` : ''}${withE ? `      // H18 noise estimate E for the radius blend (noiseBlend / noiseYoung), accumulated like g
       // over at most maxWHistory + 1 frames and stored in the geometry's 8-bit roughness slot
-      let eCur = ${stepTest ? 'stepE(noiseE(l), l)' : 'noiseE(l)'};
+${fast ? `      // (uniformFastPath) E = 0 in a uniform window (no second difference), and stepE keeps 0
+      var eCur = 0.0;
+      if (uniTile == 0u) { eCur = ${stepTest ? 'stepE(noiseE(l), l)' : 'noiseE(l)'}; }`
+    : `      let eCur = ${stepTest ? 'stepE(noiseE(l), l)' : 'noiseE(l)'};`}
       g.rough = select(eCur, mix(ePrev, eCur, 1.0 / (min(An, SP.maxWHistory) + 1.0)), An > 0.0);` : ''}
 ${young ? `      // young history (our design): on a fresh pixel the 1-spp sample is the noisiest input; a 5x5
       // mean of it (accurate for blue-noise samples, the same property the clamp relies on) is

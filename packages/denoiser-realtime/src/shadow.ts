@@ -347,6 +347,13 @@ export interface ShadowDenoiserOptions {
    * computed then; the default) and `stabilize` > 0. Opaque path only. +4 B/px read in the stabilize pass.
    */
   stabilizeBoxSigma?: number;
+  /**
+   * Uniform-tile fast path in the temporal pass (track S phase 2, our design; default false, WGSL unchanged): in 8x8 tiles
+   * whose raw samples (with the 2-px halo) are all 0 or all 1, the clamp statistics, the noise estimate and the edge box
+   * are known and not computed, and wherever the four history taps agree the Catmull-Rom fetch is skipped. Exact
+   * shortcuts: the output is bit-identical to false. Needs `clampGeometry` (default true; ignored otherwise). Opaque path only.
+   */
+  uniformFastPath?: boolean;
 }
 
 type Resolved = Required<Omit<ShadowDenoiserOptions, 'light' | 'antiLag' | 'debugStabilize'>> & { light?: ShadowLight; debugStabilize?: 'weight' | 'age' };
@@ -409,6 +416,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     antiLagNoise: o.antiLagNoise ?? 0,
     antiLagSignificance: o.antiLagSignificance ?? 0,
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
+    uniformFastPath: o.uniformFastPath ?? false,
     backfacePass: o.backfacePass ?? true,
     terminatorRadius: o.terminatorRadius ?? 16,
     translucency: o.translucency ?? false,
@@ -614,6 +622,7 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
         if (o.clampHistoryNoise > 0) this.temporalVariant.historyNoise = o.clampHistoryNoise;
         if (o.antiLagNoise > 0) this.temporalVariant.antiLagNoise = o.antiLagNoise;
       }
+      if (o.uniformFastPath && o.clampGeometry) this.temporalVariant.fast = true;
     }
     this.tilesPipe = this.mkPipe('shadows tiles', tr ? shadowTilesWgsl(true) : SHADOW_TILES_WGSL, this.layouts.tiles);
     if (tr && !tr.packed) {

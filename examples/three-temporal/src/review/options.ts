@@ -432,6 +432,12 @@ export const OPTIONS: ReviewOption[] = [
     look: 'Soft penumbrae under a moving camera: 1 keeps more of them stabilized (less shimmer); hard edges should stay as crisp as with 0.',
     where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', note: 'soft floor and wall shadows while the camera moves; then the hard contact edges' },
   },
+  {
+    id: 'shadows.uniformFastPath', filter: 'shadows', key: 'uniformFastPath', targets: ['shadows'],
+    values: [false, true], default: false, candidate: true, status: 'opt-in',
+    look: 'Byte-identical by design (it only skips work in fully lit / fully shadowed areas): the difference view must stay black at any gain; anything else is a bug.',
+    where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', view: 'diff' },
+  },
 ];
 
 export const DECISIONS: Decision[] = [
