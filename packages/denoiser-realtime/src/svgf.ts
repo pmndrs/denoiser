@@ -12,8 +12,8 @@ import { beginSharedPass, endSharedPass, makeBindGroup, makeLayout, makePipeline
 import type { GuidePass } from './guides';
 import type { PassDef } from './shaders/bindings';
 import {
-  GRADIENT_DOWNSAMPLE, gradientAtrousPass, gradientAtrousPassV2, gradientCreatePass, gradientCreatePassV2, gradientLambdaPass, gradientLambdaPassV2,
-  type GradientVariant,
+  GRADIENT_DOWNSAMPLE, gradientAtrousLambdaPassV2, gradientAtrousPairPassV2, gradientAtrousPass, gradientAtrousPassV2, gradientCreatePass,
+  gradientCreatePassV2, gradientLambdaPass, gradientLambdaPassV2, type GradientVariant,
 } from './shaders/gradient';
 import { gradientCreatePassSh } from './shaders/sh-gradient';
 import { SH_PACK_NEAREST, SH_PACK_TRUNCATE, type ShEncoding } from './shaders/sh';
@@ -276,6 +276,12 @@ export interface SvgfOptions {
   stabilizeClip?: number;
   /** stabilize: history length cap (frames). Default 32. Per signal. */
   stabilizeMaxHistory?: number;
+  /**
+   * @internal Track D's D4 pass fusions (tracks/d.md, Phase 2): the anti-lag reconstruction's first two a-trous iterations
+   * in one pass and its last iteration with the lambda max. Same output bit for bit; false = the separate passes (A/B
+   * timing only). Default true.
+   */
+  passFusion?: boolean;
 }
 
 /** Specular SH resolve settings (SPEC M7-10, all tune guesses). */
@@ -416,6 +422,7 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     stabilizeAlpha: o.stabilizeAlpha ?? 0.1,
     stabilizeClip: o.stabilizeClip ?? 1,
     stabilizeMaxHistory: o.stabilizeMaxHistory ?? 32,
+    passFusion: o.passFusion ?? true,
   };
 }
 
@@ -523,6 +530,10 @@ export class SvgfPipeline {
   private gradVariant?: GradientVariant;
   /** historyNormal 'geometric': packed geometric normals, ping-pong (current = gn[cur]) */
   private gn: GPUTexture[] = [];
+  /** D4: the anti-lag reconstruction's iterations 0 + 1 run as one pass ('gatrous2') */
+  private fusePair = false;
+  /** D4: its last iteration and the lambda max run as one pass ('gatrouslam') */
+  private fuseLambda = false;
 
   constructor(private device: GPUDevice, signals: { kind: SignalKind; opts: ResolvedOptions }[], private label: string) {
     const d = device;
@@ -614,6 +625,15 @@ export class SvgfPipeline {
         make('gcreate', (v1 ? gradientCreatePass : gradientCreatePassV2)(kinds.length, o.antiLag === 'gradient'));
         make('gatrous', (v1 ? gradientAtrousPass : gradientAtrousPassV2)(kinds.length));
         make('glambda', (v1 ? gradientLambdaPass : gradientLambdaPassV2)(kinds.length));
+      }
+      // D4 fusions (v2): iterations 0 + 1 when at least one iteration is left for the lambda fusion; the last
+      // iteration + lambda when every signal's lambda max has radius 1 (the fused tile holds one stratum of border)
+      if (!v1 && o.passFusion) {
+        const G = o.gradientIterations;
+        this.fuseLambda = G >= 1 && signals.every((s) => s.opts.antiLagRadius === 1);
+        this.fusePair = G >= (this.fuseLambda ? 3 : 2);
+        if (this.fusePair) make('gatrous2', gradientAtrousPairPassV2(kinds.length, this.gradVariant));
+        if (this.fuseLambda) make('gatrouslam', gradientAtrousLambdaPassV2(kinds.length, this.gradVariant));
       }
     }
     if (o.stabilize) {
@@ -804,16 +824,27 @@ export class SvgfPipeline {
         ...(ch ? { outC: s.grad[3] } : {}),
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
-      for (let it = 0; it < o.gradientIterations; it++) {
+      const G = o.gradientIterations;
+      const sx = Math.ceil(this.gw / 8), sy = Math.ceil(this.gh / 8);
+      for (let it = 0; it < (this.fuseLambda ? G - 1 : G); it++) {
+        // D4: iterations 0 and 1 in one pass (gatrous2 reads iteration 0's stride and doubles it)
+        const pair = it === 0 && this.fusePair;
         const res = per((s) => ({ inG: s.grad[a], outG: s.grad[a ^ 1], ...(ch ? { inC: s.grad[3 + a], outC: s.grad[3 + (a ^ 1)] } : {}) }));
         res.It = this.iterParams[it];
-        runPass(enc, timer, name(`gradient_atrous_${it}`), this.pipes.gatrous, this.group('gatrous', res),
-          Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
+        const key = pair ? 'gatrous2' : 'gatrous';
+        runPass(enc, timer, name(pair ? 'gradient_atrous_0_1' : `gradient_atrous_${it}`), this.pipes[key], this.group(key, res), sx, sy);
         a ^= 1;
+        if (pair) it++;
       }
-      runPass(enc, timer, name('gradient_lambda'), this.pipes.glambda, this.group('glambda', per((s) => ({
-        inG: s.grad[a], outL: s.grad[2], ...(ch ? { inC: s.grad[3 + a] } : {}),
-      }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
+      if (this.fuseLambda) {
+        const res = per((s) => ({ inG: s.grad[a], outL: s.grad[2], ...(ch ? { inC: s.grad[3 + a] } : {}) }));
+        res.It = this.iterParams[G - 1];
+        runPass(enc, timer, name(`gradient_atrous_${G - 1}_lambda`), this.pipes.gatrouslam, this.group('gatrouslam', res), sx, sy);
+      } else {
+        runPass(enc, timer, name('gradient_lambda'), this.pipes.glambda, this.group('glambda', per((s) => ({
+          inG: s.grad[a], outL: s.grad[2], ...(ch ? { inC: s.grad[3 + a] } : {}),
+        }))), sx, sy);
+      }
       this.sigs.forEach((s, i) => { gradResult[i] = s.grad[2]; });
     }
 

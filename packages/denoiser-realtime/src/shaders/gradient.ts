@@ -318,6 +318,178 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   return { code, entries: b.entries };
 }
 
+// ---- D4 (track D phase 2): fewer gradient passes, same arithmetic ------------------------------------------------
+//
+// The v2 reconstruction runs at 1/9 of the pixels, so its passes cost mostly their fixed per-pass overhead (tracks/d.md
+// §6.1). Two fusions keep every value bit for bit: (1) the first two a-trous iterations (strides 1 and 2) in one pass,
+// the stride-1 results of the 12x12 strata the 8x8 block's stride-2 taps need kept packed in workgroup memory (exactly
+// what the texture held); (2) the last iteration and the lambda max in one pass (10x10 last-iteration results for the
+// radius-1 max). Each recomputes a border (2.25x and 1.56x the strata of one iteration), which is cheap at 1/9 resolution.
+
+/**
+ * One v2 a-trous iteration at stratum `s` (already clamped into the grid) as WGSL statements that leave the packed
+ * result in `rg` (and `rc` with chroma). `ldG(q)` / `ldC(q)` load a packed stratum at a clamped coordinate; `st` is the
+ * stride expression. The arithmetic is gradientAtrousPassV2's, expression for expression.
+ */
+function atrousIterWgsl(C: boolean, ldG: (q: string) => string, ldC: (q: string) => string, s: string, st: string): string {
+  const taps: [number, number][] = [];
+  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) taps.push([x, y]);
+  return /* wgsl */ `
+    let cu = ${ldG(s)};
+    let c0 = unpackG0(cu);
+    let c1 = unpackG1(cu);
+    if (c1.z <= 0.0) {
+      rg = cu;${C ? `
+      rc = ${ldC(s)};` : ''}
+    } else {
+      ${taps.map(([x, y], k) => `let q${k} = ${s} + vec2i(${x}, ${y}) * ${st};
+      let u${k} = ${ldG(`clamp(q${k}, vec2i(0), P0.gradDims - 1)`)};
+      let a${k} = unpackG0(u${k}); let b${k} = unpackG1(u${k});${C ? `
+      let e${k} = unpackC(${ldC(`clamp(q${k}, vec2i(0), P0.gradDims - 1)`)});` : ''}`).join('\n      ')}
+      let gv = (4.0 * c1.y + ${taps.map(([x, y], k) => `${(2 - Math.abs(x)) * (2 - Math.abs(y))}.0 * b${k}.y`).join(' + ')}) / 16.0;
+      let sl = 3.0 * sqrt(max(gv, 0.0)) + 1e-10;
+      let dzs = c1.w * f32(${st}) * f32(P0.gradDown);
+      var s0 = c0; var sL = c1.x; var sV = c1.y; var sw = 1.0;${C ? `
+      var sC = unpackC(${ldC(s)});` : ''}
+      var sR = vec2f(0.0); var sR2 = 0.0;
+      ${taps.map(([x, y], k) => `{
+        let wl = abs(b${k}.x - c1.x) / sl;
+        let wz = abs(b${k}.z - c1.z) / (dzs * ${Math.hypot(x, y).toFixed(6)} + 1e-2 * c1.z);
+        let w = select(0.0, exp(-wl * wl - wz), inStrata(q${k}) && b${k}.z > 0.0);
+        s0 += a${k} * w; sL += b${k}.x * w; sV += b${k}.y * w * w; sw += w;${C ? ` sC += e${k} * w;` : ''}
+        let fo = vec2f(${x}.0, ${y}.0) * f32(${st});
+        sR += fo * w; sR2 += dot(fo, fo) * w;
+      }`).join('\n      ')}
+      var o0 = s0 / sw;
+      let m = sR / sw;
+      o0.w = 1.0 + max(0.0, o0.w - 1.0) + 0.5 * max(0.0, sR2 / sw - dot(m, m));
+      rg = packG(o0, vec4f(sL / sw, sV / (sw * sw), c1.z, c1.w));${C ? `
+      rc = packC(sC / sw);` : ''}
+    }`;
+}
+
+/**
+ * D4: a-trous iterations at strides It.stride (must be 1) and 2 in one pass. Bindings as gradientAtrousPassV2 (input =
+ * the gradient samples, output = after both iterations).
+ */
+export function gradientAtrousPairPassV2(count: number, gv: GradientVariant = {}): PassDef {
+  const I = [...Array(count).keys()];
+  const C = !!gv.chroma;
+  const b = new Bindings();
+  I.forEach((i) => b.uniform(`P${i}`, 'Params'));
+  b.uniform('It', 'Iter');
+  I.forEach((i) => {
+    b.add(`inG${i}`, 'texture_2d<u32>', 'i');
+    b.add(`outG${i}`, 'texture_storage_2d<rgba32uint, write>', 'rgba32uint');
+    if (C) {
+      b.add(`inC${i}`, 'texture_2d<u32>', 'i');
+      b.add(`outC${i}`, 'texture_storage_2d<rg32uint, write>', 'rg32uint');
+    }
+  });
+  // stride-1 results over the block + 2 strata on each side (the stride-2 taps), at clamped coordinates
+  const TW = 12, TN = TW * TW;
+  const code = /* wgsl */ `
+${PARAMS_STRUCT}
+struct Iter { stride: i32, iteration: i32, pad0: i32, pad1: i32 }
+${b.wgsl}
+${PACK_WGSL}${C ? PACK_C_WGSL : ''}
+${I.map((i) => `var<workgroup> tG${i}: array<vec4u, ${TN}>;${C ? `\nvar<workgroup> tC${i}: array<vec2u, ${TN}>;` : ''}`).join('\n')}
+
+fn inStrata(q: vec2i) -> bool { return q.x >= 0 && q.y >= 0 && q.x < P0.gradDims.x && q.y < P0.gradDims.y; }
+fn tIdx(q: vec2i, origin: vec2i) -> i32 { let l = q - origin; return l.y * ${TW} + l.x; }
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) li: u32) {
+  let origin = vec2i(wid.xy) * 8 - 2;
+  for (var k = i32(li); k < ${TN}; k += 64) {
+    let s = clamp(origin + vec2i(k % ${TW}, k / ${TW}), vec2i(0), P0.gradDims - 1);
+    ${I.map((i) => `{
+      var rg: vec4u;${C ? ' var rc: vec4u;' : ''}${atrousIterWgsl(C, (q) => `textureLoad(inG${i}, ${q}, 0)`, (q) => `textureLoad(inC${i}, ${q}, 0)`, 's', 'It.stride')}
+      tG${i}[k] = rg;${C ? ` tC${i}[k] = rc.xy;` : ''}
+    }`).join('\n    ')}
+  }
+  workgroupBarrier();
+  let s = vec2i(gid.xy);
+  if (!inStrata(s)) { return; }
+  ${I.map((i) => `{
+    var rg: vec4u;${C ? ' var rc: vec4u;' : ''}${atrousIterWgsl(C, (q) => `tG${i}[tIdx(${q}, origin)]`, (q) => `vec4u(tC${i}[tIdx(${q}, origin)], 0u, 0u)`, 's', '(2 * It.stride)')}
+    textureStore(outG${i}, s, rg);${C ? `
+    textureStore(outC${i}, s, rc);` : ''}
+  }`).join('\n  ')}
+}
+`;
+  return { code, entries: b.entries };
+}
+
+/**
+ * D4: the last a-trous iteration (stride It.stride) and gradientLambdaPassV2 in one pass, for antiLagRadius 1 (the
+ * default; other radii keep the separate passes). The last iteration's results are never stored: lambda is the
+ * only reader. Bindings: the a-trous pass's inputs, then lambda's output.
+ */
+export function gradientAtrousLambdaPassV2(count: number, gv: GradientVariant = {}): PassDef {
+  const I = [...Array(count).keys()];
+  const C = !!gv.chroma;
+  const gain = (i: number) => gv.gain?.[i] ?? 1;
+  const b = new Bindings();
+  I.forEach((i) => b.uniform(`P${i}`, 'Params'));
+  b.uniform('It', 'Iter');
+  I.forEach((i) => {
+    b.add(`inG${i}`, 'texture_2d<u32>', 'i');
+    if (C) b.add(`inC${i}`, 'texture_2d<u32>', 'i');
+    b.add(`outL${i}`, 'texture_storage_2d<r32float, write>', 'r32float');
+  });
+  const TW = 10, TN = TW * TW;
+  const code = /* wgsl */ `
+${PARAMS_STRUCT}
+struct Iter { stride: i32, iteration: i32, pad0: i32, pad1: i32 }
+${b.wgsl}
+${PACK_WGSL}${C ? PACK_C_WGSL : ''}
+${I.map((i) => `var<workgroup> tG${i}: array<vec4u, ${TN}>;${C ? `\nvar<workgroup> tC${i}: array<vec2u, ${TN}>;` : ''}`).join('\n')}
+
+fn inStrata(q: vec2i) -> bool { return q.x >= 0 && q.y >= 0 && q.x < P0.gradDims.x && q.y < P0.gradDims.y; }
+fn tIdx(q: vec2i, origin: vec2i) -> i32 { let l = q - origin; return l.y * ${TW} + l.x; }
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) li: u32) {
+  let origin = vec2i(wid.xy) * 8 - 1;
+  for (var k = i32(li); k < ${TN}; k += 64) {
+    let s = clamp(origin + vec2i(k % ${TW}, k / ${TW}), vec2i(0), P0.gradDims - 1);
+    ${I.map((i) => `{
+      var rg: vec4u;${C ? ' var rc: vec4u;' : ''}${atrousIterWgsl(C, (q) => `textureLoad(inG${i}, ${q}, 0)`, (q) => `textureLoad(inC${i}, ${q}, 0)`, 's', 'It.stride')}
+      tG${i}[k] = rg;${C ? ` tC${i}[k] = rc.xy;` : ''}
+    }`).join('\n    ')}
+  }
+  workgroupBarrier();
+  let s = vec2i(gid.xy);
+  if (s.x >= P0.gradDims.x || s.y >= P0.gradDims.y) { return; }
+  ${I.map((i) => /* wgsl */ `
+  {
+    var lam = 0.0;
+    for (var dy = -P${i}.gradRadius; dy <= P${i}.gradRadius; dy++) {
+      for (var dx = -P${i}.gradRadius; dx <= P${i}.gradRadius; dx++) {
+        let v = unpackG0(tG${i}[tIdx(clamp(s + vec2i(dx, dy), vec2i(0), P${i}.gradDims - 1), origin)]);
+        if (v.y <= 1e-6) { continue; }
+        var d = abs(v.x);
+        if ((P${i}.flags & P_GRADIENT_INPUT) == 0u) {
+          d = max(0.0, d - P${i}.gradNoiseK * sqrt(v.z * min(1.0, 1.0 / (12.566371 * max(v.w - 1.0, 1e-6)))));
+        }${C ? `
+        {
+          // chroma (GradientVariant.chroma): same composite-kernel noise floor, normalized by the luminance Delta
+          let cv = unpackC(vec4u(tC${i}[tIdx(clamp(s + vec2i(dx, dy), vec2i(0), P${i}.gradDims - 1), origin)], 0u, 0u));
+          let sk = min(1.0, 1.0 / (12.566371 * max(v.w - 1.0, 1e-6)));
+          let dc = max(vec2f(0.0), abs(cv.xy) - P${i}.gradNoiseK * sqrt(cv.zw * sk));
+          d = max(d, max(dc.x, dc.y));
+        }` : ''}
+        lam = max(lam, ${gain(i) !== 1 ? `${gain(i).toFixed(6)} * d / v.y` : 'd / v.y'});
+      }
+    }
+    textureStore(outL${i}, s, vec4f(clamp(lam, 0.0, 1.0)));
+  }`).join('')}
+}
+`;
+  return { code, entries: b.entries };
+}
+
 /** v1 gradient samples (antiLagVersion 1, M1): one thread per pixel, 9x9 workgroups, per-pixel reprojection. */
 export function gradientCreatePass(count: number, fromInput: boolean): PassDef {
   const I = [...Array(count).keys()];
