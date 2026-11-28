@@ -493,32 +493,23 @@ const out = shadows.dispatch(
 - Renderer contract (SPEC SH-7, not enforced): unjittered shadow-ray origins; blue-noise light
   samples (golden-ratio animation for a scalar, R2 for 2-D samples). The temporal clamp relies
   on blue-noise samples (its window is about 2 standard errors of the 5×5 mean).
-- Options (defaults): `maxHistory` [15], `historyScale` [1] (history cap ≈ W_px²), `minHistory`
-  [1], `clampSigma` [0.4], `clampFloor` [0.05], `clampGeometry` [true] (normal-tested 5×5 window), `clampMinTaps` [3], `clampEdgePx` [2], `antiLagGain` [64], `antiLagHistory` [0],
-  `stabilize` [0.25] (0 = off: no pass, 40 B/px), `stabilizeBox` [0.05 @1080p], `stabilizeAntiLag` [64], `stabilizeYoung` [0], `rotationStep` [0 since 2026-10-27, q23; was 0.618: the kernel's rotation then changes every frame],
-  `uniformSnap` ['change'], `snapHardPx` [2] ('change' also snaps uniform windows where the own penumbra is under 2 px:
-  crisp hard edges on a moving camera), `backfacePass` [true] (surfaces with the whole light below their horizon keep
-  their input: stay black), `noiseCap` [0] / `noiseCapSettled` [false] (cap the H18 noise radius at k × the
-  occluder-sized radius: sharper near-hard shadows, but more boil in wide penumbrae), `stepTest` [true since 2026-10-27,
-  q23] (no noise-sized kernel where the raw 5×5 is a clean step: crisper hard edges and contacts, wide penumbrae
-  unchanged), `edgeBox` [true since 2026-10-27, q23] (hard edges: history clamped to the 3×3 raw min / max, no trailing
-  behind moving hard shadows), `terminatorAnalytic` [true since 2026-10-27, q24] (occluder-free terminators get the
-  analytic above-horizon fraction of the light instead of a 16 px kernel) — results/SHADOWS-MOTION.md, `horizonSnap`
-  [true since 2026-10-27, q24] (whole light below the horizon and a 0 sample: the history is 0, so a surface turning
-  away from a moving light doesn't keep its lit history; pairs with `terminatorAnalytic`; both **need the exact light**,
-  see below), `floorE` [0.05 since 2026-10-27, q29] (the 1-px `minRadius` floor scaled by the noise estimate E, down to
-  half where E is 0: with `stepTest`, contacts and sub-pixel penumbrae are no longer blurred; 0 = the fixed 1-px floor),
-  `lightMotion` [0; opt-in, see below] — results/SHADOWS-FOLLOWUPS.md, `normalThreshold` [0] / `normalTest`
-  ['center'] (a history normal test as on the recurrent filter: passes rule 9 but gains only +0.004…+0.010 dB for
-  +5.8 % cost, results/T6-boundaries.md), `catmullRom` [true], `planeDistance` [0.01], `radiusScale` [0.75],
-  `historyShrink` [0.5], `minRadius` [1 px], `maxRadius` [48 px @1080p], `maxScaleHistory` [7],
-  `noiseRadius` [32 px @1080p], `noiseBlend` [0.5], `noiseYoung` [0], `youngMean` [0.75],
-  `youngFrames` [8], `youngTaper` [0.25], `youngRadius` [2], `youngMinPx` [1], `mergeMin` [true], `terminatorRadius`
-  [16 px @1080p], `geometryTolerance` [0.02], `normalAngle` [30°], `normalWeight` [true],
-  `pass1Phase` [0.382], `spatialPasses` [2], `tileSkip` [true], `anisotropy` [false],
-  `anisotropyMax` [4], `freshBoost` [0], `timestamps` [true]; `uniformSnap` takes `true` (snap
-  wherever the 5×5 samples agree: best FLIP), `'change'` (default: only after a change) or `false` (+0.18 dB pooled on v2). Every one is documented in `src/shadow.ts`; M4.md has
-  the measurements behind them.
+- Options (defaults). Core: `maxHistory` [15], `clampSigma` [0.4], `clampFloor` [0.05], `clampGeometry` [true]
+  (normal-tested 5×5 window), `antiLagGain` [64], `planeDistance` [0.01], `radiusScale` [0.75], `minRadius` [1 px],
+  `maxRadius` [48 px @1080p], `noiseBlend` [0.5], `youngMean` [0.75] (0 saves ~0.025 ms), `spatialPasses` [2],
+  `stabilize` [0.25] (0 = off: no pass, 40 B/px), `stabilizeBox` [0.05 @1080p], `uniformFastPath` [true],
+  `timestamps` [true], `f16Rounding` ['store'], `light`.
+- Look (Dennis's decisions): `uniformSnap` ['change'; `true` snaps wherever the 5×5 samples agree, best FLIP; `false`
+  never, +0.18 dB pooled on v2], `snapHardPx` [2] (crisp hard edges on a moving camera), `backfacePass` [true]
+  (surfaces facing away from the light stay black), `rotationStep` [0; 0.618 turns the kernel every frame], `stepTest`
+  [true] and `edgeBox` [true] (crisper hard edges and contacts, no trail behind moving hard shadows),
+  `terminatorAnalytic` [true] and `horizonSnap` [true] (**need the exact light**, see below), `floorE` [0.05] (sharp
+  contacts).
+- Opt-in: `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, above), `lightMotion` [0] (moving
+  lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
+  `normalThreshold` [0] / `normalTest` ['center'] (history normal test; passes rule 9 but gains only +0.01 dB for
+  +5.8 % cost). Translucency options: below.
+- Everything else is fixed inside (phase 3 removed 30 options that lost every measurement or never moved a number:
+  `docs/research/rt-denoiser/tracks/s.md`, "Removed in phase 3"). Every option is documented in `src/shadow.ts`.
 
 ### Calmer penumbrae (opt-in) and the fast path (2026-11-29)
 

@@ -700,3 +700,52 @@ Prune 1 check: `p3/wgsl-check.mjs` (every temporal / spatial / stabilize / tiles
 denoiser-three, denoiser, three-temporal, realtime-denoiser and rt-capture. Replay byte check: after prune 2, below
 (it covers both prune commits).
 
+**Prune 2: lost every measured comparison, or flat (now internal constants)**
+
+| option | evidence | fixed at |
+|---|---|---|
+| `anisotropy`, `anisotropyMax` | non-default lost: −0.26 … −2.7 dB on the test bed (M4.md §3 table, LESSONS "Shadow anisotropy ... only lost") | off, 4 |
+| `stabilizeYoung` | non-default lost: std540-object 21.14 dB at 2 vs 22.24 with the clamp-distance anti-lag (M4.md §12.3) | 0 |
+| `noiseYoung` | non-default lost: "below the constant blend" (M4.md §10.3) | 0 |
+| `catmullRom` | non-default lost: bilinear history −0.65 dB (LESSONS, M4); phase 1 §4.6 ±3 % boil | true |
+| `tileSkip` | non-default costs +0.49 ms at 1080p for no quality gain (M4.md §5, tracks/s.md §6: 1.114 vs 0.624 ms); a debug / cost-probe knob | true |
+| `mergeMin` | non-default lost: −0.10 dB overall, contacts ±0 (SHADOWS-FOLLOWUPS.md contacts table, 33.09 vs 33.19); as part of `cand` −0.16 dB at 1080p live (SHADOWS-LOOK.md) | true |
+| `freshBoost` | non-default lost: young radius boost k = 0.5 … 2 −0.01 … −0.18 dB (M4.md §3), worse again with the young mean (§10.3) | 0 |
+| `antiLagHistory` | non-default lost: restart to A = 3 −1.6 dB on `light`, −1.4 on `object` (M4.md §12.2); with 2: lag on light changes (T3-light-changes.md §7) | 0 |
+| `pass1Phase` | flat: 0 / 0.25 / 0.382 / 0.5 within ±0.012 dB (M4.md §10.6) | 0.382 |
+| `maxScaleHistory` | flat: 3 / 7 / 15 within ±0.01 dB (M4.md §10.6); phase 1: 31 ±1 % boil (§4.6) | 7 |
+| `youngFrames`, `youngTaper` | flat pooled (±0.03 dB, M4.md §11.5), 8 frames chosen for the frame-2 dip; never tuned since | 8, 0.25 |
+| `youngRadius`, `youngMinPx` | 7×7 / 9×9 young mean worse than 5×5 (M4.md §10.3); gate value never tuned since v2 | 2, 1 |
+| `clampMinTaps` | measured once (9 / 7 / 5 / 3 / 1, 3 chosen, M4.md §11.5); never tuned since | 3 |
+| `clampEdgePx` | 1 / 3 / 4 lost (−0.03 / −0.02 / −0.1 dB, PROVENANCE v2.1 row) | 2 |
+| `historyScale`, `minHistory` | the W_px² cap (PROVENANCE "history cap" row); never tuned since v1 | 1, 1 |
+| `historyShrink` | phase 1: 1 (no shrink) ±3 % boil (§4.6); M4.md §12 row | 0.5 |
+| `geometryTolerance`, `normalAngle` | spatial / clamp-window geometry weights; never tuned since v1 (SPEC W(x) shape) | 0.02, 30° |
+| `normalWeight` | no normal weight in pass 2 lost −2.5 dB (PROVENANCE "tried and removed" row); structural | true |
+| `noiseRadius` | 16 / 24 / 32 / 48 / 64: 32 best (PROVENANCE v2 blend row, M4.md §10) | 32 px @1080p |
+| `stabilizeAntiLag` | gain measured 8 / 32 / 64 / 128, 64 chosen (128 +0.05 dB on one path; PROVENANCE v2.2 row); phase 1: 0 / 16 within −1 … −6 % boil, not a cause (§4.6) | 64 |
+| `terminatorRadius` | only used with `terminatorAnalytic: false` (default true since q24) | 16 px @1080p |
+
+Kept on purpose: every option with a review-bench row (Dennis's toggles), the triage's open shadow questions (`clampGeometry`
+608, `noiseCap` / `noiseCapSettled` / `backfacePass` / `stepTest` 679 / 926, translucency 791, `minRadius` / `floorE` /
+`terminatorAnalytic` 978, `stepTest` / `edgeBox` / `rotationStep` 1026, `stabilizeBox` / `antiLagGain` 696 / 713,
+`lightMotion` 1039), the shared-name options (`planeDistance`, `maxHistory`, `f16Rounding`, `normalThreshold` /
+`normalTest`, `timestamps`, `light`) and the cost levers (`spatialPasses`, `youngMean`, `stabilize`, `uniformFastPath`).
+
+Prune 2 checks: `p3/wgsl-check.mjs` 3739 texts, 0 differ (the constants feed the same params and variants). `tsc
+--noEmit` clean for denoiser-realtime, denoiser-three, denoiser, three-temporal, realtime-denoiser and rt-capture. No
+caller outside `docs/research` set any removed option (`sh.<name>` greps: only old results scripts, which now get the
+fixed value silently).
+
+**Replay byte check, both prune commits** (NVIDIA / D3D12; reference = the pre-prune HEAD at the new defaults, i.e. the
+`fast` / `candfast` replays of the defaults check; `p3/replay.sh` on frozen `src-p1` / `src-p2`, `p3/cmp.sh`):
+
+| replay | identical frames |
+|---|---|
+| golden-G2-occluder, defaults, after prune 1 | 64 / 64 |
+| golden-G2-occluder, candidate `s3b1`, after prune 1 | 64 / 64 |
+| golden-G2-occluder, defaults, after prune 2 | 64 / 64 |
+| golden-G2-occluder, candidate `s3b1`, after prune 2 | 64 / 64 |
+| three-knot-orbit, defaults, after prune 2 | 40 / 40 |
+
+**Option count: 71 → 41** (30 removed: 4 in prune 1, 26 in prune 2).

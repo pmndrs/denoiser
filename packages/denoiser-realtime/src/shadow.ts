@@ -44,13 +44,6 @@ export interface ShadowDenoiserOptions {
   /** History cap A_cap (frames - 1) of the accumulated visibility. Default 15 (SPEC SH-4). */
   maxHistory?: number;
   /**
-   * History cap from the penumbra width in pixels: A_cap(px) = clamp(historyScale x W_px^2,
-   * minHistory, maxHistory); 0 = always maxHistory. Default 1.
-   */
-  historyScale?: number;
-  /** Lower bound of that cap. Default 1. */
-  minHistory?: number;
-  /**
    * Neighbourhood clamp: history kept within the 5x5 raw mean +- clampSigma * sigma + clampFloor.
    * Default 0.4 (about 2 standard errors of the 25-sample mean: with blue-noise samples the
    * 5x5 mean is accurate, and a window of 1 sigma lets moving penumbrae lag).
@@ -65,62 +58,25 @@ export interface ShadowDenoiserOptions {
    * samples disagree). Default true (v2.1).
    */
   clampGeometry?: boolean;
-  /** clampGeometry: with fewer taps than this passing the normal test (silhouette slivers), the plain 5x5 window. Default 3. */
-  clampMinTaps?: number;
-  /**
-   * Near-hard edges: the clamp window grows by saturate(1 - W_px / clampEdgePx) (up to no clamp)
-   * where the pixel's own penumbra width W_px is below this many pixels (0 = off). Default 2 (v2.1).
-   */
-  clampEdgePx?: number;
   /**
    * Anti-lag gain: history length drops toward 1 frame as the clamp moves the history by 1/antiLagGain
    * (0 = off). Default 64 (any noticeable clamp restarts the history at 1 frame).
    */
   antiLagGain?: number;
-  /** Radius factor 1 + freshBoost / (1 + A) for young histories (disocclusions, anti-lag). Default 0. */
-  freshBoost?: number;
   /**
    * Fresh pixels (reset / disocclusion): a geometry-weighted 5x5 mean of raw visibility is mixed
    * into the spatial passes' input (the history stays raw) with weight youngMean on the first
-   * frame, gated by the penumbra width (pipeline variant; 0 = off). Default 0.75.
+   * frame, fading over the next 8 frames, gated by the penumbra width (pipeline variant; 0 = off). Default 0.75.
    */
   youngMean?: number;
-  /**
-   * Frames after a reset / disocclusion during which the 5x5 mean keeps a share of the spatial
-   * input: weight youngMean x (frames left / youngFrames) / (1 + youngTaper x A). Counted from
-   * the first valid history, not shortened by the history cap or anti-lag. 0 = first frame only
-   * (v2). Default 8 (v2.1).
-   */
-  youngFrames?: number;
-  /** Decay of that weight with the accumulated history length A (see youngFrames). Default 0.25. */
-  youngTaper?: number;
-  /** Footprint of the young-history mean: (2 youngRadius + 1)^2 pixels (pipeline variant). Default 2. */
-  youngRadius?: number;
-  /** Young-history mean only where the pass-0 kernel radius (px, at A = 0) exceeds this; full weight 2 px above. Default 1. */
-  youngMinPx?: number;
-  /** History length (A) a full anti-lag drops to (0 = this frame only). Default 0. */
-  antiLagHistory?: number;
   /** Temporal disocclusion: plane distance relative to view distance. Default 0.01. */
   planeDistance?: number;
   /** Kernel radius = radiusScale x penumbra width W (first pass; the second uses half). Default 0.75. */
   radiusScale?: number;
-  /** Radius factor at full history (lerp(1, historyShrink, A / maxHistory)). Default 0.5. */
-  historyShrink?: number;
   /** Smallest kernel radius in pixels. Default 1 (our value; M12 Eq. 13 floors its width near one pixel footprint, 1/(k mu Omega_x^max)). */
   minRadius?: number;
   /** Largest kernel axis in pixels at 1080p (scaled with height). Default 48. */
   maxRadius?: number;
-  /** History cap of the penumbra-scale estimate (occluded samples). Default 7. */
-  maxScaleHistory?: number;
-  /** Spatial normal weight (structural: a pipeline variant). Default true. */
-  normalWeight?: boolean;
-  /** Spatial weights: plane-distance tolerance (relative to view distance) and normal angle (degrees). */
-  geometryTolerance?: number;
-  normalAngle?: number;
-  /** Stretch the kernel along the projected light direction by 1/(n.l), capped (M12 Eq. 12). Default false. */
-  anisotropy?: boolean;
-  /** Cap of the anisotropic stretch. Default 4. */
-  anisotropyMax?: number;
   /**
    * Where all 25 raw samples of the 5x5 window agree, the history takes their value exactly (no
    * residual lag in lit / umbra areas). 'change': only where the history sits outside the clamp
@@ -135,14 +91,6 @@ export interface ShadowDenoiserOptions {
    * 2026-10-26; rule-9 A/B in results/SHADOWS-LOOK.md).
    */
   snapHardPx?: number;
-  /** Catmull-Rom history fetch for visibility where the 2x2 footprint is valid (clamped to it). Default true. */
-  catmullRom?: boolean;
-  /**
-   * Rotation offset of the second spatial pass, in turns. Default 2 - phi = 0.382 (the golden
-   * angle): with the per-frame golden-ratio step it never repeats pass 0's angle of this or the
-   * next frame (our choice; measured insensitive, results/M4.md "v2").
-   */
-  pass1Phase?: number;
   /**
    * Per-frame step of the spatial passes' disk rotation, in turns. 0 = a fixed per-pixel rotation (no frame-to-frame
    * change of the kernel): default since Dennis q23 (a), 2026-10-27 (motion-compensated boil −13 % on the real captures at
@@ -164,38 +112,20 @@ export interface ShadowDenoiserOptions {
    * (0.1 at 540p).
    */
   stabilizeBox?: number;
-  /** Stabilization anti-lag: blend weight raised to saturate(gain x distance the box moved the history). Default 64 (0 = off). */
-  stabilizeAntiLag?: number;
-  /** Stabilization anti-lag: blend weight raised to saturate(1 - A / stabilizeYoung) for short temporal histories. Default 0 (off). */
-  stabilizeYoung?: number;
   /** Spatial passes: 0, 1 or 2. Default 2. */
   spatialPasses?: number;
-  /** Skip tiles without penumbra (TR19 slide 72). Default true. */
-  tileSkip?: boolean;
-  /** Pixels with their own occluder estimate still take the 3x3-tile minimum ("nearest occluder wins", SPEC SH-3). Default true. */
-  mergeMin?: boolean;
-  /** Kernel radius in px (at 1080p) on self-shadowing terminators (light partly below the horizon, no occluder distance). Default 16. */
-  terminatorRadius?: number;
-  /**
-   * Noise-driven radius (H18): radius in px (at 1080p) = noiseRadius x E, used alone when there is
-   * no hitDistance or light, and blended in by noiseBlend otherwise. Default 32 (v2; M4 tuned 24
-   * for the fallback alone, 24..48 measured flat there).
-   */
-  noiseRadius?: number;
   /**
    * Blend the kernel radius toward the noise-driven one (H18, as in the fallback) by
-   * saturate(noiseBlend + noiseYoung / (1 + A)) when the hit-distance radius is used
-   * (pipeline variant when either is > 0). Defaults 0.5 (v2), 0.
+   * noiseBlend when the hit-distance radius is used (pipeline variant when > 0). Default 0.5 (v2).
    */
   noiseBlend?: number;
-  noiseYoung?: number;
   /**
    * Cap of the noise-driven radius at noiseCap x the occluder-sized radius before the blend (pipeline variant
    * when > 0; results/SHADOWS-LOOK.md: E is large at any clean hard edge, so near-hard shadows got a
    * several-pixel kernel). 0 = off. Default 0.
    */
   noiseCap?: number;
-  /** noiseCap only on settled pixels (no young frames left, see youngFrames): fresh pixels keep the noise radius. Default false. */
+  /** noiseCap only on settled pixels (no young frames left, see youngMean): fresh pixels keep the noise radius. Default false. */
   noiseCapSettled?: boolean;
   /**
    * Hard-step test for the H18 noise estimate (results/SHADOWS-MOTION.md, our design): where the raw 5x5 window is a
@@ -206,7 +136,7 @@ export interface ShadowDenoiserOptions {
    */
   stepTest?: boolean;
   /**
-   * Hard edges (own penumbra under clampEdgePx px, where the clamp window opens toward "no clamp"): also clamp the
+   * Hard edges (own penumbra under 2 px, where the clamp window opens toward "no clamp"): also clamp the
    * history to the min / max of the 3x3 raw samples, weighted like that widening, so a moving hard edge doesn't drag
    * its old value along (results/SHADOWS-MOTION.md; TAA neighbourhood min / max clamping, Karis 2014, used on hard
    * shadow edges: our design). Pipeline variant. Default true since Dennis q23 (a), 2026-10-27.
@@ -228,7 +158,7 @@ export interface ShadowDenoiserOptions {
   /**
    * Self-shadowing terminators without an occluder (no occluded sample of their own, light partly below the horizon):
    * output the analytic fraction of the light above the horizon (area of the light's disk above the tangent plane)
-   * instead of filtering with `terminatorRadius` (results/SHADOWS-MOTION.md). Heitz et al. 2018 Eq. 4 / 12 put the
+   * instead of filtering with a 16 px (at 1080p) kernel (results/SHADOWS-MOTION.md). Heitz et al. 2018 Eq. 4 / 12 put the
    * horizon-clipped light in the analytic unshadowed term, so there is nothing stochastic left to denoise there; the
    * closed form is ours. Exact for a sphere light (per-pixel direction) and a directional light with the renderer's
    * horizon rule (SH-7). Opaque path only (ignored with `translucency`). Pipeline variant. Default true since Dennis q24
@@ -279,7 +209,7 @@ export interface ShadowDenoiserOptions {
   translucency?: boolean;
   /** Translucency: a lit sample counts as attenuated (feeds the footprint, tau tile bits) when 1 - min_c T > this. Default 0.01. */
   translucencyEpsilon?: number;
-  /** Translucency: sample cap n_tau of the conditional transmittance history. Default 7 (as maxScaleHistory). */
+  /** Translucency: sample cap n_tau of the conditional transmittance history. Default 7 (as the penumbra-scale estimate's). */
   translucencyHistory?: number;
   /** Translucency: tau's neighbourhood clamp window, per channel (as clampSigma / clampFloor for v). Defaults: clampSigma, clampFloor. */
   translucencyClampSigma?: number;
@@ -338,52 +268,49 @@ export interface ShadowDenoiserOptions {
   uniformFastPath?: boolean;
 }
 
-type Resolved = Required<Omit<ShadowDenoiserOptions, 'light'>> & { light?: ShadowLight };
+/**
+ * Former options, fixed at their last defaults in phase 3 (docs/research/rt-denoiser/tracks/s.md, "Removed in phase 3",
+ * has each one's evidence). The passes read them as before (params and pipeline variants), so the output is unchanged.
+ */
+const FIXED = {
+  historyScale: 1, minHistory: 1,                  // history cap clamp(W_px^2, 1, maxHistory)
+  clampMinTaps: 3, clampEdgePx: 2,                 // normal-tested clamp window: min taps; near-hard edges open the window below 2 px
+  antiLagHistory: 0,                               // a full anti-lag restarts at A = 0
+  freshBoost: 0,                                   // no radius boost for young histories
+  youngFrames: 8, youngTaper: 0.25, youngRadius: 2, youngMinPx: 1,   // the young-history 5x5 mean (youngMean)
+  pass1Phase: 0.3819660113,                        // second pass's rotation offset, 2 - phi turns
+  stabilizeAntiLag: 64, stabilizeYoung: 0,         // stabilizer anti-lag gain; no young-history term
+  historyShrink: 0.5,                              // radius x lerp(1, 0.5, A / maxHistory)
+  maxScaleHistory: 7,                              // sample cap of the penumbra-scale estimate g (and E)
+  geometryTolerance: 0.02, normalAngle: 30,        // spatial / clamp-window geometry weights
+  normalWeight: true as boolean, anisotropy: false as boolean, anisotropyMax: 4,
+  catmullRom: true as boolean, tileSkip: true as boolean, mergeMin: true as boolean,
+  noiseRadius: 32, noiseYoung: 0,                  // H18 noise radius (px at 1080p) x E; no young-only blend
+  terminatorRadius: 16,                            // px at 1080p, terminators with terminatorAnalytic off
+};
+
+type Resolved = Required<Omit<ShadowDenoiserOptions, 'light'>> & typeof FIXED & { light?: ShadowLight };
 
 export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
   return {
+    ...FIXED,
     maxHistory: o.maxHistory ?? 15,
-    historyScale: o.historyScale ?? 1,
-    minHistory: o.minHistory ?? 1,
     clampSigma: o.clampSigma ?? 0.4,
     clampFloor: o.clampFloor ?? 0.05,
     clampGeometry: o.clampGeometry ?? true,
-    clampMinTaps: o.clampMinTaps ?? 3,
-    clampEdgePx: o.clampEdgePx ?? 2,
     antiLagGain: o.antiLagGain ?? 64,
-    antiLagHistory: o.antiLagHistory ?? 0,
-    freshBoost: o.freshBoost ?? 0,
     youngMean: o.youngMean ?? 0.75,
-    youngMinPx: o.youngMinPx ?? 1,
-    youngFrames: Math.max(0, Math.min(15, Math.round(o.youngFrames ?? 8))),
-    youngTaper: o.youngTaper ?? 0.25,
-    youngRadius: Math.max(1, Math.min(4, Math.round(o.youngRadius ?? 2))),
-    pass1Phase: o.pass1Phase ?? 0.3819660113,
     rotationStep: o.rotationStep ?? (o.translucency ? 0.6180339887 : 0), // q23 (a); was 0.6180339887 (kept with translucency: its static-penumbra boil +6.4 %, results/DEFAULTS-2026-10-27.md)
     stabilize: o.stabilize ?? 0.25,
     stabilizeBox: o.stabilizeBox ?? 0.05,
-    stabilizeAntiLag: o.stabilizeAntiLag ?? 64,
-    stabilizeYoung: o.stabilizeYoung ?? 0,
     planeDistance: o.planeDistance ?? 0.01,
     radiusScale: o.radiusScale ?? 0.75,
-    historyShrink: o.historyShrink ?? 0.5,
     minRadius: o.minRadius ?? 1,
     maxRadius: o.maxRadius ?? 48,
-    maxScaleHistory: o.maxScaleHistory ?? 7,
-    geometryTolerance: o.geometryTolerance ?? 0.02,
-    normalAngle: o.normalAngle ?? 30,
-    normalWeight: o.normalWeight ?? true,
-    anisotropy: o.anisotropy ?? false,
-    anisotropyMax: o.anisotropyMax ?? 4,
-    catmullRom: o.catmullRom ?? true,
     uniformSnap: o.uniformSnap ?? 'change',
     snapHardPx: o.snapHardPx ?? 2,
     spatialPasses: Math.max(0, Math.min(2, Math.round(o.spatialPasses ?? 2))),
-    tileSkip: o.tileSkip ?? true,
-    mergeMin: o.mergeMin ?? true,
-    noiseRadius: o.noiseRadius ?? 32,
     noiseBlend: o.noiseBlend ?? 0.5,
-    noiseYoung: o.noiseYoung ?? 0,
     noiseCap: o.noiseCap ?? 0,
     noiseCapSettled: o.noiseCapSettled ?? false,
     stepTest: o.stepTest ?? !o.translucency, // q23 (a); off with translucency until its boil is resolved
@@ -398,7 +325,6 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
     uniformFastPath: o.uniformFastPath ?? true,   // track S phase 3 (bit-identical to false, cheaper)
     backfacePass: o.backfacePass ?? true,
-    terminatorRadius: o.terminatorRadius ?? 16,
     translucency: o.translucency ?? false,
     translucencyEpsilon: o.translucencyEpsilon ?? 0.01,
     translucencyHistory: o.translucencyHistory ?? 7,
