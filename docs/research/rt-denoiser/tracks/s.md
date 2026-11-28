@@ -723,19 +723,21 @@ denoiser-three, denoiser, three-temporal, realtime-denoiser and rt-capture. Repl
 | `geometryTolerance`, `normalAngle` | spatial / clamp-window geometry weights; never tuned since v1 (SPEC W(x) shape) | 0.02, 30° |
 | `normalWeight` | no normal weight in pass 2 lost −2.5 dB (PROVENANCE "tried and removed" row); structural | true |
 | `noiseRadius` | 16 / 24 / 32 / 48 / 64: 32 best (PROVENANCE v2 blend row, M4.md §10) | 32 px @1080p |
-| `stabilizeAntiLag` | gain measured 8 / 32 / 64 / 128, 64 chosen (128 +0.05 dB on one path; PROVENANCE v2.2 row); phase 1: 0 / 16 within −1 … −6 % boil, not a cause (§4.6) | 64 |
 | `terminatorRadius` | only used with `terminatorAnalytic: false` (default true since q24) | 16 px @1080p |
+
+(`stabilizeAntiLag` was in this table at first; it is public again since the review fixes below.)
 
 Kept on purpose: every option with a review-bench row (Dennis's toggles), the triage's open shadow questions (`clampGeometry`
 608, `noiseCap` / `noiseCapSettled` / `backfacePass` / `stepTest` 679 / 926, translucency 791, `minRadius` / `floorE` /
-`terminatorAnalytic` 978, `stepTest` / `edgeBox` / `rotationStep` 1026, `stabilizeBox` / `antiLagGain` 696 / 713,
+`terminatorAnalytic` 978, `stepTest` / `edgeBox` / `rotationStep` 1026, `stabilizeBox` / `stabilizeAntiLag` 696 (the
+stabilizer's own anti-lag gain, not the temporal `antiLagGain`; restored in the review fixes), `antiLagGain` 713,
 `lightMotion` 1039), the shared-name options (`planeDistance`, `maxHistory`, `f16Rounding`, `normalThreshold` /
 `normalTest`, `timestamps`, `light`) and the cost levers (`spatialPasses`, `youngMean`, `stabilize`, `uniformFastPath`).
 
 Prune 2 checks: `p3/wgsl-check.mjs` 3739 texts, 0 differ (the constants feed the same params and variants). `tsc
 --noEmit` clean for denoiser-realtime, denoiser-three, denoiser, three-temporal, realtime-denoiser and rt-capture. No
-caller outside `docs/research` set any removed option (`sh.<name>` greps: only old results scripts, which now get the
-fixed value silently).
+caller outside `docs/research` set any removed option (`sh.<name>` greps: only old results scripts, which got the
+fixed value silently until review fix 2; they now stop with an error).
 
 **Replay byte check, both prune commits** (NVIDIA / D3D12; reference = the pre-prune HEAD at the new defaults, i.e. the
 `fast` / `candfast` replays of the defaults check; `p3/replay.sh` on frozen `src-p1` / `src-p2`, `p3/cmp.sh`):
@@ -748,7 +750,8 @@ fixed value silently).
 | golden-G2-occluder, candidate `s3b1`, after prune 2 | 64 / 64 |
 | three-knot-orbit, defaults, after prune 2 | 40 / 40 |
 
-**Option count: 71 → 41** (30 removed: 4 in prune 1, 26 in prune 2).
+**Option count: 71 → 41** (30 removed: 4 in prune 1, 26 in prune 2); **42** after the review fixes (`stabilizeAntiLag`
+restored: 29 removed, 25 in prune 2).
 
 ### Final fast scorecard at the new defaults
 
@@ -810,6 +813,124 @@ Ours is ~1.1× FFX here (0.94 vs 0.86 ms, round 3's FFX page landed in a fast cl
 - **M5 Pro cost gate** (≤ 0.6 ms at 1080p): not measured; this laptop says ~1.1× FFX.
 - Not on this machine: `sponza-move` / `bistro-move` (tracking on sun-lit moving occluders) for the candidate.
 - Old results scripts under `docs/research/rt-denoiser/results/data/**` still pass removed `sh.<option>` settings
-  (e.g. `sh.catmullRom=false`, `sh.debugStabilize`); the registry forwards them and the denoiser now ignores them, so
-  re-running those scripts reproduces the fixed value, not the old variant. SPEC.md still lists some removed option
-  names (coordinator's file).
+  (e.g. `sh.catmullRom=false`, `sh.debugStabilize`). Since review fix 2 the replay registry throws on them and the
+  example pages warn; the scripts under `results/data/s` carry a "predates the prune" header. SPEC.md still lists some
+  removed option names (coordinator's file).
+
+## Phase 3 review fixes (2026-11-29)
+
+_Agent FIX-S, spec / implementer role (no NRD / NRD-Sample code opened). The three should-fix items of the independent
+review of phase 3. Scratch `C:\dev\sprint-work\fixs` (junctions to the read-only captures, two synthetic captures,
+outputs; deleted at the end). Replays on frozen srcs (`p3/mk-src.sh`, now with `P3_WORK` for the scratch folder)._
+
+### 1. -0.0 and NaN visibility in the tile statistics (787b1e8)
+
+The review's reading holds. `rawVis` was `clamp(v, 0, 1)`; each thread keeps `tHi = max(tHi, v)` from +0.0 and the
+tile maximum `wgHi` is an `atomicMax` on the f32 bits. If a thread's `tHi` ends as -0.0 (bits 0x80000000) it beats every
+positive value, `wgHi` reads -0.0, `wgMixed` = (−0.0 > 1 − 1) = 0, and with `uniformFastPath` `uHi == 0.0` holds, so a
+tile with lit samples is taken as all 0. With the fast path off the same tile skips the normal tile and the young mean
+(wrong geometry test, not black). WGSL lets an implementation ignore the sign of zero, so both outcomes are conformant.
+
+Fix: `rawVis` = `select(0.0, min(v, 1.0), v > 0.0)` (−0.0 and NaN become +0.0, every other value is the clamp's), and
+the sign bit is masked before the bit atomics `wgHi`, `wgLoInv` and `wgMinG` (the last had the same pattern on
+`max(gAcc, 0.0)`). Both fast-path variants run this code.
+
+**Byte check at the defaults** (NVIDIA RTX 3060 Laptop, D3D12; before = 3eb8ed9's src, after = + the fix):
+
+```sh
+export P3_WORK=C:/dev/sprint-work/fixs; P=docs/research/rt-denoiser/results/data/s/p3
+bash $P/mk-src.sh before; bash $P/mk-src.sh after --wt
+node $P/neg0-check.mjs make C:/dev/sprint-work/fixs 6
+tools/gpu-lock.sh "FIX-S neg0 byte+synthetic" timeout 600 bash -c "for s in before after; do SRC=<src-\$s>
+  bash $P/replay.sh \$SRC golden-G2-occluder 16 \$s:denoiser=shadows \${s}NoFast:'denoiser=shadows&sh.uniformFastPath=false'
+  bash $P/replay.sh \$SRC three-knot-orbit 16 \$s:denoiser=shadows
+  bash $P/replay.sh \$SRC neg0-g2 6 (same two runs); bash $P/replay.sh \$SRC nan-g2 6 \$s:denoiser=shadows; done"   # 6.1 min
+bash $P/cmp.sh golden-G2-occluder before after          # and the other pairs
+node $P/neg0-check.mjs cmp C:/dev/sprint-work/fixs golden-G2-occluder/before neg0-g2/before neg0-g2/after ...
+```
+
+| pair | identical frames |
+|---|---|
+| golden-G2-occluder, defaults (fast path on), before vs after | 16 / 16 |
+| golden-G2-occluder, `uniformFastPath: false`, before vs after | 16 / 16 |
+| three-knot-orbit (moving camera), defaults, before vs after | 16 / 16 |
+
+**Synthetic check.** `p3/neg0-check.mjs make` writes the first 6 frames of golden-G2-occluder with every 0 visibility
+texel stored as -0.0 (`neg0-g2`, 549,980 texels) or every 16th one as NaN (`nan-g2`, 33,791); a correct denoiser gives
+the original capture's output on both. `neg0-check.mjs cmp` compares by bits and by value per frame. `p3/neg0-probe.mjs`
+prints what the ops do on an adapter (inputs from a storage buffer, nothing constant-folded):
+
+| adapter (`CHROME_FLAGS`) | `clamp(-0, 0, 1)` | `max(+0, -0)` | `clamp(NaN, 0, 1)` | `max(+0, NaN)` | new `rawVis(-0)` / `(NaN)` |
+|---|---|---|---|---|---|
+| NVIDIA, D3D12 (default) | +0 | +0 | 0 | 0 | +0 / +0 |
+| NVIDIA, D3D11 (`--use-webgpu-adapter=d3d11`) | +0 | +0 | 0 | 0 | +0 / +0 |
+| SwiftShader, Vulkan (`--use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader`) | +0 | **-0** | 0 | 0 | +0 / +0 |
+| Intel UHD (`--use-webgpu-power-preference=force-low-power`) | no adapter in headless Chrome (`requestAdapter` null) | | | | |
+
+So on every adapter here the old clamp already turns -0.0 into +0.0, and the old code gives the control output on the
+synthetic captures: NVIDIA D3D12, before = after = control, 6 / 6 frames on `neg0-g2` (fast path on and off) and on
+`nan-g2`. The hazard needs two things: a `max` that returns the -0.0 operand (SwiftShader does, a shipping backend) and
+a `clamp` that keeps -0.0 (not seen here; Metal is untested). To show the mechanism, the old code with `rawVis` = the
+raw load (a clamp that keeps -0.0) ran on SwiftShader, 2 frames of `neg0-g2`, against the same shader on the original
+frames:
+
+| run (SwiftShader, `neg0-g2` vs the same shader on the original frames) | frame 0 | frame 1 |
+|---|---|---|
+| old code, clamp keeping -0.0, fast path on | 54,617 px differ, 4,359 by > 0.1, in 1,173 tiles | 67,026 px, 38,064 by > 0.1, in 1,546 tiles |
+| same, fast path off | 53,704 px, 548 by > 0.1 | 60,284 px, 234 by > 0.1 |
+| same clamp, sign masks on (the atomics half of the fix only), fast on / off | identical / identical | identical / identical |
+| the fix (`src-after`), fast on / off | identical / identical | identical / identical |
+
+So the bit atomics are the whole mechanism (the masks alone remove it even with -0.0 in the shared tile), it hits both
+fast-path variants, and the fix gives the control image bit for bit. Commands: `CHROME_FLAGS="--use-webgpu-adapter=swiftshader
+--enable-unsafe-swiftshader"` before `p3/replay.sh`, 2 frames each (about 5 s a run); the emulated sources were scratch
+copies of `src-before` / `src-after` with `rawVis` = `textureLoad(...).r`.
+
+NaN: on these adapters the old clamp maps NaN to 0 before anything else sees it. Where a clamp passes NaN through, it
+lands in the shared tile: `max` / `min` drop it from `tHi` / `tLo` (the probe: `max(+0, NaN)` = 0), but the pixel's own
+value and everything computed from the 5×5 window take it (SwiftShader, the old code with a NaN-passing clamp on `nan-g2`: about 5.6 k NaN inputs per frame became 60,239 / 60,513 NaN output pixels in frames 0 / 1; the fix: identical to the control). The new `rawVis` maps NaN to 0 (the comparison
+is false), so it needs no separate guard. The translucency input T is still `clamp(t, 0, 1)` per channel; it feeds no
+bit atomic, so it was left as it is.
+
+Open: run `neg0-check.mjs make` + the replays on the M5 Pro (Metal), next to the `uniformFastPath` byte check.
+
+### 2. Unknown `sh.` settings are no longer ignored (9898d10)
+
+`tools/rt-capture` `shadowOptions()` throws on any `sh.<name>` that is neither an input switch (`sh.light`, `sh.hit`,
+`sh.dirScale`, `sh.noHistory`) nor a current option; the example pages (`realtime-shadows.html`, `realtime-gi.html`'s
+shadow view, through the new `examples/three-temporal/src/realtime/sh-options.ts`) drop it with a `console.warn` and a
+red line at the top of the page. The allow-list is written out and checked against `keyof ShadowDenoiserOptions` both
+ways with `satisfies Record<…, true>` (a missing or extra key is a compile error), not taken from
+`resolveShadowOptions()`, whose result also holds the removed names. The examples' list types against the package
+source (type-only import), so stale built `denoiser/three` types can't hide a change. Scripts under `results/data/s`
+that pass removed settings (`ablate.sh`, `round2.sh`, `round23.sh`, `round3.sh`, `round4.sh`, `session2.sh`,
+`bench.mjs`) got a one-line "predates the 2026-11-29 prune" header; they were not rewritten. Checked: a replay with `sh.catmullRom=false` stops with `shadows: unknown setting sh.catmullRom (...)`; `realtime-shadows.html?manual&sh.catmullRom=false&sh.stabilizeAntiLag=64` shows `Ignored sh.catmullRom: not a shadow denoiser option (...)` (headless Chrome, three-temporal dev server on 5307).
+
+Not changed (not this track's files), same hazard: `realtime-glass.ts` still forwards every `sh.` key; the occlusion
+mapper (`occlusion-entries.ts`) forwards every `o.<key>` / `t.<key>`; the SVGF mapper (`svgfOptions` in
+`denoisers.ts`) reads a fixed list of plain keys plus `d.` / `s.` prefixed ones, so a removed or misspelt SVGF setting
+(e.g. `momentsAlpha`, removed by P3-DR) is dropped silently and the run is the default under a variant's name.
+
+### 3. `stabilizeAntiLag` is public again; `youngMinPx` / `noiseYoung` stay fixed
+
+`stabilizeAntiLag` [64] is an option again (same default, same parameter slot), because an open tune item points at it:
+TASKS row 696 / TRIAGE 2026-11-28 "anti-lag gain" / results/M4.md §12.7 (a larger stabilizer anti-lag gain against
+`light`'s −0.19 dB, never swept at 1080p). The "kept on purpose" note above gave that item to `antiLagGain` (the
+temporal pass's gain); fixed. Not measured tonight. Option count **42**.
+
+`youngMinPx` / `noiseYoung` (TASKS row 978, "fresh pixels' noisy windows keep the one-frame noise radius"): neither is
+needed. `youngMinPx` gates the young 5×5 mean by kernel width, not the noise radius. `noiseYoung` only adds noise-radius
+weight on young pixels (saturate(noiseBlend + noiseYoung / (1 + A))) and lost at +1 (M4.md §10.3). Taking the noise
+radius away from fresh pixels is what `noiseCap` with `noiseCapSettled: false` does, both still public: it cost the
+reset windows 1.5–4.8 dB at frame 0 (SHADOWS-LOOK.md "Fixes tried"; the reason `noiseCapSettled` exists). What the row
+still asks for is a test that tells a fresh pixel's noisy window from a clean edge (SHADOWS-FOLLOWUPS.md §2): new code,
+not a removed value. So the prune question is closed; the row itself stays open as a code item (TASKS.md is the
+coordinator's file).
+
+Byte check (frozen `src-item3` = 9898d10 + this change vs `src-after`): golden-G2-occluder 16 frames at the defaults **16 / 16** identical, and with `sh.stabilizeAntiLag=64` passed explicitly 16 / 16.
+
+Also: the comment and the on-page hint on `realtime-shadows.html` said "keys 1-5"; there are 9 presets (comment "1-9",
+the hint now counts them).
+
+Type checks after each commit: `tsc --noEmit -p` denoiser-realtime, denoiser-three, denoiser, three-temporal,
+realtime-denoiser, rt-capture: 0 errors each.

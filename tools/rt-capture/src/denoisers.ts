@@ -334,7 +334,7 @@ const SHADOW_INPUT_KEYS = new Set(['sh.light', 'sh.hit', 'sh.dirScale', 'sh.noHi
 const SHADOW_OPTION_KEYS = {
   maxHistory: true, clampSigma: true, clampFloor: true, clampGeometry: true, antiLagGain: true, youngMean: true,
   planeDistance: true, radiusScale: true, minRadius: true, maxRadius: true, uniformSnap: true, snapHardPx: true,
-  rotationStep: true, stabilize: true, stabilizeBox: true, spatialPasses: true, noiseBlend: true, noiseCap: true,
+  rotationStep: true, stabilize: true, stabilizeBox: true, stabilizeAntiLag: true, spatialPasses: true, noiseBlend: true, noiseCap: true,
   noiseCapSettled: true, stepTest: true, edgeBox: true, normalThreshold: true, normalTest: true, terminatorAnalytic: true,
   floorE: true, horizonSnap: true, lightMotion: true, backfacePass: true, translucency: true, translucencyEpsilon: true,
   translucencyHistory: true, translucencyClampSigma: true, translucencyClampFloor: true, translucencyOwnGate: true,

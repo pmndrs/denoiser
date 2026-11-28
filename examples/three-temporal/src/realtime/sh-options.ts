@@ -1,13 +1,13 @@
 // `&sh.<option>=<value>` URL settings for realtimeShadows() (realtime-shadows.html, realtime-gi.html's shadow view).
-import type { RealtimeShadowsOptions } from 'denoiser/three';
-
-type ShadowOptions = NonNullable<RealtimeShadowsOptions['denoiser']>;
+// type only (erased): the package source, so the list is checked against the live options even when the built
+// denoiser/three types lag behind
+import type { ShadowDenoiserOptions as ShadowOptions } from '../../../../packages/denoiser-realtime/src/index';
 
 /** Every current ShadowDenoiser option. The compiler checks this list against the options type both ways. */
 const SHADOW_OPTION_KEYS = {
   maxHistory: true, clampSigma: true, clampFloor: true, clampGeometry: true, antiLagGain: true, youngMean: true,
   planeDistance: true, radiusScale: true, minRadius: true, maxRadius: true, uniformSnap: true, snapHardPx: true,
-  rotationStep: true, stabilize: true, stabilizeBox: true, spatialPasses: true, noiseBlend: true, noiseCap: true,
+  rotationStep: true, stabilize: true, stabilizeBox: true, stabilizeAntiLag: true, spatialPasses: true, noiseBlend: true, noiseCap: true,
   noiseCapSettled: true, stepTest: true, edgeBox: true, normalThreshold: true, normalTest: true, terminatorAnalytic: true,
   floorE: true, horizonSnap: true, lightMotion: true, backfacePass: true, translucency: true, translucencyEpsilon: true,
   translucencyHistory: true, translucencyClampSigma: true, translucencyClampFloor: true, translucencyOwnGate: true,

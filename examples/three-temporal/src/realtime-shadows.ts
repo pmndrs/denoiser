@@ -49,7 +49,7 @@ const shOptions = shOptionsFromUrl(q);
 
 type View = 'split' | 'ffx' | 'ours' | 'noisy' | 'ref';
 type Show = 'lit' | 'mask';
-/** Shadow option presets for reviewing the open shadow decisions live (Shadow options buttons, keys 1-5; ?shp=<key>). */
+/** Shadow option presets for reviewing the open shadow decisions live (Shadow options buttons, keys 1-9; ?shp=<key>). */
 const SH_PRESETS = {
   shipped: { label: 'shipped (q21 flip in)', opts: {} },
   q23: { label: 'q23: stepTest + edgeBox + rotationStep 0', opts: { stepTest: true, edgeBox: true, rotationStep: 0 } },
@@ -342,7 +342,7 @@ async function main() {
   document.querySelector('#seg-view')?.closest('.dn-group')?.insertAdjacentHTML('afterend', `
     <div class="dn-group"><span class="dn-label">Shadow options (ours)</span><div class="dn-row">
       <div class="dn-seg" id="seg-shp">${(Object.keys(SH_PRESETS) as ShPreset[]).map((k, i) => `<button data-v="${k}" aria-pressed="false" title="key ${i + 1}">${i + 1} ${SH_PRESETS[k].label}</button>`).join('')}</div>
-      <span class="hint">keys 1-5</span></div></div>
+      <span class="hint">keys 1-${Object.keys(SH_PRESETS).length}</span></div></div>
     <div class="dn-group"><span class="dn-label">Split left side</span><div class="dn-row">
       <div class="dn-seg" id="seg-shleft"><button data-v="ffx" aria-pressed="false">FFX</button><button data-v="shipped" aria-pressed="false">ours, shipped</button></div>
       <span class="hint">key L; "ours, shipped" A/Bs the selected preset against today's default</span></div></div>`);

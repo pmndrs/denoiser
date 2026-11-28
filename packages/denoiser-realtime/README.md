@@ -499,7 +499,8 @@ const out = shadows.dispatch(
 - Options (defaults). Core: `maxHistory` [15], `clampSigma` [0.4], `clampFloor` [0.05], `clampGeometry` [true]
   (normal-tested 5×5 window), `antiLagGain` [64], `planeDistance` [0.01], `radiusScale` [0.75], `minRadius` [1 px],
   `maxRadius` [48 px @1080p], `noiseBlend` [0.5], `youngMean` [0.75] (0 saves ~0.025 ms), `spatialPasses` [2],
-  `stabilize` [0.25] (0 = off: no pass, 40 B/px), `stabilizeBox` [0.05 @1080p], `uniformFastPath` [true],
+  `stabilize` [0.25] (0 = off: no pass, 40 B/px), `stabilizeBox` [0.05 @1080p], `stabilizeAntiLag` [64] (higher
+  drops the stabilizer's history sooner after a change, e.g. a light switched on), `uniformFastPath` [true],
   `timestamps` [true], `f16Rounding` ['store'], `light`.
 - Look (Dennis's decisions): `uniformSnap` ['change'; `true` snaps wherever the 5×5 samples agree, best FLIP; `false`
   never, +0.18 dB pooled on v2], `snapHardPx` [2] (crisp hard edges on a moving camera), `backfacePass` [true]
@@ -511,8 +512,9 @@ const out = shadows.dispatch(
   lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
   `normalThreshold` [0] / `normalTest` ['center'] (history normal test; passes rule 9 but gains only +0.01 dB for
   +5.8 % cost). Translucency options: below.
-- Everything else is fixed inside (phase 3 removed 30 options that lost every measurement or never moved a number:
+- Everything else is fixed inside (phase 3 removed 29 options that lost every measurement or never moved a number:
   `docs/research/rt-denoiser/tracks/s.md`, "Removed in phase 3"). Every option is documented in `src/shadow.ts`.
+  Replays and the example pages reject (or warn about) a `sh.<name>` setting that isn't one of these options.
 
 ### Calmer penumbrae (opt-in) and the fast path (2026-11-29)
 

@@ -52,16 +52,19 @@ if (mode === 'make') {
       if (!existsSync(pa)) continue;
       const a = read(pa), b = read(pb);
       const ua = new Uint32Array(a.buffer), ub = new Uint32Array(b.buffer);
-      let diff = 0, litToBlack = 0, nan = 0;
+      let bits = 0, diff = 0, big = 0, litToBlack = 0, nan = 0;
       const tiles = new Set();
       for (let i = 0; i < W * H; i++) {
         if (Number.isNaN(b[i])) nan++;
         if (ua[i] === ub[i]) continue;
+        bits++;
+        if (a[i] === b[i]) continue;   // -0.0 vs +0.0: same value
         diff++;
+        if (Math.abs(a[i] - b[i]) > 0.1) big++;
         if (a[i] > 0.5 && b[i] === 0) litToBlack++;
         tiles.add(((i / W / 8) | 0) * 1000 + (((i % W) / 8) | 0));
       }
-      rows.push(diff === 0 ? `${fd} identical` : `${fd} ${diff} px differ (${litToBlack} lit -> 0, ${nan} NaN) in ${tiles.size} 8x8 tiles`);
+      rows.push(bits === 0 ? `${fd} identical` : `${fd} ${bits} px differ in bits, ${diff} in value (${big} by > 0.1, ${litToBlack} lit -> 0, ${nan} NaN) in ${tiles.size} 8x8 tiles`);
     }
     console.log(`${run} vs ${ctl}:\n  ${rows.join('\n  ')}`);
   }

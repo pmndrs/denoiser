@@ -112,6 +112,13 @@ export interface ShadowDenoiserOptions {
    * (0.1 at 540p).
    */
   stabilizeBox?: number;
+  /**
+   * Stabilization anti-lag: the blend weight is raised to saturate(gain x the distance the 3x3 box moved the output
+   * history), so a history the box had to move by 1/stabilizeAntiLag is dropped. Default 64 (0 = off; 8 / 32 / 64 / 128
+   * measured, PROVENANCE v2.2). Kept for an open tune item: a larger gain against the lag after light changes
+   * (results/M4.md §12.7, never tried at 1080p).
+   */
+  stabilizeAntiLag?: number;
   /** Spatial passes: 0, 1 or 2. Default 2. */
   spatialPasses?: number;
   /**
@@ -279,7 +286,7 @@ const FIXED = {
   freshBoost: 0,                                   // no radius boost for young histories
   youngFrames: 8, youngTaper: 0.25, youngRadius: 2, youngMinPx: 1,   // the young-history 5x5 mean (youngMean)
   pass1Phase: 0.3819660113,                        // second pass's rotation offset, 2 - phi turns
-  stabilizeAntiLag: 64, stabilizeYoung: 0,         // stabilizer anti-lag gain; no young-history term
+  stabilizeYoung: 0,                               // no young-history term in the stabilizer
   historyShrink: 0.5,                              // radius x lerp(1, 0.5, A / maxHistory)
   maxScaleHistory: 7,                              // sample cap of the penumbra-scale estimate g (and E)
   geometryTolerance: 0.02, normalAngle: 30,        // spatial / clamp-window geometry weights
@@ -303,6 +310,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     rotationStep: o.rotationStep ?? (o.translucency ? 0.6180339887 : 0), // q23 (a); was 0.6180339887 (kept with translucency: its static-penumbra boil +6.4 %, results/DEFAULTS-2026-10-27.md)
     stabilize: o.stabilize ?? 0.25,
     stabilizeBox: o.stabilizeBox ?? 0.05,
+    stabilizeAntiLag: o.stabilizeAntiLag ?? 64,
     planeDistance: o.planeDistance ?? 0.01,
     radiusScale: o.radiusScale ?? 0.75,
     minRadius: o.minRadius ?? 1,
