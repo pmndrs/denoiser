@@ -971,7 +971,7 @@ rows removed: `svgf.outputAliasing`, `svgf.stabilizeMaxHistory`. Dev page params
   the diffuse stabilizer stays off there; but its two pair arms (`auto+ffx`, `gi1+auto`: bench `svgf-auto+ffx`, `gi1+svgf-auto`) build a `DiffuseDenoiser` / `SpecularDenoiser` without
   `remodulate`, so the `svgf-auto+ffx` diffuse side has the stabilizer on, and every SVGF arm on the defaults picks up `antiLagRobust` (diffuse temporal 0.25, specular persistence
   0.15) after `yarn build:lib`. The paper presets (`svgf`, `paper`) now pin `stabilize: false, antiLagRobust: false` explicitly (pt `e9730f7`).
-- **Old results do not reproduce under the same ids**: registry ids `svgf-auto` and `recurrent-svgfspec` now include the phase-3 defaults (diffuse `stabilize`, `antiLagRobust`, specular persistence), so any
+- **Old results do not reproduce under the same ids**: registry ids `svgf-auto` (diffuse `stabilize`, `antiLagRobust`, specular persistence) and `recurrent-svgfspec` (its SVGF specular half: persistence 0.15; its recurrent diffuse is unchanged) now include the phase-3 defaults, so any
   result cited before 2026-11-29 03:21 under those ids (phase-2 tables, the 2026-11-29 shoot-out's "A-SVGF" rows, scorecards) was made with the old defaults and will not reproduce byte for byte. To get them back run
   `svgf-auto?stabilize=false&antiLagRobust=false` (checked in the follow-up above: the outputs differ from the defaults). The pinned ids (`svgf`, `svgf-diffuse`, `svgf-specular`) pin both off in `SVGF_PINNED`.
 - **Missing JSDoc (not fixed here, `src/` is another agent's)**: `remodulate` in `svgf.ts` (line ~141) does not say that it turns the diffuse `stabilize` default off (`stabilizeOf`: diffuse, payload 'radiance', no `remodulate`).
