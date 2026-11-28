@@ -714,10 +714,13 @@ ${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i)
   return { code, entries: b.entries };
 }
 
-// ---- output stabilization (track D phase-1 experiment, option `stabilize`) --------------------------
+// ---- output stabilization (track D, option `stabilize`: D1 / D6) ----------------------------------
 
-/** Per signal: blend floor (stabilizeAlpha) and clip width in standard deviations (stabilizeClip). */
-export interface StabilizeVariant { alpha: number[]; clip: number[]; maxHistory: number[] }
+/**
+ * Per signal: blend floor (stabilizeAlpha), clip width in standard deviations (stabilizeClip), history cap
+ * (stabilizeMaxHistory) and the anti-lag lambda's gain (stabilizeAntiLagGain; 1 or absent = lambda as is).
+ */
+export interface StabilizeVariant { alpha: number[]; clip: number[]; maxHistory: number[]; lambdaGain?: number[] }
 
 /**
  * Temporal stabilization of the filtered output (track D experiment, tracks/d.md; our design after the TAA literature:
@@ -793,7 +796,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       n = min(hn + 1.0, ${k6(sv.maxHistory[i])});
       var a = max(${k6(sv.alpha[i])}, 1.0 / n);
       if ((P${i}.flags & P_ANTILAG) != 0u) {
-        let lam = antilagLambda${i}(p);
+        let lam = ${(sv.lambdaGain?.[i] ?? 1) !== 1 ? `min(1.0, ${k6(sv.lambdaGain![i])} * antilagLambda${i}(p))` : `antilagLambda${i}(p)`};
         a = mix(a, 1.0, lam);
         n = min(n, 1.0 / a);
       }

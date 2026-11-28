@@ -93,7 +93,9 @@ function resolveOcclusion(options: OcclusionDenoiserOptions): ResolvedOcclusion 
   // antiLag inherits SVGF's default 'auto': 'off' was tried as the occlusion default and reverted
   // (results/OCCLUSION-ANTILAG.md: AO contact -0.6 dB, AO flicker +15 %, SO -0.9 dB for -0.2 / -0.8 ms)
   // youngNormalPower: unmeasured on occlusion (TASKS T1 follow-ups); antiLagChroma: q26's A/B (T3) didn't cover AO / SO, and ĥ is
-  // grey. Inherited from SVGF's defaults (measured on AO / SO too): f16Rounding 'nearest' (q25), normalTest 'soft' (q31)
+  // grey. Inherited from SVGF's defaults (measured on AO / SO too): f16Rounding 'nearest' (q25), normalTest 'soft' (q31).
+  // Track D phase 2 options pass through unchanged (default off): stabilize (D6, output stabilization of ĥ) and
+  // antiLagRobust (D2; per-signal defaults: AO as diffuse, SO as specular)
   const base = { sigmaLuminance: 1.5, atrousIterations: 3, youngNormalPower: 0, antiLagChroma: false, outputAliasing: false, ...svgf, remodulate: false };
   const perSignal = signals.map((k) => resolveOptions(k === 'specular' && svgf.temporalAlpha === undefined ? { ...base, temporalAlpha: 0.3 } : base));
   return { filter, signals, o: perSignal[0], perSignal, hitDistanceScale, hitDistanceViewScale };
@@ -198,7 +200,7 @@ export class OcclusionDenoiser implements TemporalDenoiser<OcclusionInputs> {
       this.svgf = new SvgfPipeline(device, r.signals.map((k, i) => ({ kind: k, opts: r.perSignal[i] })), this.name);
       this.norm = new HitDistanceNormalizer(device, 'geo', `${this.name} normalize`, r.o.f16Rounding);
       this.norm.setCurve(r.hitDistanceScale, r.hitDistanceViewScale);
-      passes = 3 + r.o.atrousIterations + (r.o.antiLag !== 'off' ? 2 + r.o.gradientIterations : 0);
+      passes = 3 + r.o.atrousIterations + (r.o.antiLag !== 'off' ? 2 + r.o.gradientIterations : 0) + (r.o.stabilize ? 1 : 0);
     }
     const ts = r.o.timestamps;
     this.timer = ts && PassTimer.supported(device) ? new PassTimer(device, passes + 2) : undefined;

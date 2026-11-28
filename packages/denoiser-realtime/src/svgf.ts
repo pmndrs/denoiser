@@ -284,18 +284,28 @@ export interface SvgfOptions {
    */
   antiLagHistoryScale?: boolean;
   /**
-   * Track D phase-1 experiment (tracks/d.md, our design after Karis 2014 / Salvi 2016): a temporal stabilization pass on
-   * the filtered output (reprojected previous output, variance-clipped to this frame's 3x3, blended with
-   * max(stabilizeAlpha, 1 / n), flushed by the anti-lag lambda). Default false (pipeline unchanged). Payload 'radiance'
-   * without remodulate only. Structural.
+   * Output stabilization (track D, items D1 / D6; our design after Karis 2014 and Salvi 2016, tracks/d.md §5.1): one more
+   * pass after the a-trous filter re-accumulates the filtered output over time. The previous stabilized output is
+   * reprojected (same plane / normal test as the history), clipped to this frame's 3x3 neighbourhood (mean +-
+   * stabilizeClip standard deviations, YCoCg) and blended with weight max(stabilizeAlpha, 1 / n), raised toward 1 by
+   * the anti-lag lambda. The filter's own history never sees the stabilized image (no feedback loop). Cuts the boil the
+   * a-trous filter leaves on detail (still views -40…-75 % static boil in phase 1) for +1…+6 frames of lag after small
+   * light changes as measured in phase 1 (stabilizeAntiLagGain is the knob for that). Default false (pipeline
+   * unchanged). Payload 'radiance' without remodulate. Structural: a joint diffuse + specular pipeline stabilizes both
+   * signals (per-signal values below; `specular: { stabilize: false }` splits the pipeline in two). +16 B/px per signal.
    */
   stabilize?: boolean;
-  /** stabilize: blend floor of the current filtered frame. Default 0.1. Per signal. */
+  /** stabilize: blend floor of the current filtered frame (1 / the longest window). Default 0.1. Per signal. Tune list. */
   stabilizeAlpha?: number;
-  /** stabilize: clip half-width in standard deviations of the 3x3 neighbourhood (YCoCg). Default 1. Per signal. */
+  /** stabilize: clip half-width in standard deviations of the 3x3 neighbourhood (YCoCg). Default 1. Per signal. Tune list. */
   stabilizeClip?: number;
-  /** stabilize: history length cap (frames). Default 32. Per signal. */
+  /** stabilize: history length cap (frames). Default 32. Per signal. Tune list. */
   stabilizeMaxHistory?: number;
+  /**
+   * stabilize with anti-lag: the stabilizer's blend uses min(1, this x lambda) instead of lambda, so a small light change
+   * (lambda 0.1-0.3) flushes the stabilized history faster. Default 1 (as phase 1 measured). Per signal. Tune list.
+   */
+  stabilizeAntiLagGain?: number;
   /**
    * @internal Track D's D4 pass fusions (tracks/d.md, Phase 2): the anti-lag reconstruction's first two a-trous iterations
    * in one pass and its last iteration with the lambda max; the variance estimation inside a-trous iteration 0 (with
@@ -446,6 +456,7 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     stabilizeAlpha: o.stabilizeAlpha ?? 0.1,
     stabilizeClip: o.stabilizeClip ?? 1,
     stabilizeMaxHistory: o.stabilizeMaxHistory ?? 32,
+    stabilizeAntiLagGain: Math.max(0, o.stabilizeAntiLagGain ?? 1),
     passFusion: o.passFusion ?? true,
   };
 }
@@ -691,7 +702,7 @@ export class SvgfPipeline {
     if (o.stabilize) {
       if (this.sh || signals.some((s) => s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
       make('stabilize', stabilizePass(kinds, { alpha: signals.map((s) => s.opts.stabilizeAlpha), clip: signals.map((s) => s.opts.stabilizeClip),
-        maxHistory: signals.map((s) => s.opts.stabilizeMaxHistory) }));
+        maxHistory: signals.map((s) => s.opts.stabilizeMaxHistory), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain) }));
     }
     if (o.antiLag !== 'off' && this.sh) {
       make('gatrous', gradientAtrousPassV2(kinds.length));

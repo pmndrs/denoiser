@@ -461,6 +461,41 @@ export const OPTIONS: ReviewOption[] = [
     look: '1: a change must show up two frames in a row before the history drops (noise spikes ignored, one frame later on real changes).',
     where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
   },
+  {
+    id: 'svgf.stabilize', filter: 'svgf', key: 'stabilize', targets: ['gi', 'ao'],
+    radianceOnly: true,
+    values: [false, true], default: false, candidate: true, status: 'opt-in',
+    look: 'Detail under a moving or still camera: the filtered image is re-accumulated, so moldings and edges stop sparkling; check that a light change still clears quickly.',
+    where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse', note: 'the arcade columns and their capitals' },
+  },
+  {
+    id: 'svgf.stabilizeAlpha', filter: 'svgf', key: 'stabilizeAlpha', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.stabilize': [true] }, tuning: true,
+    values: [0.05, 0.1, 0.2], default: 0.1, status: 'opt-in',
+    look: 'Lower = longer stabilization window: calmer, more lag and smear.',
+    where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse' },
+  },
+  {
+    id: 'svgf.stabilizeClip', filter: 'svgf', key: 'stabilizeClip', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.stabilize': [true] }, tuning: true,
+    values: [0.5, 1, 1.5, 2], default: 1, status: 'opt-in',
+    look: 'Wider clip keeps more stabilized history: calmer, but stale light lingers after a change.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
+  },
+  {
+    id: 'svgf.stabilizeAntiLagGain', filter: 'svgf', key: 'stabilizeAntiLagGain', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.stabilize': [true], 'svgf.antiLag': ['auto'] }, tuning: true,
+    values: [1, 2, 4], default: 1, status: 'opt-in',
+    look: 'Higher flushes the stabilized image faster after small light changes (the lamp switch), at some calm.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
+  },
+  {
+    id: 'svgf.stabilizeMaxHistory', filter: 'svgf', key: 'stabilizeMaxHistory', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.stabilize': [true] }, tuning: true,
+    values: [16, 32, 64], default: 32, status: 'opt-in',
+    look: 'History cap of the stabilizer: higher is calmer on still views and slower to settle.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse' },
+  },
 ];
 
 export const DECISIONS: Decision[] = [

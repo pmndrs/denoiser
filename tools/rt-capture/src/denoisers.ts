@@ -177,7 +177,8 @@ const SVGF_NUM = ['temporalAlpha', 'momentsAlpha', 'maxHistory', 'planeDistance'
   'antiLagRadius', 'gradientIterations', 'specularHistoryScale', 'specularHistoryCurve', 'lobeFraction', 'radiusScale',
   'spatialVarianceRadius', 'spatialHistoryWeight', 'youngLuminanceWeight', 'youngNormalPower', 'antiLagGain',
   'normalSoftThreshold', 'normalSoftHistory',
-  'antiLagTemporalNoise', 'antiLagPersistence'] as const;
+  'stabilizeAlpha', 'stabilizeClip', 'stabilizeMaxHistory', 'antiLagTemporalNoise', 'antiLagPersistence',
+  'stabilizeAntiLagGain'] as const;
 const SVGF_STR = ['historyFilter', 'kernel', 'luminanceVariance', 'antiLag', 'specularNormalWeight', 'f16Rounding', 'reflectionReprojection', 'historyFallback', 'normalTest', 'historyNormal'] as const;
 
 /** SVGF options from replay / test-bed settings (`feedback=0|1`; outputs stay demodulated). */
@@ -190,6 +191,7 @@ export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOp
   if (st.antiLagChroma !== undefined) o.antiLagChroma = !['0', 'false', 'off'].includes(st.antiLagChroma);
   if (st.antiLagHistoryScale !== undefined) o.antiLagHistoryScale = !['0', 'false', 'off'].includes(st.antiLagHistoryScale);
   if (st.outputAliasing !== undefined) o.outputAliasing = !['0', 'false', 'off'].includes(st.outputAliasing);
+  if (st.stabilize !== undefined) o.stabilize = !['0', 'false', 'off'].includes(st.stabilize);
   if (st.antiLagRobust !== undefined) o.antiLagRobust = !['0', 'false', 'off'].includes(st.antiLagRobust);
   // timestamps: the package default is off since track D's D5; replays keep per-pass GPU times unless `timestamps=0`
   o.timestamps = st.timestamps !== undefined ? !['0', 'false', 'off'].includes(st.timestamps) : (o.timestamps ?? true);
