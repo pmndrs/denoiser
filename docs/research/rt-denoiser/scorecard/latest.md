@@ -1,6 +1,6 @@
 # Scorecard (latest)
 
-_Generated 2026-11-28T15:33:56.253Z by `node tools/scorecard/run.mjs` (repo 4bd4cc7, packages 4bd4cc7). GPU: NVIDIA GeForce RTX 3060 Laptop GPU (nvidia ampere). Details: [tools/scorecard/README.md](../../../../tools/scorecard/README.md)._
+_Generated 2026-11-28T19:50:03.517Z by `node tools/scorecard/run.mjs` (repo 2c1ae9d, packages b5767ae). GPU: NVIDIA GeForce RTX 3060 Laptop GPU. Details: [tools/scorecard/README.md](../../../../tools/scorecard/README.md)._
 
 Five numbers per scene and signal (TRACKS.md): **calm** = motion-compensated boil per region at stride 8 (headline) and stride 1, with the reference's own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture's reference (PSNR secondary); **lag** = frames until the error is within 10 % of its settled level after the event; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this machine.
 
@@ -40,10 +40,11 @@ rule 11: GPU lock, no other headless Chrome, 50 ms warm-up before each timed dis
 | raw 1-ray input | 0.1240 · 0.1231 · 0.3034 | 0.1440 · 0.1735 · 0.3548 | 0.0237 | 0.512/6.8% · 0.512/12.0% · 0.512/80.2% | – | 0.0904 | 16.84 | start 0 | -5.96 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0030 · 0.0106 · 0.0229 | 0.0010 · 0.0056 · 0.0140 | 0.0008 | 0.003/0.0% · 0.018/0.5% · 0.060/2.3% | – | 0.0195 | 36.39 | start 2 | -0.19 | 8.573 | 13.50 |
 | FFX (MIT port) | 0.0030 · 0.0102 · 0.0190 | 0.0007 · 0.0054 · 0.0219 | 0.0046 | 0.003/0.0% · 0.012/0.3% · 0.104/3.6% | – | 0.0480 | 28.57 | start 0 | +0.04 | 14.710 | 25.00 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0030 · 0.0106 · 0.0229 | 0.0010 · 0.0056 · 0.0140 | 0.0008 | 0.003/0.0% · 0.018/0.5% · 0.060/2.3% | – | 0.0195 | 36.39 | start 2 | -0.19 | – | – |
 | native nrd-sigma | 0.0286 · 0.0720 · 0.2535 | 0.0653 · 0.1301 · 0.2778 | 0.0239 | 0.409/1.9% · 0.512/8.2% · 0.512/59.2% | – | 0.0503 | 21.48 | start 0 | -0.98 | 1.115 † | 1.41 † |
 
-![G2-golden-occluder visibility: raw | ours | ffx | reference](crops/G2-golden-occluder-visibility.png)
-_crop strip, frame 28: raw | ours | ffx | reference_
+![G2-golden-occluder visibility: raw | ours | ffx | pkg | reference](crops/G2-golden-occluder-visibility.png)
+_crop strip, frame 28: raw | ours | ffx | pkg | reference_
 
 ### G2-golden-occluder / specular
 
@@ -53,11 +54,12 @@ _crop strip, frame 28: raw | ours | ffx | reference_
 | raw 1-ray input | 0.0320 · 0.0518 · 0.1733 | 0.0329 · 0.0568 · 0.2051 | 0.0362 | 0.162/6.4% · 0.310/8.6% · 0.512/66.4% | – | 0.0971 | 32.98 | start 0 | -1.36 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0023 · 0.0082 · 0.0444 | 0.0010 · 0.0032 · 0.0224 | 0.0057 | 0.002/0.0% · 0.014/0.2% · 0.090/5.1% | – | 0.0243 | 45.20 | start 3 | +0.03 | 38.655 | 47.40 |
 | FFX (MIT port) | 0.0017 · 0.0062 · 0.0271 | 0.0009 · 0.0021 · 0.0187 | 0.0023 | 0.003/0.0% · 0.008/0.1% · 0.092/0.9% | – | 0.0364 | 39.48 | start 0 | -0.09 | 49.619 | 59.70 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0019 · 0.0090 · 0.0496 | 0.0008 · 0.0043 · 0.0301 | 0.0078 | 0.001/0.0% · 0.016/0.3% · 0.127/8.5% | – | 0.0243 | 45.45 | start 3 | +0.02 | – | – |
 | native nrd-reblur | 0.0014 · 0.0058 · 0.0254 | 0.0002 · 0.0006 · 0.0052 | 0.0035 | 0.001/0.0% · 0.002/0.0% · 0.011/0.1% | – | 0.0381 | 40.28 | start 2 | -0.00 | 5.664 † | 5.85 † |
 | native nrd-relax | 0.0015 · 0.0066 · 0.0314 | 0.0004 · 0.0016 · 0.0113 | 0.0063 | 0.002/0.0% · 0.007/0.0% · 0.045/1.0% | – | 0.0323 | 42.20 | start 3 | -0.44 | 5.664 † | 5.85 † |
 
-![G2-golden-occluder specular: raw | ours | ffx | reference](crops/G2-golden-occluder-specular.png)
-_crop strip, frame 28: raw | ours | ffx | reference_
+![G2-golden-occluder specular: raw | ours | ffx | pkg | reference](crops/G2-golden-occluder-specular.png)
+_crop strip, frame 28: raw | ours | ffx | pkg | reference_
 
 ## G3-golden-orbit (G3): G3 Sponza orbit: diffuse + AO
 
@@ -75,11 +77,12 @@ _crop strip, frame 28: raw | ours | ffx | reference_
 | reference floor (its own noise) | 0.0157 · 0.0238 · 0.0421 | 0.0130 · 0.0180 · 0.0396 | 0.0127 |  | – | 0 | ∞ | – | 0 | – | – |
 | raw 1-ray input | 0.1277 · 0.1510 · 0.1829 | 0.1271 · 0.1583 · 0.1926 | 0.0984 | 0.501/29.7% · 0.512/34.4% · 0.512/45.8% | – | 0.5824 | 16.54 | start 0 | -55.90 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0067 · 0.0296 · 0.0511 | 0.0026 · 0.0177 · 0.0361 | 0.0119 | 0.011/0.0% · 0.078/2.2% · 0.170/5.8% | – | 0.1746 | 31.36 | start 3 | -0.53 | 43.245 | 53.50 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0041 · 0.0180 · 0.0315 | 0.0009 · 0.0101 · 0.0220 | 0.0072 | 0.004/0.0% · 0.043/0.4% · 0.105/1.6% | – | 0.1699 | 32.32 | start 2 | +0.09 | – | – |
 | native nrd-reblur | 0.0042 · 0.0118 · 0.0154 | 0.0032 · 0.0054 · 0.0062 | 0.0063 | 0.016/0.1% · 0.024/0.4% · 0.026/0.2% | – | 0.1984 | 30.59 | start 3 | -0.50 | 5.664 † | 5.85 † |
 | native nrd-relax | 0.0046 · 0.0135 · 0.0196 | 0.0039 · 0.0092 · 0.0137 | 0.0097 | 0.018/0.1% · 0.039/0.5% · 0.058/0.8% | – | 0.1746 | 32.50 | start 3 | +1.59 | 5.664 † | 5.85 † |
 
-![G3-golden-orbit diffuse: raw | ours | reference](crops/G3-golden-orbit-diffuse.png)
-_crop strip, frame 28: raw | ours | reference_
+![G3-golden-orbit diffuse: raw | ours | pkg | reference](crops/G3-golden-orbit-diffuse.png)
+_crop strip, frame 28: raw | ours | pkg | reference_
 
 ### G3-golden-orbit / ao
 
@@ -88,10 +91,11 @@ _crop strip, frame 28: raw | ours | reference_
 | reference floor (its own noise) | 0.0072 · 0.0202 · 0.0592 | 0.0063 · 0.0159 · 0.0544 | 0.0085 |  | – | 0 | ∞ | – | 0 | – | – |
 | raw 1-ray input | 0.1401 · 0.1580 · 0.2252 | 0.1405 · 0.1623 · 0.2297 | 0.1471 | 0.439/68.7% · 0.489/72.3% · 0.512/77.4% | – | 0.3751 | 13.37 | start 0 | -6.24 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0054 · 0.0217 · 0.0574 | 0.0027 · 0.0153 · 0.0496 | 0.0084 | 0.008/0.0% · 0.067/0.9% · 0.223/8.5% | – | 0.0616 | 30.59 | start 2 | +0.14 | 16.732 | 22.00 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0037 · 0.0182 · 0.0475 | 0.0019 · 0.0131 · 0.0418 | 0.0074 | 0.004/0.0% · 0.060/0.4% · 0.188/4.5% | – | 0.0624 | 30.54 | start 2 | -0.00 | – | – |
 | native nrd-reblur-occlusion | 0.0279 · 0.0411 · 0.0587 | 0.0273 · 0.0384 · 0.0529 | 0.0324 | 0.140/6.0% · 0.196/7.2% · 0.263/9.1% | – | 0.2430 | 16.70 | start 2 | +15.23 | 5.664 † | 5.85 † |
 
-![G3-golden-orbit ao: raw | ours | reference](crops/G3-golden-orbit-ao.png)
-_crop strip, frame 28: raw | ours | reference_
+![G3-golden-orbit ao: raw | ours | pkg | reference](crops/G3-golden-orbit-ao.png)
+_crop strip, frame 28: raw | ours | pkg | reference_
 
 ## G4-golden-pan-light-on (G4): G4 Bistro pan + light switching on
 
@@ -109,11 +113,12 @@ _crop strip, frame 28: raw | ours | reference_
 | reference floor (its own noise) | 0.1008 · 0.1007 · 0.1227 | 0.0148 · 0.0289 · 0.0856 | 0.0422 |  | – | 0 | ∞ | – | 0 | – | – |
 | raw 1-ray input | 0.2384 · 0.2479 · 0.2489 | 0.2178 · 0.2237 · 0.2362 | 0.2264 | 0.512/83.7% · 0.512/77.0% · 0.512/69.9% | – | 0.7684 | 13.13 | start 0, light 0 | -76.36 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0688 · 0.0802 · 0.0945 | 0.0043 · 0.0315 · 0.0616 | 0.0306 | 0.012/0.0% · 0.141/5.5% · 0.249/11.2% | – | 0.1747 | 26.18 | start 1, light 9 | -2.74 | 43.245 | 53.50 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0929 · 0.0923 · 0.1074 | 0.0027 · 0.0204 · 0.0643 | 0.0326 | 0.005/0.0% · 0.093/1.7% · 0.208/5.0% | – | 0.1588 | 29.12 | start 1, light 4 | +0.64 | – | – |
 | native nrd-reblur | 0.0756 · 0.0863 · 0.0892 | 0.0114 · 0.0481 · 0.0692 | 0.0532 | 0.045/1.3% · 0.212/14.4% · 0.268/13.1% | – | 0.2188 | 23.60 | start 2, light 10 | -3.61 | 5.664 † | 5.85 † |
 | native nrd-relax | 0.0784 · 0.0821 · 0.0900 | 0.0081 · 0.0271 · 0.0597 | 0.0390 | 0.030/0.4% · 0.110/5.7% · 0.213/8.5% | – | 0.1852 | 26.20 | start 0, light 11 | +0.39 | 5.664 † | 5.85 † |
 
-![G4-golden-pan-light-on diffuse: raw | ours | reference](crops/G4-golden-pan-light-on-diffuse.png)
-_crop strip, frame 28: raw | ours | reference_
+![G4-golden-pan-light-on diffuse: raw | ours | pkg | reference](crops/G4-golden-pan-light-on-diffuse.png)
+_crop strip, frame 28: raw | ours | pkg | reference_
 
 ### G4-golden-pan-light-on / visibility
 
@@ -123,9 +128,10 @@ _crop strip, frame 28: raw | ours | reference_
 | raw 1-ray input | 0.1073 · 0.1147 · 0.3261 | 0.1019 · 0.0989 · 0.3173 | 0.1078 | 0.512/10.5% · 0.494/5.9% · 0.512/58.8% | – | 0.0921 | 17.14 | start 0, light 3 | -6.12 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0130 · 0.0742 · 0.1659 | 0.0083 · 0.0531 · 0.1499 | 0.0342 | 0.016/0.1% · 0.266/2.1% · 0.512/9.7% | – | 0.0615 | 23.43 | start 0, light 11 | +1.49 | 8.573 | 13.50 |
 | FFX (MIT port) | 0.0104 · 0.0447 · 0.0771 | 0.0055 · 0.0267 · 0.0708 | 0.0313 | 0.010/0.2% · 0.121/2.2% · 0.347/4.0% | – | 0.1665 | 18.41 | start 0, light 9 | +6.34 | 14.710 | 25.00 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0130 · 0.0742 · 0.1659 | 0.0083 · 0.0531 · 0.1499 | 0.0342 | 0.016/0.1% · 0.266/2.1% · 0.512/9.7% | – | 0.0615 | 23.43 | start 0, light 11 | +1.49 | – | – |
 
-![G4-golden-pan-light-on visibility: raw | ours | ffx | reference](crops/G4-golden-pan-light-on-visibility.png)
-_crop strip, frame 28: raw | ours | ffx | reference_
+![G4-golden-pan-light-on visibility: raw | ours | ffx | pkg | reference](crops/G4-golden-pan-light-on-visibility.png)
+_crop strip, frame 28: raw | ours | ffx | pkg | reference_
 
 ## G5-golden-turntable (G5): G5 turntable: diffuse + specular
 
@@ -142,11 +148,12 @@ _crop strip, frame 28: raw | ours | ffx | reference_
 | reference floor (its own noise) | 0.0026 · 0.0171 · 0.1480 | 0.0022 · 0.0141 · 0.1171 | 0.0111 |  | 0.0003 / 0.0010 / 0.0008 | 0 | ∞ | – | 0 | – | – |
 | raw 1-ray input | 0.1129 · 0.1023 · 0.2197 | 0.1115 · 0.1034 · 0.2067 | 0.1309 | 0.358/71.9% · 0.334/68.2% · 0.508/61.2% | – | 0.2446 | 21.13 | start 0 | -6.61 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0016 · 0.0124 · 0.1026 | 0.0008 · 0.0096 · 0.0761 | 0.0122 | 0.002/0.0% · 0.027/0.4% · 0.306/12.6% | – | 0.0318 | 37.97 | start 1 | +0.06 | 43.245 | 53.50 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0013 · 0.0084 · 0.0725 | 0.0006 · 0.0061 · 0.0516 | 0.0071 | 0.001/0.0% · 0.012/0.1% · 0.268/4.5% | – | 0.0330 | 37.64 | start 0 | +0.05 | – | – |
 | native nrd-reblur | 0.0010 · 0.0045 · 0.0238 | 0.0002 · 0.0014 · 0.0101 | 0.0045 | 0.001/0.0% · 0.003/0.0% · 0.046/0.3% | – | 0.0405 | 35.99 | start 2 | -0.00 | 5.664 † | 5.85 † |
 | native nrd-relax | 0.0010 · 0.0040 · 0.0245 | 0.0003 · 0.0021 · 0.0137 | 0.0055 | 0.002/0.0% · 0.008/0.0% · 0.054/0.5% | – | 0.0356 | 36.90 | start 0 | +0.20 | 5.664 † | 5.85 † |
 
-![G5-golden-turntable diffuse: raw | ours | reference](crops/G5-golden-turntable-diffuse.png)
-_crop strip, frame 28: raw | ours | reference_
+![G5-golden-turntable diffuse: raw | ours | pkg | reference](crops/G5-golden-turntable-diffuse.png)
+_crop strip, frame 28: raw | ours | pkg | reference_
 
 ### G5-golden-turntable / specular
 
@@ -156,11 +163,12 @@ _crop strip, frame 28: raw | ours | reference_
 | raw 1-ray input | 0.0150 · 0.0333 · 0.1120 | 0.0197 · 0.0412 · 0.0840 | 0.0225 | 0.062/13.5% · 0.104/39.6% · 0.292/41.3% | – | 0.2063 | 35.54 | start 0 | -1.42 | 0.000 | 0.00 |
 | ours (shipped defaults) | 0.0021 · 0.0089 · 0.0693 | 0.0005 · 0.0054 · 0.0337 | 0.0039 | 0.001/0.0% · 0.011/0.0% · 0.163/2.3% | – | 0.0385 | 47.49 | start 0 | +0.07 | 38.655 | 47.40 |
 | FFX (MIT port) | 0.0027 · 0.0061 · 0.0540 | 0.0006 · 0.0030 · 0.0224 | 0.0045 | 0.002/0.0% · 0.007/0.0% · 0.100/1.8% | – | 0.0557 | 43.08 | start 0 | -0.47 | 49.619 | 59.70 |
+| package defaults (svgf-auto, occlusion-svgf-auto, shadows) | 0.0023 · 0.0093 · 0.0731 | 0.0005 · 0.0056 · 0.0354 | 0.0041 | 0.001/0.0% · 0.012/0.1% · 0.168/2.7% | – | 0.0363 | 49.16 | start 16 | -0.08 | – | – |
 | native nrd-reblur | 0.0034 · 0.0051 · 0.0389 | 0.0002 · 0.0020 · 0.0089 | 0.0017 | 0.001/0.0% · 0.003/0.0% · 0.035/0.2% | – | 0.0549 | 42.31 | start 0 | -0.06 | 5.664 † | 5.85 † |
 | native nrd-relax | 0.0033 · 0.0055 · 0.0440 | 0.0003 · 0.0023 · 0.0101 | 0.0026 | 0.001/0.0% · 0.005/0.0% · 0.045/0.1% | – | 0.0456 | 43.71 | start 3 | +0.07 | 5.664 † | 5.85 † |
 
-![G5-golden-turntable specular: raw | ours | ffx | reference](crops/G5-golden-turntable-specular.png)
-_crop strip, frame 28: raw | ours | ffx | reference_
+![G5-golden-turntable specular: raw | ours | ffx | pkg | reference](crops/G5-golden-turntable-specular.png)
+_crop strip, frame 28: raw | ours | ffx | pkg | reference_
 
 ## Notes
 
