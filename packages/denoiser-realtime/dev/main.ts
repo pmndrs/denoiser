@@ -15,7 +15,7 @@
 //   specularFilter=svgf|recurrent (signal=both with filter=recurrent: specular's filter;
 //   default both signals recurrent, as DiffuseSpecularDenoiser({ filter: 'recurrent' }) since 6be4f23;
 //   svgf = recurrent diffuse + SVGF specular with this page's SVGF options, e.g. &antiLag=auto)
-//   SH (M7, diffuse): payload=sh  resolve=none|fused  sharpen=0..1  guard=k  enc=normal-exact|textbook
+//   SH (M7, diffuse): payload=sh  resolve=none|fused  sharpen=0..1
 //   bumps=deg (detail-normal bumps on floor + wall; the reference is the irradiance at the
 //   detail normal)  dirs=1 (directional diffuse samples; on with payload=sh or bumps)
 //   guideNormal=geom|detail (the filter's guides.normal; SH always filters with geom)
@@ -135,10 +135,6 @@ async function main() {
     ...(q.get('payload') === 'sh' ? { payload: 'sh' as const } : {}),
     ...(q.has('resolve') ? { resolve: q.get('resolve') as 'none' | 'fused' } : {}),
     ...(q.has('sharpen') ? { shSharpen: num('sharpen', 0) } : {}),
-    ...(q.has('guard') ? { shGuard: num('guard', 1) } : {}),
-    ...(q.has('enc') ? { shEncoding: q.get('enc') as 'normal-exact' | 'textbook' } : {}),
-    ...(q.has('lightSharp') ? { shLightSharpness: num('lightSharp', 8) } : {}),
-    ...(q.has('specRatio') ? { shSpecularRatio: q.get('specRatio') as 'sg' | 'l1' } : {}),
     ...(q.has('ping') ? { shPingPacking: q.get('ping') as 'f16' | 'u8' } : {}),
     ...(q.has('maxRatio') ? { shMaxRatio: num('maxRatio', 4) } : {}),
     ...(q.has('fadeR') ? { shFadeRoughness: num('fadeR', 0.2) } : {}),

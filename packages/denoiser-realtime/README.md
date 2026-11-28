@@ -693,10 +693,10 @@ const rgb = gi.dispatch(
   `shResolveSpecular(p, nDetail, nGuide, view, roughness, lightSharp, rhoMax, fadeR)`), e.g.
   to light any BSDF with the payload.
 - **Options.** `shSharpen` (1 since review target 5, was 0.75; diffuse resolve: blend toward ambient + one extracted light; SPEC said 0),
-  `shGuard` (1, ringing guard on |b|), `shEncoding` ('normal-exact' | 'textbook'); specular:
-  `shSpecularRatio` ('sg' | 'l1'), `shLightSharpness` (2), `shMaxRatio` (4), `shFadeRoughness` (0.2);
-  `shPingPacking` ('f16' | 'u8'); `shDetailNormalPower` (0 = off; opt-in, Dennis q27 (b), 2026-10-27; below) and
-  `shDetailNormalStride` (1: apply it only in à-trous iterations with at least this stride; measured worse).
+  specular: `shMaxRatio` (4), `shFadeRoughness` (0.2); `shPingPacking` ('f16' | 'u8'); `shDetailNormalPower` (0 = off;
+  opt-in, Dennis q27 (b), 2026-10-27; below). Removed in phase 3 (they lost every comparison, results/M7.md, T5):
+  `shGuard` (now fixed at 1), `shEncoding` ('normal-exact' only), `shSpecularRatio` ('sg' only), `shLightSharpness` (2),
+  `shDetailNormalStride` (1).
 - **Opt-in: `shDetailNormalPower`** (review target 5, results `T5-normal-detail.md` §3, §5). What it does: an extra spatial
   weight max(0, n_d·n_d')^p on the **detail** normals in the variance and à-trous passes, so a pixel's payload is
   averaged mostly with payloads sampled around similar hemispheres (extrapolating an L1 payload to a far-off normal is

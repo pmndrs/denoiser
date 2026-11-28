@@ -16,7 +16,6 @@ import {
   gradientCreatePassV2, gradientLambdaPassV2, type GradientVariant,
 } from './shaders/gradient';
 import { gradientCreatePassSh } from './shaders/sh-gradient';
-import { SH_PACK_NEAREST, SH_PACK_TRUNCATE, type ShEncoding } from './shaders/sh';
 import { withF16Rounding, type F16Rounding } from './f16';
 import { atrousPassSh, P_SH_OFFSET, temporalPassSh, variancePassSh, type ShInputForm, type ShResolve } from './shaders/svgf-sh';
 import {
@@ -179,16 +178,6 @@ export interface SvgfOptions {
    */
   shDetailNormalPower?: number;
   /**
-   * SH, with shDetailNormalPower (review target 5): the detail-normal weight applies only in a-trous iterations whose
-   * stride is at least this many pixels (1, default: every iteration and the young-history variance estimate; 4: the
-   * wide iterations only, where the footprint spans whole bumps).
-   */
-  shDetailNormalStride?: number;
-  /** SH: per-sample encoding (SPEC M7-2). Default 'normal-exact' (exact at the sampling normal); 'textbook' is the cosine-sampled projection with a 0.1 cosine floor. Structural. */
-  shEncoding?: ShEncoding;
-  /** SH: ringing guard k on |b| relative to Y at the guide normal (SPEC M7-8). Default 1. */
-  shGuard?: number;
-  /**
    * SH: sharpening s in [0, 1] of the fused diffuse resolve (SPEC M7-9). Default 1 since review target 5 (bump
    * contrast +0.06…+0.08, FLIP −0.1…−1.9 %, rule 9 passed; results/T5-normal-detail.md); was 0.75 (results/M7.md).
    */
@@ -199,8 +188,6 @@ export interface SvgfOptions {
    * Default 'f16'. Structural.
    */
   shPingPacking?: 'f16' | 'u8';
-  /** @internal Test only: f16 packing rounds toward zero (as rgba16float stores do on Metal), for the plain-vs-SH regression. */
-  shPackTruncate?: boolean;
   /**
    * Rounding of values written to the rgba16float textures (history, à-trous ping-pong, output): 'nearest' rounds to
    * nearest-even before every store (src/f16.ts), 'store' leaves it to the platform (Metal truncates toward zero: every
@@ -283,14 +270,8 @@ export interface SvgfOptions {
 
 /** Specular SH resolve settings (SPEC M7-10, all tune guesses). */
 export interface SpecularShOptions {
-  /**
-   * Detail / guide ratio of the fused specular resolve: 'sg' (SPEC M7-10: ambient + one SG
-   * light from the payload, responses of SG-approximated GGX lobes) or 'l1' (the payload
-   * itself at the two lobes' dominant directions). Default 'sg'.
-   */
-  shSpecularRatio?: 'sg' | 'l1';
-  /** Sharpness of the SG light extracted from the payload ('sg'). Default 2 (SPEC: 8; 2 was best of 2 / 8 / 32 on both test scenes). */
-  shLightSharpness?: number;
+  // the detail / guide ratio is SPEC M7-10's 'sg' form (ambient + one SG light of sharpness 2 from the payload); the
+  // 'l1' form and the sharpness were options until phase 3 (results/M7.md §5: 'sg' at 2 best of 2 / 8 / 32, 'l1' lower)
   /** Clamp of the detail / guide lobe-response ratio. Default 4. */
   shMaxRatio?: number;
   /** Roughness below which the ratio fades to 1 (fully faded at half of it). Default 0.2. */
@@ -394,16 +375,10 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // default since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
     payload: o.payload ?? 'radiance',
     resolve: o.resolve ?? 'auto',
-    shSpecularRatio: o.shSpecularRatio ?? 'sg',
-    shLightSharpness: o.shLightSharpness ?? 2,
     shMaxRatio: o.shMaxRatio ?? 4,
     shFadeRoughness: o.shFadeRoughness ?? 0.2,
-    shEncoding: o.shEncoding ?? 'normal-exact',
-    shGuard: o.shGuard ?? 1,
     shDetailNormalPower: Math.max(0, o.shDetailNormalPower ?? 0),
-    shDetailNormalStride: Math.max(1, o.shDetailNormalStride ?? 1),
     shSharpen: o.shSharpen ?? 1, // T5 (results/T5-normal-detail.md): 1 passed rule 9 (was 0.75)
-    shPackTruncate: o.shPackTruncate ?? false,
     f16Rounding: o.f16Rounding ?? (o.payload === 'sh' ? 'store' : 'nearest'), // q25 (a); SH unmeasured
     shPingPacking: o.shPingPacking ?? 'f16',
     specularHistoryScale: o.specularHistoryScale ?? 1,
@@ -516,7 +491,7 @@ class SignalState {
 /** Options that change the pass structure: signals in one pipeline must agree on these. */
 export function structuralKey(o: ResolvedOptions) {
   const k: (string | number | boolean)[] = [o.atrousIterations, o.kernel, o.antiLag];
-  if (o.payload !== 'radiance') k.push(o.payload, o.shEncoding, o.shPackTruncate, o.shPingPacking);
+  if (o.payload !== 'radiance') k.push(o.payload, o.shPingPacking);
   if (o.f16Rounding !== 'store') k.push(o.f16Rounding);
   if (o.historyFallback !== '3x3') k.push(`fb-${o.historyFallback}`);
   if (o.antiLagChroma) k.push('alc');
@@ -579,8 +554,7 @@ export class SvgfPipeline {
       this.iterParams.push(b);
     }
     const make = (name: string, def0: PassDef) => {
-      const def1 = o.shPackTruncate ? { ...def0, code: def0.code.replace(SH_PACK_NEAREST, SH_PACK_TRUNCATE) } : def0;
-      const def = o.f16Rounding !== 'store' ? { ...def1, code: withF16Rounding(def1.code, o.f16Rounding) } : def1;
+      const def = o.f16Rounding !== 'store' ? { ...def0, code: withF16Rounding(def0.code, o.f16Rounding) } : def0;
       this.defs[name] = def;
       this.layouts[name] = makeLayout(d, `${label} ${name}`, def.entries.map((e) => e.kind));
       this.pipes[name] = makePipeline(d, `${label} ${name}`, def.code, this.layouts[name]);
@@ -688,8 +662,8 @@ export class SvgfPipeline {
     const key = `${base}_${forms.join('_')}`;
     if (!this.pipes[key]) {
       const o = this.opts;
-      this.make(key, base === 'temporal' ? temporalPassSh(this.kinds, forms, o.shEncoding)
-        : gradientCreatePassSh(this.kinds, o.antiLag === 'gradient', forms, o.shEncoding));
+      this.make(key, base === 'temporal' ? temporalPassSh(this.kinds, forms)
+        : gradientCreatePassSh(this.kinds, o.antiLag === 'gradient', forms));
     }
     return key;
   }
@@ -762,10 +736,12 @@ export class SvgfPipeline {
     i32[20] = o.spatialVarianceRadius >= 0 ? o.spatialVarianceRadius
       : this.opts.antiLag !== 'off' && s.kind === 'specular' ? 1 : 3;
     if (this.sh) {
-      f[P_SH_OFFSET] = o.shGuard; f[P_SH_OFFSET + 1] = o.shSharpen;
-      f[P_SH_OFFSET + 3] = o.shSpecularRatio === 'l1' ? 0 : Math.max(o.shLightSharpness, 1e-3); f[P_SH_OFFSET + 4] = o.shMaxRatio; f[P_SH_OFFSET + 5] = o.shFadeRoughness;
+      f[P_SH_OFFSET] = 1;   // ringing guard k (SPEC M7-8; the option shGuard was removed in phase 3: k >= 1 identical, 0.5 lost)
+      f[P_SH_OFFSET + 1] = o.shSharpen;
+      f[P_SH_OFFSET + 3] = 2;   // SG light sharpness ('sg' ratio; shSpecularRatio / shLightSharpness removed in phase 3: 2 best of 2 / 8 / 32, 'l1' lost)
+      f[P_SH_OFFSET + 4] = o.shMaxRatio; f[P_SH_OFFSET + 5] = o.shFadeRoughness;
       // review target 5: youngNormalPower (Params.shPad) and shDetailNormalPower (shDetailPow), read only by the variants
-      f[P_SH_OFFSET + 6] = o.youngNormalPower; f[P_SH_OFFSET + 7] = o.shDetailNormalPower; f[P_SH_OFFSET + 8] = o.shDetailNormalStride;
+      f[P_SH_OFFSET + 6] = o.youngNormalPower; f[P_SH_OFFSET + 7] = o.shDetailNormalPower; f[P_SH_OFFSET + 8] = 1;   // detail weight in every iteration (shDetailNormalStride removed in phase 3)
     }
     this.device.queue.writeBuffer(s.params, 0, f);
   }

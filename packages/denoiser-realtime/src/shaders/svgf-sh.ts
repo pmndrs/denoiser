@@ -13,7 +13,7 @@
 // plus shaders/sh.ts for the payload. Per-pass changes: SPEC M7-7 (our design).
 import { Bindings, type PassDef } from './bindings';
 import { FRAME_WGSL, REPROJECT_WGSL } from './common';
-import { SH_CORE_WGSL, SH_PACK64_WGSL, SH_RESOLVE_CORE_WGSL, shEncodeWgsl, type ShEncoding } from './sh';
+import { SH_CORE_WGSL, SH_PACK64_WGSL, SH_RESOLVE_CORE_WGSL, shEncodeWgsl } from './sh';
 import {
   antilagWgsl, B3, baseBindings, capWgsl, f32s, header, PARAMS_STRUCT, weightsWgsl, type AtrousVariant, type SignalKind,
 } from './svgf';
@@ -138,7 +138,7 @@ fn loadCur${i}(p: vec2i, v: vec3f, rough: f32) -> SH {
 
 // ---- temporal accumulation ------------------------------------------------------
 
-export function temporalPassSh(kinds: SignalKind[], forms: ShInputForm[], enc: ShEncoding): PassDef {
+export function temporalPassSh(kinds: SignalKind[], forms: ShInputForm[]): PassDef {
   const b = new Bindings();
   b.uniform('F', 'Frame');
   kinds.forEach((_, i) => b.uniform(`P${i}`, 'Params'));
@@ -227,7 +227,7 @@ ${PARAMS_STRUCT_SH}
 ${b.wgsl}
 ${REPROJECT_WGSL}
 ${SH_CORE_WGSL}
-${shEncodeWgsl(enc)}
+${shEncodeWgsl()}
 ${VIEW_DIR_WGSL}
 ${kinds.map((k, i) => capWgsl(k, i) + antilagWgsl(i) + shDirWgsl(k, i) + shLoaderWgsl(forms[i], i)).join('\n')}
 
