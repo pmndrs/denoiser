@@ -1060,187 +1060,16 @@ export interface AtrousVariant {
   tile?: number;
   /** The signals share sigmaZ: compute the depth weight once per tap (signal 0's) for all of them. */
   sharedDepth?: boolean;
-  /**
-   * D4 (track D phase 2): this pass also does the variance estimation (variancePass with `tile`, these young flags), so
-   * iteration 0 reads no ping-pong texture: the workgroup computes the variance output of its 10x10 tap tile into
-   * workgroup memory, rounded as the f16 store would have (needs f16Rounding 'nearest'), then filters. Needs `tile` 1.
-   */
-  fuseVariance?: { youngFlag?: boolean[] };
-}
-
-// ---- D4: variance estimation fused into a-trous iteration 0 (track D phase 2) ------------------------------------
-//
-// variancePass (tile) writes the ping-pong texture that a-trous iteration 0 (tile 1) loads as its 10x10 tap tile. Fused,
-// each 8x8 workgroup computes the variance output of those 100 texels itself (the 64 pixels plus a one-pixel border,
-// 1.56x the variance work) and keeps it in workgroup memory, rounded as the rgba16float store rounds under f16Rounding
-// 'nearest' (rn16_4, src/f16.ts). The arithmetic per texel is variancePass's (tiled form, expression for expression; its
-// edge-stopping functions are emitted again under a v_ prefix because the a-trous copies may differ for young pixels),
-// and the variance tile (16x16: the 10x10 plus up to 3 texels) also holds the geometry the a-trous taps read.
-
-/** Side of the fused variance / geometry tile: the 10x10 tap tile plus the largest young-history radius (3) per side. */
-const FUSED_W = 16;
-
-/** Workgroup memory and helpers of the fused variance + a-trous 0 pass (AtrousVariant.fuseVariance). */
-function fusedVarianceWgsl(kinds: SignalKind[], fv: { youngFlag?: boolean[] }): string {
-  const I = kinds.map((_, i) => i);
-  const anySpec = kinds.includes('specular');
-  const N = FUSED_W * FUSED_W;
-  const vWeights = kinds.map((k, i) => weightsWgsl(k, i).replace(/\b(wDepth|wNormal|wSpec|wGeoZ|wGeo|setCenter|cosLimit)(\d+)\b/g, 'v_$1$2')).join('\n');
-  return /* wgsl */ `
-// variance edge stops (variancePass's, renamed: the a-trous copies above may relax the normal power for young pixels)
-${vWeights}
-var<workgroup> vZ: array<f32, ${N}>;
-var<workgroup> vN: array<vec3f, ${N}>;
-${anySpec ? `var<workgroup> vR: array<u32, ${N}>;   // roughness byte, decoded at use as geoTap does` : ''}
-${I.map((i) => `var<workgroup> vA${i}: array<vec2u, ${N}>;   // accum rgb, 2 x pack2x16float (exact for rgba16float)
-var<workgroup> vM${i}: array<vec2f, ${N}>;
-var<workgroup> tC${i}: array<vec2u, 100>;   // the variance output of the 10x10 tap tile, as the ping-pong would hold it`).join('\n')}
-var<workgroup> vMaxR: atomic<u32>;${fv.youngFlag?.some(Boolean) ? `
-var<workgroup> vYoung: atomic<u32>;` : ''}
-var<workgroup> vR0: u32;
-fn tileGeo(k: i32) -> Geo {
-  var g: Geo;
-  g.z = vZ[k];
-  g.n = vN[k];
-  g.rough = ${anySpec ? 'f32(vR[k]) / 255.0' : '0.0'};
-  g.grad = vec2f(0.0);
-  return g;
-}
-${I.map((i) => `fn tileC${i}(k: i32) -> vec4f { let c = tC${i}[k]; return vec4f(unpack2x16float(c.x), unpack2x16float(c.y)); }`).join('\n')}`;
-}
-
-/**
- * Prologue of the fused pass: variance outputs of the 10x10 tap tile (entries e = li and li + 64 < 100 per thread), then
- * the a-trous centre (p, g, cg, ci, c<i>) as the tiled a-trous prologue leaves them.
- */
-function fusedVariancePrologue(kinds: SignalKind[], fv: { youngFlag?: boolean[] }): string {
-  const I = kinds.map((_, i) => i);
-  const anySpec = kinds.includes('specular');
-  const W = FUSED_W;
-  const yf = !!fv.youngFlag?.some(Boolean);
-  // variancePass's centre(), per entry e (suffix _e); setCenter is called again right before that entry's loop
-  const centre = (e: number) => I.map((i) => /* wgsl */ `
-  let a${i}_${e} = textureLoad(accumCur${i}, pc_${e}, 0);
-  let m${i}_${e} = textureLoad(momentsCur${i}, pc_${e}, 0).rg;
-  var varT${i}_${e} = max(0.0, m${i}_${e}.y - m${i}_${e}.x * m${i}_${e}.x);
-  if ((P${i}.flags & P_VAR_OF_MEAN) != 0u) { varT${i}_${e} *= max(P${i}.alpha / (2.0 - P${i}.alpha), 1.0 / max(a${i}_${e}.a, 1.0)); }
-  let t${i}_${e} = clamp((a${i}_${e}.a - 1.0) / max(P${i}.rampFrames - 1.0, 1e-3), 0.0, 1.0);
-  let rad${i}_${e} = min(select(select(2, 3, a${i}_${e}.a < 2.0), 0, t${i}_${e} >= 1.0), P${i}.varRadius);`).join('');
-  const entry = (e: number) => /* wgsl */ `
-  let l_${e} = vec2i(i32(e_${e}) % 10, i32(e_${e}) / 10);
-  let pc_${e} = clampPix(o10 + l_${e});
-  let g_${e} = geoCenter(pc_${e});${centre(e)}
-  let r_${e} = select(0, max(${I.map((i) => `rad${i}_${e}`).join(', ')}${kinds.length === 1 ? ', 0' : ''}), g_${e}.z > 0.0);
-  atomicMax(&vMaxR, u32(r_${e}));${yf ? `
-  // the young flag covers this workgroup's own 8x8 pixels (as the separate variance pass's)
-  if (l_${e}.x >= 1 && l_${e}.y >= 1 && l_${e}.x <= 8 && l_${e}.y <= 8 && inside(o10 + l_${e}) && g_${e}.z > 0.0
-      && (${I.filter((i) => fv.youngFlag?.[i]).map((i) => `t${i}_${e} < 1.0`).join(' || ')})) { atomicOr(&vYoung, 1u); }` : ''}`;
-  // variancePass's loop and output for entry e, into tC<i>[e]
-  const estimate = (e: number) => /* wgsl */ `
-  {
-    let g = g_${e};
-    let p = pc_${e};
-    ${I.map((i) => `v_setCenter${i}(g);
-    var sc${i} = a${i}_${e}.rgb;
-    var sm${i} = m${i}_${e};
-    var sw${i} = 1.0;`).join('\n    ')}
-    let c0i = (p.y - o16.y) * ${W} + (p.x - o16.x);
-    let r = r_${e};
-    for (var dy = -r; dy <= r; dy++) {
-      for (var dx = -r; dx <= r; dx++) {
-        if (dx == 0 && dy == 0) { continue; }
-        let q = p + vec2i(dx, dy);
-        if (!inside(q)) { continue; }
-        let tq = c0i + dy * ${W} + dx;
-        let gq = tileGeo(tq);
-        if (gq.z <= 0.0) { continue; }
-        let off = vec2f(f32(dx), f32(dy));
-        let ring = max(abs(dx), abs(dy));
-        ${I.map((i) => /* wgsl */ `
-        if (ring <= rad${i}_${e}) {
-          let w = v_wGeo${i}(g, gq, off);
-          let aq = vA${i}[tq];
-          sc${i} += vec3f(unpack2x16float(aq.x), unpack2x16float(aq.y).x) * w;
-          sm${i} += vM${i}[tq] * w;
-          sw${i} += w;
-        }`).join('')}
-      }
-    }
-    ${I.map((i) => /* wgsl */ `
-    {
-      var o = vec4f(0.0);
-      if (g.z > 0.0) {
-        if (t${i}_${e} >= 1.0) {
-          o = vec4f(a${i}_${e}.rgb, sqrt(varT${i}_${e}));
-        } else {
-          let c = sc${i} / sw${i};
-          let m = sm${i} / sw${i};
-          let varS = (1.0 + P${i}.varBoost * max(0.0, 1.0 - a${i}_${e}.a / P${i}.rampFrames)) * max(0.0, m.y - m.x * m.x);
-          o = vec4f(mix(c, a${i}_${e}.rgb, t${i}_${e}), sqrt(mix(varS, varT${i}_${e}, t${i}_${e})));
-        }
-      }
-      let os = rn16_4(o);   // what the rgba16float ping-pong store (f16Rounding 'nearest') would hold
-      tC${i}[e_${e}] = vec2u(pack2x16float(os.rg), pack2x16float(os.ba));
-    }`).join('')}
-  }`;
-  return /* wgsl */ `
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_id) lid: vec3u, @builtin(local_invocation_index) li: u32) {
-  let p = vec2i(gid.xy);
-  let o10 = vec2i(wid.xy) * 8 - 1;   // the 10x10 tap tile
-  let o16 = o10 - 3;                 // the variance / geometry tile
-  let e_0 = li;
-  let e_1 = min(li + 64u, 99u);      // threads 36..63: a duplicate of entry 99, not stored
-  ${entry(0)}
-  ${entry(1)}
-  workgroupBarrier();
-  if (li == 0u) {
-    vR0 = atomicLoad(&vMaxR);${yf ? `
-    textureStore(youngOut, vec2i(wid.xy), vec4u(atomicLoad(&vYoung)));` : ''}
-  }
-  let R = i32(workgroupUniformLoad(&vR0));
-  {
-    // geometry of the (10 + 2R)^2 window always (the a-trous taps read it), colours and moments only for a young loop
-    let side = 10 + 2 * R;
-    let origin = o10 - R;
-    for (var k = i32(li); k < side * side; k += 64) {
-      let l = vec2i(k % side, k / side);
-      let q = clampPix(origin + l);
-      let t = (l.y + 3 - R) * ${W} + l.x + 3 - R;
-      let gq = geoTap(geoCur, q);
-      vZ[t] = gq.z;
-      vN[t] = gq.n;${anySpec ? `
-      vR[t] = textureLoad(geoCur, q, 0).y >> 24u;` : ''}
-      if (R > 0) {
-        ${I.map((i) => `{ let a = textureLoad(accumCur${i}, q, 0); vA${i}[t] = vec2u(pack2x16float(a.rg), pack2x16float(vec2f(a.b, 0.0))); }
-        vM${i}[t] = textureLoad(momentsCur${i}, q, 0).rg;`).join('\n        ')}
-      }
-    }
-  }
-  workgroupBarrier();
-  ${estimate(0)}
-  if (li < 36u) {${estimate(1)}
-  }
-  workgroupBarrier();
-  if (!inside(p)) { return; }
-  let ci = i32(lid.y + 1u) * 10 + i32(lid.x + 1u);
-  let cg = (p.y - o16.y) * ${W} + (p.x - o16.x);
-  var g = tileGeo(cg);
-  g.grad = unpack2x16float(textureLoad(geoGrad, p, 0).r);
-  ${I.map((i) => `let c${i} = tileC${i}(ci);`).join('\n  ')}`;
 }
 
 export const B3 = [0.0625, 0.25, 0.375, 0.25, 0.0625];
 export const f32s = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 
 export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
-  const fv = v.fuseVariance;
-  if (fv && (v.tile !== 1 || !v.box)) throw new Error('atrousPass: fuseVariance needs tile 1 (3x3 box, stride 1)');
   const b = baseBindings(kinds);
   b.uniform('I', 'Iter');
   kinds.forEach((_, i) => {
-    if (fv) b.add(`momentsCur${i}`, 'texture_2d<f32>', 'f');
-    else b.add(`src${i}`, 'texture_2d<f32>', 'f');
+    b.add(`src${i}`, 'texture_2d<f32>', 'f');
     b.add(`accumCur${i}`, 'texture_2d<f32>', 'f');
     b.add(`demod${i}`, 'texture_2d<f32>', 'f');
     b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
@@ -1252,15 +1081,11 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
   const tile = ts > 0;
   if (tile && !v.box) throw new Error('atrousPass: tile needs the 3x3 box kernel');
   const TW = 8 + 2 * ts, TN = TW * TW;   // tile side and texel count
-  const FW = FUSED_W;   // fuseVariance: side of the variance / geometry tile
   const yL = (i: number) => !!v.youngLum?.[i];
   const yN = (i: number) => !!v.youngNormal?.[i];
   const young = (i: number) => yL(i) || yN(i);
   const yTile = !!v.youngTile && I.some(young);
-  // fused: the young flags are this workgroup's own (vYoung), written out for the later iterations
-  const fYf = !!fv?.youngFlag?.some(Boolean);
-  if (yTile && !fv) b.add('youngTile', 'texture_2d<u32>', 'i');
-  if (fYf) b.add('youngOut', 'texture_storage_2d<r32uint, write>', 'r32uint');
+  if (yTile) b.add('youngTile', 'texture_2d<u32>', 'i');
   const inner: [number, number][] = [];
   for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) inner.push([x, y]);
   const outer: [number, number][] = [];
@@ -1270,17 +1095,15 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
     ? `textureStore(dst${i}, p, vec4f(${c} * select(vec3f(1.0), textureLoad(demod${i}, p, 0).rgb, (P${i}.flags & P_REMODULATE) != 0u), 1.0));`
     : `textureStore(dst${i}, p, vec4f(${c}, ${sd}));`;
   const hist = (i: number, c: string) => v.writeHist ? `textureStore(hist${i}, p, vec4f(${c}, textureLoad(accumCur${i}, p, 0).a));` : '';
-  // tile index of the tap at (x, y) (in units of the stride) relative to the centre texel ci; fused: the geometry sits in
-  // the variance tile (16 wide, centre cg), the colours in the 10x10 tap tile (centre ci)
+  // tile index of the tap at (x, y) (in units of the stride) relative to the centre texel ci
   const ti = (x: number, y: number) => (x === 0 && y === 0 ? 'ci' : `ci + ${(y * TW + x) * ts}`);
-  const tiG = (x: number, y: number) => (!fv ? ti(x, y) : x === 0 && y === 0 ? 'cg' : `cg + ${y * FW + x}`);
   // one tap: geometry once, then per signal
   const tap = (x: number, y: number, sample: (i: number) => string) => /* wgsl */ `
   {
     let off = vec2i(${x}, ${y}) * I.stride;
     let q = p + off;
     if (inside(q)) {
-      let gq = ${tile ? `tileGeo(${tiG(x, y)})` : 'geoTap(geoCur, q)'};
+      let gq = ${tile ? `tileGeo(${ti(x, y)})` : 'geoTap(geoCur, q)'};
       if (gq.z > 0.0) {${sd ? `
         let wz = wDepth0(g, gq, vec2f(off));` : ''}
         ${I.map((i) => /* wgsl */ `{
@@ -1297,7 +1120,7 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
   // Tile storage: f32 depth, decoded normal, the roughness byte (decoded at use as geoTap does, so the arithmetic
   // matches the untiled pass bit for bit) and each colour as 2 x pack2x16float (exact for the rgba16float ping-pong;
   // half the bytes of vec4f, which measured faster than f32 colours: results/SVGF-COST.md).
-  const tileWgsl = fv ? fusedVarianceWgsl(kinds, fv) : !tile ? '' : /* wgsl */ `
+  const tileWgsl = !tile ? '' : /* wgsl */ `
 // (8 + 2 stride)^2 tap tile: the 8x8 pixels of this workgroup plus a border of one stride, loaded once.
 var<workgroup> tZ: array<f32, ${TN}>;
 var<workgroup> tN: array<vec3f, ${TN}>;
@@ -1322,7 +1145,7 @@ fn tileGeo(k: i32) -> Geo {
 }`;
   const loads: string[] = [];
   for (let k0 = 0; k0 < TN; k0 += 64) loads.push(k0 + 64 <= TN ? `tileLoad(li + ${k0}u, origin);` : `if (li < ${TN - k0}u) { tileLoad(li + ${k0}u, origin); }`);
-  const prologue = fv ? fusedVariancePrologue(kinds, fv) : tile ? /* wgsl */ `
+  const prologue = tile ? /* wgsl */ `
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_id) lid: vec3u, @builtin(local_invocation_index) li: u32) {
   let p = vec2i(gid.xy);
@@ -1352,7 +1175,7 @@ ${prologue}
     ${I.map((i) => `${store(i, `c${i}.rgb`, `c${i}.a`)} ${hist(i, `c${i}.rgb`)}`).join('\n    ')}
     return;
   }
-${yTile ? `  let youngHere = ${fv ? 'atomicLoad(&vYoung) != 0u' : 'textureLoad(youngTile, p / 8, 0).r != 0u'};
+${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
 ` : ''}  // SVGF sec. 4.4: a 3x3 Gaussian of the variance drives the luminance weight
   // only. The 3x3 taps are the inner taps of this iteration's kernel, loaded once
   // and reused (exactly the paper's prefilter at stride 1; wider at larger

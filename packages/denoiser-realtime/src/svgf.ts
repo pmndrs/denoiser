@@ -312,14 +312,6 @@ export interface SvgfOptions {
    * (lambda 0.1-0.3) flushes the stabilized history faster. Default 1 (as phase 1 measured). Per signal.
    */
   stabilizeAntiLagGain?: number;
-  /**
-   * @internal Track D's D4 pass fusions (tracks/d.md, Phase 2), same output bit for bit. true (default): the anti-lag
-   * reconstruction's first two a-trous iterations in one pass and its last iteration with the lambda max. 'all': also
-   * the variance estimation inside a-trous iteration 0 (with the 3x3 kernel and f16Rounding 'nearest'); measured
-   * +0.36 ms slower on the RTX 3060 (15.9 KB of workgroup memory per 64 threads), so not the default. false: every pass
-   * separate (A/B timing).
-   */
-  passFusion?: boolean | 'all';
 }
 
 /** Specular SH resolve settings (SPEC M7-10, all tune guesses). */
@@ -480,7 +472,6 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     stabilizeClip: o.stabilizeClip ?? 0.75,
     stabilizeMaxHistory: o.stabilizeMaxHistory ?? 32,
     stabilizeAntiLagGain: Math.max(0, o.stabilizeAntiLagGain ?? 1),
-    passFusion: o.passFusion ?? true,
   };
 }
 
@@ -623,8 +614,6 @@ export class SvgfPipeline {
   private stab: boolean[];
   /** antiLagRobust with persistence on some signal: the lambda pass reads / writes SignalState.robT */
   private persist = false;
-  /** D4: a-trous iteration 0 also does the variance estimation (no 'variance' pass) */
-  private fuseVariance = false;
 
   constructor(private device: GPUDevice, signals: { kind: SignalKind; opts: ResolvedOptions }[], private label: string) {
     const d = device;
@@ -703,25 +692,16 @@ export class SvgfPipeline {
       const yf = signals.map((_, i) => yl[i] || yn[i]);
       // the tiled variance pass flags 8x8 tiles holding a young pixel; the a-trous variants skip the history load elsewhere
       this.youngTiles = !hw.some(Boolean) && yf.some(Boolean);
-      // D4: the variance estimate inside a-trous iteration 0 (tiled variance and a stride-1 tile; the tile then holds what
-      // the ping-pong store would, which needs the explicit f16 rounding)
-      this.fuseVariance = o.passFusion === 'all' && !hw.some(Boolean) && atrousTile(o, 0) === 1 && o.f16Rounding === 'nearest';
-      if (!this.fuseVariance) {
-        make('variance', hw.some(Boolean) ? variancePass(kinds, { historyWeight: hw })
-          : variancePass(kinds, { tile: true, ...(this.youngTiles ? { youngFlag: yf } : {}) }));
-      }
+      make('variance', hw.some(Boolean) ? variancePass(kinds, { historyWeight: hw })
+        : variancePass(kinds, { tile: true, ...(this.youngTiles ? { youngFlag: yf } : {}) }));
       const av = { ...(yl.some(Boolean) ? { youngLum: yl } : {}), ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
         ...(this.youngTiles ? { youngTile: true } : {}),
         // joint: one depth weight per tap when the signals share sigmaDepth (results/SVGF-COST.md)
         ...(signals.length > 1 && signals.every((s) => s.opts.sigmaDepth === signals[0].opts.sigmaDepth) ? { sharedDepth: true } : {}) };
       for (let it = 0; it < o.atrousIterations; it++) {
         const writeHist = it === 0 && o.feedback, last = it === o.atrousIterations - 1, t = atrousTile(o, it);
-        const fused = it === 0 && this.fuseVariance;
-        const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}${fused ? 'v' : ''}`;
-        if (!this.pipes[key]) {
-          make(key, atrousPass(kinds, { writeHist, last, box, ...av, ...(t ? { tile: t } : {}),
-            ...(fused ? { fuseVariance: this.youngTiles ? { youngFlag: yf } : {} } : {}) }));
-        }
+        const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}`;
+        if (!this.pipes[key]) make(key, atrousPass(kinds, { writeHist, last, box, ...av, ...(t ? { tile: t } : {}) }));
       }
     }
     if (o.antiLag !== 'off' && !this.sh) {
@@ -739,7 +719,7 @@ export class SvgfPipeline {
       }
       // D4 fusions (v2): iterations 0 + 1 when at least one iteration is left for the lambda fusion; the last
       // iteration + lambda when every signal's lambda max has radius 1 (the fused tile holds one stratum of border)
-      if (!v1 && o.passFusion !== false) {
+      if (!v1) {
         const G = o.gradientIterations;
         // (antiLagRobust persistence keeps the separate lambda pass, which carries it)
         this.fuseLambda = G >= 1 && signals.every((s) => s.opts.antiLagRadius === 1) && !this.persist;
@@ -976,11 +956,9 @@ export class SvgfPipeline {
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
       ...(reflVariant(s.kind, s.opts) ? { hit: needHit(s, f) } : {}),
     }))), gx, gy);
-    if (!this.fuseVariance) {
-      runPass(enc, timer, name('variance'), this.pipes.variance, this.group('variance', per((s) => ({
-        accumCur: s.accum[c], momentsCur: s.moments[c], outPing: s.ping[0],
-      }))), gx, gy);
-    }
+    runPass(enc, timer, name('variance'), this.pipes.variance, this.group('variance', per((s) => ({
+      accumCur: s.accum[c], momentsCur: s.moments[c], outPing: s.ping[0],
+    }))), gx, gy);
 
     const K = o.atrousIterations;
     let src = 0;
@@ -988,14 +966,13 @@ export class SvgfPipeline {
       const last = it === K - 1;
       const writeHist = it === 0 && o.feedback;
       const t = atrousTile(o, it);
-      const fused = it === 0 && this.fuseVariance;
-      const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}${fused ? 'v' : ''}`;
+      const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}`;
       const res = per((s, f) => ({
         src: s.ping[src], accumCur: s.accum[c], demod: f.demodulation ?? gp.dummy,
-        dst: last ? s.out! : s.ping[src ^ 1], ...(writeHist ? { hist: s.hist! } : {}), ...(fused ? { momentsCur: s.moments[c] } : {}),
+        dst: last ? s.out! : s.ping[src ^ 1], ...(writeHist ? { hist: s.hist! } : {}),
       }));
       res.I = this.iterParams[it];
-      runPass(enc, timer, name(fused ? 'variance_atrous_0' : `atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);
+      runPass(enc, timer, name(`atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);
       src ^= 1;
     }
     if (this.stabilizes) {
