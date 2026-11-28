@@ -1,5 +1,6 @@
 #!/bin/bash
-# Fair (first-in, first-out) GPU lock for heavy runs on the Mac (TASKS rule 11).
+# Fair (first-in, first-out) GPU lock for heavy runs (TASKS rule 11). Works in Git Bash on Windows too: /tmp there is %TEMP%,
+# the directory tools/scorecard/lib/gpu-lock.mjs uses for its default lock, so both exclude each other.
 #
 #   tools/gpu-lock.sh "<agent> <task>" <command> [args...]
 #
@@ -32,6 +33,8 @@ while :; do
   fi
   sleep 5
 done
+# the command holds the lock: tools/scorecard (and anything else that takes the lock itself) must not try again
+export SCORECARD_LOCK_HELD=1
 "$@" &
 child=$!
 trap 'kill $child 2>/dev/null; exit 143' INT TERM   # killing the lock holder stops its command too

@@ -14,10 +14,75 @@ node tools/scorecard/run.mjs --cost-only       # only the 1080p cost; keeps the 
 node tools/scorecard/run.mjs --report-only     # rebuild latest.md / index.html from latest.json
 ```
 
-Options: `--captures <dir>` (read only; default `$SCORECARD_CAPTURES` or `~/Developer/rt-captures/captures`, the local capture archive),
-`--work <dir>` (raw outputs; default `../scorecard-work-<worktree>`), `--port 5302`, `--skip-replay`, `--keep`,
-`--settle 8`, `--flip-every 4`. `RT_GPU_LOCK` (default `/tmp/rt-gpu.lock`) is held for every replay batch and every timing
-run, never while scoring. The runner starts the test bed's Vite server on the port and stops it at the end.
+## Fast run (what to use while working)
+
+One capture per golden scene (G2 occluder, G3 orbit, G4 pan + light on, G5 turntable; G1 is a live bench scene with no
+capture, so it is not in here), rows raw / ours / FFX plus native NRD, all five numbers. On the Windows laptop the
+whole thing takes about 7 minutes. Run it under the lock and the 10-minute cap:
+
+```sh
+tools/gpu-lock.sh "<your id> scorecard" timeout 600 node tools/scorecard/run.mjs --fast
+```
+
+That rewrites `docs/research/rt-denoiser/scorecard/latest.{json,md}` and `index.html`. The GPU is held only while the
+replays run; scoring runs in worker threads, starting for each scene as soon as its replays are done.
+The log starts with the adapter line (`GPU adapter: NVIDIA GeForce RTX 3060 Laptop GPU ...`); the run stops if headless
+Chrome gets a software or Intel adapter (override with `SCORECARD_ALLOW_ANY_GPU=1`, or pin it with `SCORECARD_GPU_MATCH=<regexp>`).
+
+### Scoring a variant ("ours with option X on")
+
+```sh
+tools/gpu-lock.sh "<your id> variant" timeout 600 node tools/scorecard/run.mjs --fast --variant "<name>:<key>=<value>&<key>=<value>"
+```
+
+This scores `ours` and `ours + <name>` side by side: the variant is the same registry denoisers as `ours` with those URL
+settings added (the same `key=value` pairs the replay page takes: `temporalAlpha=0.05`, `antiLag=auto`, `sh.<option>`
+for shadows, `o.<option>` for AO, ...; settings a denoiser does not know are ignored, so one list can cover all signals).
+Repeat `--variant` for several. A run with variants never touches the committed scorecard: it writes to
+`../scorecard-work-denoiser/variant-<pid>/scorecard/` (open its `latest.md`), or wherever `--out <dir>` says. Its cost
+column shows the cost of `ours` (from the committed baseline), since cost is not measured for variants.
+
+For anything else (another registry id, different settings per signal) give your own rows:
+
+```sh
+node tools/scorecard/run.mjs --fast --rows-file my-rows.json --rows raw,ours,mine
+# my-rows.json
+{ "mine": { "kind": "ours", "label": "ours, svgf only on diffuse", "base": "ours",
+            "denoiser": { "diffuse": "svgf?temporalAlpha=0.05", "visibility": "shadows?sh.maxHistory=16" } } }
+```
+
+A signal maps to `<registry id>` or `<registry id>?<settings>`. `--rows a,b` picks rows (`raw` is always in); `--fast`
+without `--rows` runs raw, ours, ffx and every row you added. `--frames N` scores only the first N frames of each
+capture (stated in the scene's status line); `--scenes a,b` narrows `--fast` to some of its scenes; `--jobs N` sets the
+scoring threads (default: cores - 2, at most 8). Raw outputs go to a per-run work dir that is deleted at the end (`--keep`).
+
+### Cost (once per code change that matters, not per fast run)
+
+```sh
+tools/gpu-lock.sh "<your id> cost" timeout 600 node tools/scorecard/run.mjs --cost-only
+```
+
+Needs the GPU otherwise idle (no other headless Chrome). `--cost-rounds N` (default 3) and `--no-nts` (skip the
+timestamps-off wall time) shorten it. `--fast` reuses the cost stored in `latest.json`.
+
+### Windows notes
+
+- Captures: `--captures <dir>`, else `$SCORECARD_CAPTURES`, else `$RT_CAPTURE_DIR/captures`, else
+  `C:dev
+rd-referencecaptures` (Windows) or `~/Developer/rt-captures/captures` (Mac). Read only; the run links them
+  into its work dir (a junction on Windows, no admin needed).
+- Native rows: `RT_NATIVE_OUTPUTS` defaults to `C:dev
+rd-reference` when its `outputs` folder exists, so native
+  NRD is scored from its real output images, like ours.
+- The GPU lock: Git Bash's `/tmp` is `%TEMP%`, and `tools/scorecard/lib/gpu-lock.mjs` uses `%TEMP%t-gpu.lock`, so both
+  see the same lock. `gpu-lock.sh` sets `SCORECARD_LOCK_HELD=1` for its command, so the scorecard does not queue behind its own lock.
+  Headless Chrome is told apart from your own Chrome by `--headless` in its command line (PowerShell / CIM).
+- Chrome: `$CHROME`, else the Program Files / LocalAppData install; `$CHROME_FLAGS` adds flags. The defaults already get the
+  NVIDIA GPU on D3D12 here.
+
+Options: `--captures <dir>`, `--work <dir>`, `--port 5302`, `--skip-replay`, `--keep`, `--settle 8`, `--flip-every 4`. `RT_GPU_LOCK`
+(default `/tmp/rt-gpu.lock`) is held for every replay batch and every timing run, never while scoring. The runner starts the
+test bed's Vite server on the port and stops it at the end.
 
 ## What is measured
 
@@ -26,7 +91,7 @@ run, never while scoring. The runner starts the test bed's Vite server on the po
 | calm | **boil** = RMS of the second temporal difference x_t − 2x_(t−1) + x_(t−2) along the reprojected history, / √6, on tonemapped values (Reinhard per channel for rgb, clamp for visibility / AO), per region and relative to the clean reference's own boil in the same pixels. Regions, per pixel and frame, only ≥ 8 frames after a reset: **moving** = the reference changed by > 0.05 along its history within 4 frames, **disoccluded** = history age 2–6 frames, **static** = the rest. Plus **still σ**: per-pixel temporal σ of luma over the settled frames, where the camera is static, on pixels whose reference σ < 0.01. `legacyBoil` is score-captures.mjs's smooth-mask boil, kept so imported native rows compare. `errBoil` (second difference of out − ref) is in the JSON. |
 | detail | FLIP (`examples/realtime-denoiser/src/flip.ts`, image spans 46.4°, every 4th frame) against the capture's `<signal>_ref`; PSNR pooled as secondary. |
 | lag | per event (start, `reset` frames, light intensity / colour changes found in the manifest): frames until the per-frame RMSE (tonemapped) is back within 10 % of its settled level (mean of the last quarter of the window to the next event). 0 = no visible warm-up. |
-| bias | mean over scored pixels of display luma(out) − display luma(ref), 8-bit levels, display = tonemap then sRGB OETF ×255 (Reinhard here; `tonemap: 'aces'` is in `DEFAULTS`). |
+| bias | mean over scored pixels of display luma(out) − display luma(ref), 8-bit levels, display = tonemap then sRGB OETF ×255 (Reinhard unless the scene says `tonemap: "aces"`, as the golden scenes do). |
 | cost | per-pass GPU ms (timestamp queries) and wall ms (dispatch → queue idle) at 1920×1080 on a synthetic capture, 50 ms warm-up before each dispatch, first frame dropped, median of 3 rounds, GPU lock held and no other headless Chrome running. |
 
 Rows: raw input; `accumulate-32`; ours at shipped defaults (`svgf` diffuse + specular, `shadows`, `occlusion-svgf` AO);

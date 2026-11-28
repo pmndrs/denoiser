@@ -5,8 +5,9 @@
 // are scored like ours instead (run.mjs does that automatically when the folder exists).
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const NATIVE_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', '..', 'docs', 'research', 'rt-denoiser', 'native', 'results');
+export const NATIVE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'research', 'rt-denoiser', 'native', 'results');
 const TOL = 0.10;
 
 const median = (xs) => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : NaN; };

@@ -5,20 +5,21 @@ import path from 'node:path';
 const get = (obj, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 
-/** cost entry for a scorecard row on a signal (ours / ffx / baseline from this Mac; native from the RTX) */
+/** cost entry for a scorecard row on a signal (ours / ffx / baseline measured here; native from the harness) */
 export function costFor(row, signal, results) {
   const c = results.cost?.rows, cfgc = results.config?.cost ?? [];
-  if (row.rowKey === 'raw') return { gpuMs: 0, wallMs: 0, note: 'no denoiser' };
-  if (row.rowKey === 'native') {
+  const rk = row.costKey ?? row.rowKey; // a variant row (ours + settings) shows its base row's cost
+  if (rk === 'raw') return { gpuMs: 0, wallMs: 0, note: 'no denoiser' };
+  if (rk === 'native') {
     const g = signal === 'visibility' ? 'ours:visibility' : 'ours:gi';
     const n = results.nativeCost?.[g];
     return n && fin(n.gpuMs) && ((signal === 'visibility') === (n.id === 'nrd-sigma')) ? { gpuMs: n.gpuMs, wallMs: n.wallMs, note: `${n.gpu}, ${n.id}, not this GPU`, foreign: true } : null;
   }
   if (!c) return null;
   const find = (id) => c[id] && !c[id].skipped ? c[id] : null;
-  const id = row.rowKey === 'accumulate' ? 'accumulate-32'
-    : row.rowKey === 'ours' ? (signal === 'visibility' ? 'ours-shadows' : signal === 'ao' ? 'ours-ao' : (c?.[signal === 'diffuse' ? 'ours-diffuse' : 'ours-specular'] && !c[signal === 'diffuse' ? 'ours-diffuse' : 'ours-specular'].skipped ? (signal === 'diffuse' ? 'ours-diffuse' : 'ours-specular') : 'ours-diffuse-specular'))
-      : row.rowKey === 'ffx' ? (signal === 'visibility' ? 'ffx-shadows' : 'ffx-reflections') : null;
+  const id = rk === 'accumulate' ? 'accumulate-32'
+    : rk === 'ours' ? (signal === 'visibility' ? 'ours-shadows' : signal === 'ao' ? 'ours-ao' : (c?.[signal === 'diffuse' ? 'ours-diffuse' : 'ours-specular'] && !c[signal === 'diffuse' ? 'ours-diffuse' : 'ours-specular'].skipped ? (signal === 'diffuse' ? 'ours-diffuse' : 'ours-specular') : 'ours-diffuse-specular'))
+      : rk === 'ffx' ? (signal === 'visibility' ? 'ffx-shadows' : 'ffx-reflections') : null;
   const e = id && find(id);
   return e ? { gpuMs: e.gpuMs, wallMs: e.wallMs, note: id + (id === 'ours-diffuse-specular' ? ' (both signals together)' : ''), passes: e.passes } : null;
 }
@@ -92,7 +93,7 @@ const HEAD = ['row', 'CALM k=8 boil (smooth · dense · moving)', 'boil k=1 (smo
 export function toMarkdown(R) {
   const L = [];
   L.push('# Scorecard (latest)', '', `_Generated ${R.generated} by \`node tools/scorecard/run.mjs\` (repo ${R.repoCommit}, packages ${R.packageCommit}). GPU: ${R.gpu ?? 'n/a'}. Details: [tools/scorecard/README.md](../../../../tools/scorecard/README.md)._`, '');
-  L.push('Five numbers per scene and signal (TRACKS.md): **calm** = motion-compensated boil per region at stride 8 (headline) and stride 1, with the reference\'s own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture\'s reference (PSNR secondary); **lag** = frames until the error is within 10 % of its settled level after the event; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this Mac.', '');
+  L.push('Five numbers per scene and signal (TRACKS.md): **calm** = motion-compensated boil per region at stride 8 (headline) and stride 1, with the reference\'s own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture\'s reference (PSNR secondary); **lag** = frames until the error is within 10 % of its settled level after the event; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this machine.', '');
   if (R.cost) {
     L.push(`## Cost at 1080p (${R.cost.measuredAt})`, '', `${R.cost.protocol}. Capture \`${R.cost.capture}\`.`, '', '| row | GPU ms | wall ms | wall ms, timestamps off | rounds (GPU ms) | passes (ms) |', '|---|---|---|---|---|---|');
     for (const [id, c] of Object.entries(R.cost.rows)) L.push(c.skipped ? `| ${id} | – | – | skipped: ${c.skipped} | |` : `| ${c.label} | ${c.gpuMs.toFixed(3)} | ${c.wallMs.toFixed(2)} | ${c.wallNoTimestampsMs == null ? 'n/a (registry ignores timestamps=0)' : c.wallNoTimestampsMs.toFixed(2)} | ${c.gpuRounds.join(' / ')} | ${Object.entries(c.passes).map(([p, v]) => `${p} ${v.toFixed(3)}`).join(', ')} |`);
@@ -152,8 +153,8 @@ tr.k-ref td,tr.k-ref th{color:var(--muted);font-style:italic}tr.k-ours th{color:
 table.gates{width:auto;margin:.4rem 0}table.gates td,table.gates th{text-align:left}td.pass{color:var(--pass);font-weight:600}td.fail{color:var(--fail);font-weight:600}td.na{color:var(--na)}
 figure{margin:.5rem 0}img{image-rendering:pixelated;max-width:100%;border:1px solid var(--line)}figcaption{color:var(--muted);font-size:12px}nav a{margin-right:.7rem}code{background:var(--head);padding:0 .25rem;border-radius:4px}
 </style></head><body><main><h1>Real-time denoiser scorecard</h1>
-<p class="muted">Generated ${esc(R.generated)} · repo ${esc(R.repoCommit)} · packages ${esc(R.packageCommit)} · GPU ${esc(R.gpu ?? 'n/a')} · <code>node tools/scorecard/run.mjs</code></p>
-<p>Calm = motion-compensated boil per region (value, and × the clean reference's own boil) and still-camera σ; detail = FLIP (↓) and PSNR; lag = frames to settle within 10 % after the event; bias = display-level difference to the reference; cost at 1080p on this Mac. Native rows are imported from the Windows harness (FLIP, PSNR, lag comparable; † = RTX 3060 Laptop timing). Definitions and caveats: <code>tools/scorecard/README.md</code>.</p>
+<p class="muted">Generated ${esc(R.generated)} · repo ${esc(R.repoCommit)} · packages ${esc(R.packageCommit)} · GPU ${esc(R.gpu ?? 'n/a')} · <code>node tools/scorecard/run.mjs ${esc(R.params?.command ?? '')}</code>${R.wallMin ? ` · ${R.wallMin} min` : ''}</p>
+<p>Calm = motion-compensated boil per region (value, and × the clean reference's own boil) and still-camera σ; detail = FLIP (↓) and PSNR; lag = frames to settle within 10 % after the event; bias = display-level difference to the reference; cost at 1080p on this machine. Native rows are imported from the Windows harness (FLIP, PSNR, lag comparable; † = RTX 3060 Laptop timing). Definitions and caveats: <code>tools/scorecard/README.md</code>.</p>
 <nav>${nav}</nav>${costHtml}${sceneHtml}</main></body></html>`;
 }
 
