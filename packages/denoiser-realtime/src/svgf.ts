@@ -8,7 +8,7 @@
 //   atrous_0..K-1 ping <-> pong; iteration 0 also writes hist (feedback);
 //                 the last writes the output (optionally remodulated)
 import type { PassTimer } from './common';
-import { makeBindGroup, makeLayout, makePipeline, runPass, storageTex, type Res } from './gpu';
+import { beginSharedPass, endSharedPass, makeBindGroup, makeLayout, makePipeline, runPass, storageTex, type Res } from './gpu';
 import type { GuidePass } from './guides';
 import type { PassDef } from './shaders/bindings';
 import {
@@ -148,7 +148,11 @@ export interface SvgfOptions {
    * like the input (CAPTURE-FORMAT).
    */
   remodulate?: boolean;
-  /** Per-pass GPU timestamps into `gpuTimings` when supported. Default true. */
+  /**
+   * Per-pass GPU timestamps into `gpuTimings` when supported (a profiling aid). Default false since track D's D5
+   * (tracks/d.md, Phase 2): without them all of a frame's dispatches share one compute pass, which saves host and
+   * driver work per frame; the output is the same either way. Set true to read per-pass GPU times.
+   */
   timestamps?: boolean;
   /**
    * SPEC §12 item 4 (c) / §10.2: the last à-trous iteration writes into the ping-pong texture it would otherwise hand
@@ -379,7 +383,7 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && antiLagVersion === 2 && o.payload !== 'sh'),
     antiLagGain: Math.max(0, o.antiLagGain ?? 1),
     remodulate: o.remodulate ?? false,
-    timestamps: o.timestamps ?? true,
+    timestamps: o.timestamps ?? false,   // D5: opt-in (was true)
     outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // default since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
     payload: o.payload ?? 'radiance',
     resolve: o.resolve ?? 'auto',
@@ -735,16 +739,24 @@ export class SvgfPipeline {
   /** Records the passes for all signals (frames in signal order). */
   encode(enc: GPUCommandEncoder, timer: PassTimer | undefined, gp: GuidePass, frames: SignalFrame[],
     motion: GPUTexture, motionZ: GPUTexture | undefined, prefix: string, shGuides?: ShGuides) {
-    const o = this.opts;
     this.sigs.forEach((s, i) => {
       if (s.opts.remodulate && !frames[i].demodulation) {
         throw new Error(`${s.label}: remodulate needs inputs.demodulation${s.kind === 'diffuse' ? ' (or guides.albedo)' : ''}`);
       }
     });
-    if (this.sh) {
-      this.encodeSh(enc, timer, gp, frames, motion, motionZ, prefix, shGuides);
-      return;
+    // D5: without timestamps every dispatch of this pipeline joins one compute pass (unless the caller has one open)
+    const own = beginSharedPass(enc, !!timer, this.label);
+    try {
+      if (this.sh) this.encodeSh(enc, timer, gp, frames, motion, motionZ, prefix, shGuides);
+      else this.encodeRadiance(enc, timer, gp, frames, motion, motionZ, prefix, shGuides);
+    } finally {
+      if (own) endSharedPass(enc);
     }
+  }
+
+  private encodeRadiance(enc: GPUCommandEncoder, timer: PassTimer | undefined, gp: GuidePass, frames: SignalFrame[],
+    motion: GPUTexture, motionZ: GPUTexture | undefined, prefix: string, shGuides?: ShGuides) {
+    const o = this.opts;
     const W = this.width, H = this.height;
     const gx = Math.ceil(W / 8), gy = Math.ceil(H / 8);
     const name = (n: string) => prefix + n;

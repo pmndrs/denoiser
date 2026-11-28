@@ -189,6 +189,8 @@ export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOp
   if (st.antiLagChroma !== undefined) o.antiLagChroma = !['0', 'false', 'off'].includes(st.antiLagChroma);
   if (st.antiLagHistoryScale !== undefined) o.antiLagHistoryScale = !['0', 'false', 'off'].includes(st.antiLagHistoryScale);
   if (st.outputAliasing !== undefined) o.outputAliasing = !['0', 'false', 'off'].includes(st.outputAliasing);
+  // timestamps: the package default is off since track D's D5; replays keep per-pass GPU times unless `timestamps=0`
+  o.timestamps = st.timestamps !== undefined ? !['0', 'false', 'off'].includes(st.timestamps) : (o.timestamps ?? true);
   return o as SpecularSvgfOptions;
 }
 

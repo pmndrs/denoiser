@@ -18,7 +18,7 @@
 import { withF16Rounding, type F16Rounding } from './f16';
 import type { FrameCamera, FrameGuides, TemporalConfig, TemporalDenoiser } from '@pmndrs/denoiser-core';
 import { PassTimer } from './common';
-import { makeBindGroup, makeLayout, makePipeline, runPass, storageTex } from './gpu';
+import { beginSharedPass, endSharedPass, makeBindGroup, makeLayout, makePipeline, runPass, storageTex } from './gpu';
 import { GuidePass } from './guides';
 import {
   recurrentPassCount, RecurrentPipeline, resolveRecurrent, usesDeprecatedAntiLag, warnDeprecatedAntiLag, type RecurrentOptions,
@@ -50,7 +50,11 @@ interface OcclusionCommon {
   hitDistanceScale?: number;
   /** b, per unit of view depth. Default 0.05 (0 = a world-space AO radius, SPEC O-3). */
   hitDistanceViewScale?: number;
-  /** Per-pass GPU timestamps into `gpuTimings` when supported. Default true. */
+  /**
+   * Per-pass GPU timestamps into `gpuTimings` when supported (a profiling aid). Default false for filter 'svgf' since
+   * track D's D5 (without them the frame runs in one compute pass; same output), the recurrent filter's own default
+   * (true) for 'recurrent'.
+   */
   timestamps?: boolean;
 }
 
@@ -238,6 +242,8 @@ export class OcclusionDenoiser implements TemporalDenoiser<OcclusionInputs> {
     }
     const enc = this.device.createCommandEncoder({ label: this.name });
     this.timer?.begin();
+    // D5: untimed, the prepass, the normalization and the filter share one compute pass (same output)
+    const own = beginSharedPass(enc, !!this.timer, this.name);
     this.gp.encode(enc, this.timer, guides, camera, this.needsReset);
     if (this.rec) {
       this.rec.encode(enc, this.timer, this.gp, hits.map((h) => ({ hitDistance: h })), guides.motion, guides.motionZ,
@@ -248,6 +254,7 @@ export class OcclusionDenoiser implements TemporalDenoiser<OcclusionInputs> {
         // historyNormal 'geometric' reads the extra guide (results/SVGF-FOLLOWUPS.md); undefined otherwise
         { normal: guides.normal, geometricNormal: (guides as { geometricNormal?: GPUTexture }).geometricNormal });
     }
+    if (own) endSharedPass(enc);
     const after = this.timer?.end(enc);
     this.device.queue.submit([enc.finish()]);
     after?.();
