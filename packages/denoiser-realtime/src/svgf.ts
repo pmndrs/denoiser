@@ -146,15 +146,6 @@ export interface SvgfOptions {
    */
   timestamps?: boolean;
   /**
-   * SPEC §12 item 4 (c) / §10.2: the last à-trous iteration writes into the ping-pong texture it would otherwise hand
-   * on, and that texture is the output (no separate output texture: -8 B/px per signal). Same values; the output is
-   * valid until the next dispatch / configure / dispose, as documented for every output (the recurrent filter's
-   * already lives in its rotating buffers). Default true for payload 'radiance' since results/SVGF-COST.md (Dennis, SPEC
-   * §12 item 4 (c): adopt if it measures clean: byte-identical output, same cost); 'sh' can't alias. OcclusionDenoiser
-   * keeps false. Structural.
-   */
-  outputAliasing?: boolean;
-  /**
    * What is filtered (SPEC v0.3 §8.5, M7). 'radiance' (default): one rgb value per pixel.
    * 'sh': a directional payload, L1 SH of the luma + chroma (YCoCg, 6 channels in one
    * rgba32uint), filtered with the smooth `guides.normal` and resolved afterwards at
@@ -331,7 +322,17 @@ export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>
   resolve: 'none' | 'fused' | 'auto';
   /** 'auto' = the signal's default (stabilizeOf). */
   stabilize: boolean | 'auto';
+  /**
+   * @internal SPEC §12 item 4 (c) / §10.2: the last à-trous iteration writes into the ping-pong texture it would otherwise
+   * hand on, and that texture is the output (-8 B/px per signal; same values and cost, results/SVGF-COST.md). On for the
+   * radiance payload ('sh' can't alias); OcclusionDenoiser keeps it off. Was the public option `outputAliasing` until
+   * phase 3. Structural.
+   */
+  outputAliasing: boolean;
 };
+
+/** @internal resolveOptions' input: the public options plus the internal output aliasing switch (OcclusionDenoiser). */
+export type SvgfOptionsInternal = SpecularSvgfOptions & { outputAliasing?: boolean };
 
 /**
  * Largest a-trous stride with a workgroup-shared tile (AtrousVariant.tile; results/SVGF-COST.md): (8 + 2 stride)^2
@@ -342,7 +343,7 @@ const ATROUS_TILE_MAX_STRIDE = 4;
 /** Tile stride of a-trous iteration `it` (0: no tile). */
 const atrousTile = (o: ResolvedOptions, it: number) => (o.kernel === '3x3' && 1 << it <= ATROUS_TILE_MAX_STRIDE ? 1 << it : 0);
 
-export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
+export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
   if (o.filter && o.filter !== 'svgf') throw new Error(`denoiser-realtime: unknown filter '${o.filter}'`);
   const antiLag = o.antiLag ?? 'auto';
   const temporalAlpha = o.temporalAlpha ?? (antiLag === 'off' ? 0.2 : 0.1);
@@ -372,7 +373,7 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     antiLagPersistence: o.antiLagPersistence === undefined || o.antiLagPersistence < 0 ? -1 : Math.min(1, o.antiLagPersistence),
     remodulate: o.remodulate ?? false,
     timestamps: o.timestamps ?? false,   // D5: opt-in (was true)
-    outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // default since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
+    outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
     payload: o.payload ?? 'radiance',
     resolve: o.resolve ?? 'auto',
     shMaxRatio: o.shMaxRatio ?? 4,

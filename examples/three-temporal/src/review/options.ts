@@ -171,13 +171,6 @@ export const OPTIONS: ReviewOption[] = [
     where: { scene: 'sponza', path: 'sponza-pan', signal: 'specular' },
   },
   {
-    id: 'svgf.outputAliasing', filter: 'svgf', key: 'outputAliasing', targets: ['gi'],
-    radianceOnly: true,
-    values: [false, true], default: true, changes: [{ on: '2026-10-27', from: false, by: 'q04' }], decision: 'q04', status: 'default',
-    look: 'Byte-identical by design (saves 16 B/px per signal): the difference view must stay black at any gain; anything else is a bug.',
-    where: { scene: 'corner', path: 'orbit', signal: 'diffuse', view: 'diff' },
-  },
-  {
     id: 'svgf.antiLagHistoryScale', filter: 'svgf', key: 'antiLagHistoryScale', targets: ['gi'],
     radianceOnly: true,
     values: [false, true], default: false, status: 'opt-in',

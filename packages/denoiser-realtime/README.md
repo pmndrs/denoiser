@@ -124,10 +124,9 @@ same leak A-SVGF's luminance gradient already shows on a brightness change (its 
 §2). false = A-SVGF's luminance-only gradient; results/T3-light-changes.md],
 `antiLagGain` [1, per signal; λ = min(1, gain × the A-SVGF ratio): faster reaction, more boil on still views, fails
 rule 9 at 2 and 1.5],
-`remodulate` [false], `timestamps` [true], `outputAliasing` [true for the radiance payload since 2026-10-27 (false for 'sh' and OcclusionDenoiser); the last à-trous iteration writes into the
-ping-pong texture that then serves as the output, −8 B/px per signal (140 → 124 B/px for the joint A-SVGF default),
-same values and cost, output valid until the next dispatch as for every output; radiance payload only;
-results/SVGF-COST.md]. Specular only:
+`remodulate` [false], `timestamps` [false since track D's phase 2: set true to read per-pass GPU ms]. The last à-trous
+iteration writes straight into a ping-pong texture that serves as the output (−8 B/px per signal, results/SVGF-COST.md;
+the option `outputAliasing` was removed in phase 3, it is always on for the radiance payload). Specular only:
 `specularHistoryScale` [1], `specularHistoryCurve` [0.5], `lobeFraction`
 [0.75], `radiusScale` [1].
 Reflections that move (specular only, need `inputs.hitDistance`, 0 = miss; opt-in, they failed the real-scene check
