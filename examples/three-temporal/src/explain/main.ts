@@ -4,7 +4,7 @@
 // window.__explain is the hook of the headless smoke (src/explain/smoke.mjs).
 import * as THREE from 'three/webgpu';
 import { float, vec2, vec3, vec4, uniform, screenCoordinate, renderOutput, select, mix, acesFilmicToneMapping, Loop, Fn } from 'three/tsl';
-import { realtimeDiffuse, realtimeShadows } from 'denoiser/three';
+import { realtimeDiffuse, realtimeShadows, realtimeSpecular } from 'denoiser/three';
 import { mountShell } from '../../../_shared/shell';
 import { type N, readTexture, nonFiniteCount } from '../realtime/scene';
 import { KNOT_VIEW } from '../realtime/path';
@@ -72,6 +72,12 @@ async function main() {
     if (card.node === 'shadow') {
       const n = realtimeShadows(kit.inputs.sh, { ...kit.guides, hitDistance: kit.inputs.shDist, light: kit.light, denoiser: opts as N }) as N;
       return { node: n, tex: () => n.getOutputTexture(0), show: vec3(n.r), ms: () => ms(n) };
+    }
+    if (card.node === 'specular') {
+      // the SSR reflection of the room, shown only where the ray hit something (as the review bench does)
+      const n = realtimeSpecular(kit.inputs.ssr, { ...kit.guides, roughness: kit.roughness, denoiser: opts as N }) as N;
+      const hit = kit.inputs.ssr.a.greaterThan(0).select(float(1), float(0));
+      return { node: n, tex: () => n.getOutputTexture(0), show: acesFilmicToneMapping(n.rgb.mul(hit).mul(5), float(1)), ms: () => ms(n) };
     }
     const n = realtimeDiffuse(kit.inputs.dif, { ...kit.guides, hitDistance: kit.inputs.difHit, denoiser: opts as N }) as N;
     return { node: n, tex: () => n.getOutputTexture(0), show: acesFilmicToneMapping(n.rgb.mul(1.5), float(1)), ms: () => ms(n) };

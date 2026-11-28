@@ -81,10 +81,10 @@ try {
     console.log(`probe ${name}: meanAbsDiff ${st.meanAbsDiff.toExponential(2)} diffPx ${(100 * st.diffPixels).toFixed(3)}% max ${st.maxAbsDiff.toFixed(3)} ms ${JSON.stringify(ms)}`);
   };
   try {
-    await probe('control-orbit', {}, {}, 'orbit');
-    await probe('fast-still', {}, { uniformFastPath: true }, 'still');
-    await probe('fast-occluder', {}, { uniformFastPath: true }, 'occluder');
-    await probe('fast-orbit', {}, { uniformFastPath: true }, 'orbit');
+    await probe('control-orbit', { uniformFastPath: true }, { uniformFastPath: true }, 'orbit');
+    await probe('fast-still', { uniformFastPath: false }, { uniformFastPath: true }, 'still');
+    await probe('fast-occluder', { uniformFastPath: false }, { uniformFastPath: true }, 'occluder');
+    await probe('fast-orbit', { uniformFastPath: false }, { uniformFastPath: true }, 'orbit');
   } catch (e) { report.probes.error = String(e?.message ?? e); console.error('probe error', e?.message ?? e); }
   report.gpuErrors = await T('window.__explain.gpuErrors');
   console.log('gpu errors:', report.gpuErrors.length);

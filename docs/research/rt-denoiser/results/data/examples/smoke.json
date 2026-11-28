@@ -13,13 +13,13 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.40724969003988687,
-        "meanOn": 0.406743749274927,
+        "meanOff": 0.4072505278941974,
+        "meanOn": 0.4068431293847514,
         "nonBlackOff": 0.9999942555147059,
         "nonBlackOn": 1,
-        "meanAbsDiff": 0.0014888080113927922,
-        "maxAbsDiff": 0.4534505208333333,
-        "diffPixels": 0.2671109068627451
+        "meanAbsDiff": 0.0015502390515645074,
+        "maxAbsDiff": 0.4475911458333333,
+        "diffPixels": 0.22256433823529412
       },
       "afterLightFlip": {
         "card": "stabilize",
@@ -27,13 +27,13 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.22874959627367264,
-        "meanOn": 0.22964743647505256,
+        "meanOff": 0.22885892533094568,
+        "meanOn": 0.22949306190598245,
         "nonBlackOff": 0.9999904258578431,
         "nonBlackOn": 1,
-        "meanAbsDiff": 0.0011718119735056264,
-        "maxAbsDiff": 0.21842447916666666,
-        "diffPixels": 0.19868642769607844
+        "meanAbsDiff": 0.0010489550726548982,
+        "maxAbsDiff": 0.23258463541666666,
+        "diffPixels": 0.16363166360294118
       },
       "ms": {
         "off": null,
@@ -42,23 +42,23 @@
       "host": null
     },
     "anti-lag-robust": {
-      "status": "works",
+      "status": "no visible difference",
       "finite": true,
       "nonBlack": true,
-      "differs": true,
+      "differs": false,
       "stats": {
         "card": "anti-lag-robust",
         "w": 960,
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.4069509660841112,
-        "meanOn": 0.40694337310977097,
+        "meanOff": 0.40691744581243827,
+        "meanOn": 0.40691811800089794,
         "nonBlackOff": 0.9999961703431373,
         "nonBlackOn": 0.9999961703431373,
-        "meanAbsDiff": 0.00008645573010056175,
-        "maxAbsDiff": 0.12858072916666666,
-        "diffPixels": 0.011000689338235295
+        "meanAbsDiff": 0.000010108072432423334,
+        "maxAbsDiff": 0.00390625,
+        "diffPixels": 0.000030637254901960784
       },
       "afterLightFlip": {
         "card": "anti-lag-robust",
@@ -66,13 +66,13 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.23367303385052318,
-        "meanOn": 0.24412637334225662,
+        "meanOff": 0.2336411428140184,
+        "meanOn": 0.2337968318901189,
         "nonBlackOff": 0.9999923406862745,
-        "nonBlackOn": 0.9999961703431373,
-        "meanAbsDiff": 0.010457698139285066,
-        "maxAbsDiff": 0.10286458333333333,
-        "diffPixels": 0.999362362132353
+        "nonBlackOn": 0.9999923406862745,
+        "meanAbsDiff": 0.0001563840321253222,
+        "maxAbsDiff": 0.0016276041666666667,
+        "diffPixels": 0.000015318627450980392
       },
       "ms": {
         "off": null,
@@ -91,18 +91,18 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.8258230452480562,
-        "meanOn": 0.8257932848697666,
-        "nonBlackOff": 0.8909983915441176,
-        "nonBlackOn": 0.890850949754902,
-        "meanAbsDiff": 0.00016209538641776428,
-        "maxAbsDiff": 0.10465494791666667,
-        "diffPixels": 0.03991076899509804
+        "meanOff": 0.8258117648279842,
+        "meanOn": 0.8257708276973525,
+        "nonBlackOff": 0.8910941329656863,
+        "nonBlackOn": 0.8909371170343138,
+        "meanAbsDiff": 0.00016592197246497226,
+        "maxAbsDiff": 0.10400390625,
+        "diffPixels": 0.04048138786764706
       },
       "afterLightFlip": null,
       "ms": {
-        "off": 0.6615040000000001,
-        "on": 0.6645760000000001
+        "off": 0.25804799999999994,
+        "on": 0.258048
       },
       "host": null
     },
@@ -117,18 +117,18 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.8240574955975628,
-        "meanOn": 0.8240322555119729,
-        "nonBlackOff": 0.8948127297794117,
-        "nonBlackOn": 0.8953737745098039,
-        "meanAbsDiff": 0.00006333393884786268,
-        "maxAbsDiff": 0.0693359375,
-        "diffPixels": 0.0134765625
+        "meanOff": 0.835153964022631,
+        "meanOn": 0.8351153034037755,
+        "nonBlackOff": 0.9094975490196079,
+        "nonBlackOn": 0.9099685968137254,
+        "meanAbsDiff": 0.00006888375356580283,
+        "maxAbsDiff": 0.07476806640625,
+        "diffPixels": 0.014112285539215686
       },
       "afterLightFlip": null,
       "ms": {
-        "off": 0.648192,
-        "on": 0.6481920000000001
+        "off": 0.31232,
+        "on": 0.31539199999999995
       },
       "host": null
     },
@@ -143,18 +143,18 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.7366364432584412,
-        "meanOn": 0.7366364432584412,
-        "nonBlackOff": 0.7898360906862745,
-        "nonBlackOn": 0.7898360906862745,
+        "meanOff": 0.7361252195199531,
+        "meanOn": 0.7361252195199531,
+        "nonBlackOff": 0.7886144301470588,
+        "nonBlackOn": 0.7886144301470588,
         "meanAbsDiff": 0,
         "maxAbsDiff": 0,
         "diffPixels": 0
       },
       "afterLightFlip": null,
       "ms": {
-        "off": 0.408576,
-        "on": 0.392192
+        "off": 0.359424,
+        "on": 0.35020799999999996
       },
       "host": null
     },
@@ -169,10 +169,10 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.40642604400659454,
-        "meanOn": 0.40642604400659454,
-        "nonBlackOff": 0.9999942555147059,
-        "nonBlackOn": 0.9999942555147059,
+        "meanOff": 0.406021858605684,
+        "meanOn": 0.406021858605684,
+        "nonBlackOff": 1,
+        "nonBlackOn": 1,
         "meanAbsDiff": 0,
         "maxAbsDiff": 0,
         "diffPixels": 0
@@ -180,21 +180,70 @@
       "afterLightFlip": null,
       "ms": {
         "off": null,
-        "on": 0.9543680000000001
+        "on": 1.005568
       },
       "host": {
         "off": {
-          "cpu": 0.8758333335320154,
-          "wall": 0.9425000001986821
+          "cpu": 1.0591666678587595,
+          "wall": 1.125833334525426
         },
         "on": {
-          "cpu": 0.9366666674613953,
-          "wall": 0.9933333337306977
+          "cpu": 0.9583333323399226,
+          "wall": 1.0208333323399226
         }
       }
     },
     "reflections": {
-      "status": "placeholder"
+      "status": "works",
+      "finite": true,
+      "nonBlack": true,
+      "differs": true,
+      "stats": {
+        "card": "reflections",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.00342797550553109,
+        "meanOn": 0.0034080328848943406,
+        "nonBlackOff": 0.8689031862745098,
+        "nonBlackOn": 0.8605143229166666,
+        "meanAbsDiff": 0.000026505735202149294,
+        "maxAbsDiff": 0.036834716796875,
+        "diffPixels": 0.0034811580882352943
+      },
+      "afterLightFlip": null,
+      "ms": {
+        "off": null,
+        "on": null
+      },
+      "host": null
+    },
+    "specular-anti-lag": {
+      "status": "works",
+      "finite": true,
+      "nonBlack": true,
+      "differs": true,
+      "stats": {
+        "card": "specular-anti-lag",
+        "w": 960,
+        "h": 544,
+        "badOff": 0,
+        "badOn": 0,
+        "meanOff": 0.003907675678070233,
+        "meanOn": 0.003907489769306837,
+        "nonBlackOff": 0.8915517769607844,
+        "nonBlackOn": 0.8915766697303922,
+        "meanAbsDiff": 0.0000033720587821566296,
+        "maxAbsDiff": 0.006388346354166667,
+        "diffPixels": 0.0003561580882352941
+      },
+      "afterLightFlip": null,
+      "ms": {
+        "off": null,
+        "on": null
+      },
+      "host": null
     }
   },
   "logs": [],
@@ -206,20 +255,20 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.8933732957244787,
-        "meanOn": 0.8933732957244787,
-        "nonBlackOff": 0.954214537377451,
-        "nonBlackOn": 0.954214537377451,
+        "meanOff": 0.8318521614192173,
+        "meanOn": 0.8318521614192173,
+        "nonBlackOff": 0.9047392003676471,
+        "nonBlackOn": 0.9047392003676471,
         "meanAbsDiff": 0,
         "maxAbsDiff": 0,
         "diffPixels": 0
       },
       "ms": {
-        "off": 0.5273599999999999,
-        "on": 0.526336,
+        "off": 0.35123199999999993,
+        "on": 0.351232,
         "min": {
-          "off": 0.50688,
-          "on": 0.504832
+          "off": 0.33894399999999997,
+          "on": 0.33792
         }
       }
     },
@@ -230,20 +279,20 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.8251493639131213,
-        "meanOn": 0.8251493639131213,
-        "nonBlackOff": 0.8885876225490196,
-        "nonBlackOn": 0.8885876225490196,
+        "meanOff": 0.8264138501810878,
+        "meanOn": 0.8264138501810878,
+        "nonBlackOff": 0.8896924785539215,
+        "nonBlackOn": 0.8896924785539215,
         "meanAbsDiff": 0,
         "maxAbsDiff": 0,
         "diffPixels": 0
       },
       "ms": {
-        "off": 0.47206399999999993,
-        "on": 0.45568000000000003,
+        "off": 0.33894399999999997,
+        "on": 0.328704,
         "min": {
-          "off": 0.46489600000000003,
-          "on": 0.451584
+          "off": 0.333824,
+          "on": 0.32255999999999996
         }
       }
     },
@@ -254,20 +303,20 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.8265463758273708,
-        "meanOn": 0.8265463758273708,
-        "nonBlackOff": 0.8902994791666666,
-        "nonBlackOn": 0.8902994791666666,
+        "meanOff": 0.8282244456973037,
+        "meanOn": 0.8282244456973037,
+        "nonBlackOff": 0.8928844975490197,
+        "nonBlackOn": 0.8928844975490197,
         "meanAbsDiff": 0,
         "maxAbsDiff": 0,
         "diffPixels": 0
       },
       "ms": {
-        "off": 0.510976,
-        "on": 0.492544,
+        "off": 0.324608,
+        "on": 0.31232,
         "min": {
-          "off": 0.505856,
-          "on": 0.488448
+          "off": 0.32051199999999996,
+          "on": 0.3072
         }
       }
     },
@@ -278,20 +327,20 @@
         "h": 544,
         "badOff": 0,
         "badOn": 0,
-        "meanOff": 0.7451280273567867,
-        "meanOn": 0.7451280273567867,
-        "nonBlackOff": 0.7945484834558824,
-        "nonBlackOn": 0.7945484834558824,
+        "meanOff": 0.9369781849085235,
+        "meanOn": 0.9369781849085235,
+        "nonBlackOff": 0.9861194087009804,
+        "nonBlackOn": 0.9861194087009804,
         "meanAbsDiff": 0,
         "maxAbsDiff": 0,
         "diffPixels": 0
       },
       "ms": {
-        "off": 0.6144,
-        "on": 0.5949439999999999,
+        "off": 0.30003199999999997,
+        "on": 0.28672000000000003,
         "min": {
-          "off": 0.5969920000000001,
-          "on": 0.580608
+          "off": 0.289792,
+          "on": 0.28057599999999994
         }
       }
     }
