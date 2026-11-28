@@ -477,13 +477,6 @@ export const OPTIONS: ReviewOption[] = [
     look: 'Higher flushes the stabilized image faster after small light changes (the lamp switch), at some calm.',
     where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
   },
-  {
-    id: 'svgf.stabilizeMaxHistory', filter: 'svgf', key: 'stabilizeMaxHistory', targets: ['gi', 'ao'],
-    radianceOnly: true, requires: { 'svgf.stabilize': [true] }, tuning: true,
-    values: [16, 32, 64], default: 32, status: 'opt-in',
-    look: 'History cap of the stabilizer: higher is calmer on still views and slower to settle.',
-    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse' },
-  },
 
   // ---- reflections, phase 2 (track R, tracks/r.md "Phase 2 build") ------------------------------------------------
   {

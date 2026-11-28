@@ -761,7 +761,7 @@ ${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i)
 
 /**
  * Per signal: blend floor (stabilizeAlpha), clip width in standard deviations (stabilizeClip), history cap
- * (stabilizeMaxHistory) and the anti-lag lambda's gain (stabilizeAntiLagGain; 1 or absent = lambda as is).
+ * (STABILIZE_MAX_HISTORY in svgf.ts) and the anti-lag lambda's gain (stabilizeAntiLagGain; 1 or absent = lambda as is).
  */
 export interface StabilizeVariant {
   alpha: number[]; clip: number[]; maxHistory: number[]; lambdaGain?: number[];

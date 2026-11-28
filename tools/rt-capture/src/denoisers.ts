@@ -176,7 +176,7 @@ const SVGF_NUM = ['temporalAlpha', 'maxHistory', 'planeDistance', 'normalThresho
   'antiLagRadius', 'specularHistoryScale', 'specularHistoryCurve', 'lobeFraction', 'radiusScale',
   'spatialVarianceRadius', 'youngNormalPower', 'antiLagGain',
   'normalSoftThreshold', 'normalSoftHistory',
-  'stabilizeAlpha', 'stabilizeClip', 'stabilizeMaxHistory', 'antiLagTemporalNoise', 'antiLagPersistence',
+  'stabilizeAlpha', 'stabilizeClip', 'antiLagTemporalNoise', 'antiLagPersistence',
   'stabilizeAntiLagGain',
   'specularMinAlpha', 'specularMirrorHistory'] as const;
 const SVGF_STR = ['historyFilter', 'kernel', 'luminanceVariance', 'antiLag', 'f16Rounding', 'reflectionReprojection', 'historyFallback', 'normalTest', 'historyNormal'] as const;

@@ -146,8 +146,8 @@ Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); of
 Still and moving views of diffuse light boil 15–50 % less on the golden Sponza captures, FLIP and PSNR get a little
 better there, and the Bistro light switch settles in 4 frames instead of 6; the turntable loses 0.3 dB (a little
 smoothing on the moving object). Specular and AO lose 0.6–1.5 dB of detail with it at every setting tried, so they keep
-it off (turn it on per signal if you prefer calm). `stabilizeAlpha` [0.15], `stabilizeClip` [0.75 σ], `stabilizeMaxHistory`
-[32], `stabilizeAntiLagGain` [1]. +16 B/px per stabilized signal, one full-resolution pass.
+it off (turn it on per signal if you prefer calm). `stabilizeAlpha` [0.15], `stabilizeClip` [0.75 σ],
+`stabilizeAntiLagGain` [1]. +16 B/px per stabilized signal, one full-resolution pass.
 `antiLagRobust` [on where it can run since phase 3; off in `OcclusionDenoiser`]: anti-lag that ignores noise spikes.
 Per signal, `antiLagTemporalNoise` [diffuse 0.25, specular 0] adds the history's own noise to the threshold, and
 `antiLagPersistence` [diffuse 0, specular 0.15] makes a change count fully only if it was there last frame too. With the

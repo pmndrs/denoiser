@@ -15,7 +15,7 @@ To see what each one does, open the explainer page: run `yarn workspace three-te
 | option | signal | what it trades | default |
 |---|---|---|---|
 | `stabilize` | diffuse, specular, AO | A still picture goes calm instead of shimmering. On diffuse it also keeps detail; on specular and AO it softens it a little. | `true` for diffuse (since 2026-11-29), `false` for specular and AO |
-| `stabilizeAlpha`, `stabilizeClip`, `stabilizeMaxHistory`, `stabilizeAntiLagGain` | same | Tuning for `stabilize`: how long it averages, how much old picture it keeps, and how fast a light change flushes it. | `0.15`, `0.75`, `32`, `1` |
+| `stabilizeAlpha`, `stabilizeClip`, `stabilizeAntiLagGain` | same | Tuning for `stabilize`: how long it averages, how much old picture it keeps, and how fast a light change flushes it. | `0.15`, `0.75`, `1` |
 | `antiLagRobust` | diffuse, specular, AO | Anti-lag stops mistaking plain noise for a light change, so still views get less grain. Real small changes can be one or two frames slower. Needs `antiLag: 'auto'`. | `true` (since 2026-11-29), `false` for AO |
 | `antiLagTemporalNoise`, `antiLagPersistence` | same | Tuning for `antiLagRobust`: how much the history's own noise counts, and how many frames in a row a change must show up. | `0.25` diffuse, `0` specular; `0` diffuse, `0.15` specular |
 | `antiLagSignificance` | shadows | Single pixels stop popping in soft shadow edges, because history restarts only when the change is bigger than chance. The shadow can be a touch softer. | `0` (off) |

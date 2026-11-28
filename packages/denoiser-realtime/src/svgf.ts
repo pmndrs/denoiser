@@ -250,8 +250,6 @@ export interface SvgfOptions {
   stabilizeAlpha?: number;
   /** stabilize: clip half-width in standard deviations of the 3x3 neighbourhood (YCoCg). Default 0.75 (phase 3; was 1). Per signal. */
   stabilizeClip?: number;
-  /** stabilize: history length cap (frames). Default 32. Per signal. */
-  stabilizeMaxHistory?: number;
   /**
    * stabilize with anti-lag: the stabilizer's blend uses min(1, this x lambda) instead of lambda, so a small light change
    * (lambda 0.1-0.3) flushes the stabilized history faster. Default 1 (as phase 1 measured). Per signal.
@@ -340,6 +338,11 @@ export type SvgfOptionsInternal = SpecularSvgfOptions & { outputAliasing?: boole
  * texels as the taps do.
  */
 const ATROUS_TILE_MAX_STRIDE = 4;
+/**
+ * stabilize: history length cap in frames. The blend weight is max(stabilizeAlpha, 1 / n), so the cap binds only when
+ * stabilizeAlpha < 1/32 (the option stabilizeMaxHistory was removed in phase 3: at the default 0.15 it never acted).
+ */
+const STABILIZE_MAX_HISTORY = 32;
 /** Tile stride of a-trous iteration `it` (0: no tile). */
 const atrousTile = (o: ResolvedOptions, it: number) => (o.kernel === '3x3' && 1 << it <= ATROUS_TILE_MAX_STRIDE ? 1 << it : 0);
 
@@ -399,7 +402,6 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     stabilize: o.stabilize ?? 'auto',
     stabilizeAlpha: o.stabilizeAlpha ?? 0.15,
     stabilizeClip: o.stabilizeClip ?? 0.75,
-    stabilizeMaxHistory: o.stabilizeMaxHistory ?? 32,
     stabilizeAntiLagGain: Math.max(0, o.stabilizeAntiLagGain ?? 1),
   };
 }
@@ -649,7 +651,7 @@ export class SvgfPipeline {
     if (this.stabilizes) {
       if (this.sh || signals.some((s, i) => this.stab[i] && s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
       make('stabilize', stabilizePass(kinds, { alpha: signals.map((s) => s.opts.stabilizeAlpha), clip: signals.map((s) => s.opts.stabilizeClip),
-        maxHistory: signals.map((s) => s.opts.stabilizeMaxHistory), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain),
+        maxHistory: signals.map(() => STABILIZE_MAX_HISTORY), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain),
         ...(this.stab.every(Boolean) ? {} : { on: this.stab }) }));
     }
     if (o.antiLag !== 'off' && this.sh) {
