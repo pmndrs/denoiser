@@ -371,18 +371,6 @@ export interface SpecularSvgfOptions extends SvgfOptions, SpecularShOptions {
    * specular moments become rgba32float: hit distance and spread in .b / .a).
    */
   reflectionHitTest?: boolean;
-  /**
-   * Smallest GGX alpha (= roughness squared) the specular history cap assumes (track R, F2). three's GGX sampler never
-   * traces a perfect mirror (alpha >= 0.001), but the roughness guide still says 0, and at 0 the cap keeps 1 frame of
-   * history: mirrors are not denoised at all. 0.001 matches three. Default 0 (unchanged). Radiance payload only.
-   */
-  specularMinAlpha?: number;
-  /**
-   * Minimum specular history in frames where the motion cap is shorter (track R, F2; e.g. 8). The extra history is
-   * clipped to this frame's 3x3 neighbourhood, so a slid reflection or an SSR hit / miss flip doesn't linger.
-   * Default 1 (off). Radiance payload only.
-   */
-  specularMirrorHistory?: number;
 }
 
 export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve'> & {
@@ -459,8 +447,6 @@ export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
     specularNormalWeight: o.specularNormalWeight ?? 'lobe',
     reflectionReprojection: o.reflectionReprojection ?? 'surface',
     reflectionHitTest: o.reflectionHitTest ?? false,
-    specularMinAlpha: Math.max(0, o.specularMinAlpha ?? 0),
-    specularMirrorHistory: Math.max(1, o.specularMirrorHistory ?? 1),
     historyFallback: o.historyFallback ?? '3x3',
     normalTest: o.normalTest ?? (o.payload === 'sh' ? 'center' : 'soft'), // q31 (a); SH supports 'center' only
     normalSoftThreshold: o.normalSoftThreshold ?? 0.5,
@@ -482,9 +468,6 @@ export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
   temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 1,
   persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0 : 1,
 });
-
-/** Track R F2: the mirror variant of the temporal pass is on (specularMinAlpha / specularMirrorHistory). */
-export const mirrorOn = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.specularMinAlpha > 0 || o.specularMirrorHistory > 1);
 
 export const reflVariant = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.reflectionReprojection !== 'surface' || o.reflectionHitTest);
 
@@ -636,7 +619,6 @@ export class SvgfPipeline {
     if (this.sh) {
       if (o.antiLag !== 'off' && o.antiLagVersion === 1) throw new Error(`${label}: payload 'sh' needs antiLagVersion 2`);
       if (signals.some((s) => reflVariant(s.kind, s.opts))) throw new Error(`${label}: reflectionReprojection / reflectionHitTest need payload 'radiance'`);
-      if (signals.some((s) => mirrorOn(s.kind, s.opts))) throw new Error(`${label}: specularMinAlpha / specularMirrorHistory need payload 'radiance'`);
       if (o.historyFallback !== '3x3' || o.normalTest !== 'center') throw new Error(`${label}: historyFallback / normalTest need payload 'radiance'`);
       if (o.historyNormal !== 'normal' || signals.some((s) => s.opts.antiLagHistoryScale)) throw new Error(`${label}: historyNormal / antiLagHistoryScale need payload 'radiance'`);
       for (const s of signals) {
@@ -662,11 +644,7 @@ export class SvgfPipeline {
       const fb = { ...(o.historyFallback !== '3x3' ? { fallback: o.historyFallback } : {}), ...(o.normalTest !== 'center' ? { normalTest: o.normalTest } : {}),
         ...(o.normalTest === 'soft' ? { soft: { tol: o.normalSoftThreshold, frames: signals.map((s) => (s.opts.normalSoftHistory >= 1 ? s.opts.normalSoftHistory : s.kind === 'specular' ? 1 : 3)) } } : {}),
         ...(o.historyNormal === 'geometric' ? { geoNormal: true } : {}),
-        ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}),
-        // track R F2 (specularMinAlpha / specularMirrorHistory), specular signals only
-        ...(signals.some((s) => mirrorOn(s.kind, s.opts)) ? { mirror: {
-          minAlpha: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMinAlpha : 0)),
-          minHistory: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMirrorHistory : 1)) } } : {}) };
+        ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}) };
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
