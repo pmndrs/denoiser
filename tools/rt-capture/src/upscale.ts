@@ -9,6 +9,10 @@
 //           display:<capture>[,<capture>...]  display-resolution reference capture(s) (`beauty_ref_a` / `_b`, pathtracer shootout-dref): no upscaler,
 //                                       frame of pose p is written as frame p (a still: every frame is pose 0, written once as frame 1); also
 //                                       writes lum_a.f32 / lum_b.f32, the two independent halves (lum.f32 and the PNG are their mean)
+//   &stage=render: no upscaler; writes the upscaler's INPUT (the arm x albedo, or the arm alone with &remodulate=0), each render pixel
+//   repeated, so the viewer can show the denoiser's own output next to the upscaled one. Upscaler settings are query keys too, e.g.
+//   &detectShadingChanges=false, &lockThinFeatures=false, &sharpness=0, &debugView=7 (its debug pictures: 2 disocclusion, 4 history age,
+//   5 locks, 7 shading change, 8 reactivity).
 //   capture (or guides=<capture>, e.g. its centre-guide twin) supplies albedo, viewz, motion and camera.jitter. Colour = diffuse x albedo (the demodulated signal remodulated by the guide).
 //
 // Writes outputs/<capture>/<output>/frame_NNNN/lum.f32 (display res, 1 channel, Rec. 709 luminance of the linear output) and beauty.png
@@ -78,6 +82,11 @@ export async function upscaleFromQuery(device: GPUDevice, q: URLSearchParams, op
     opts.onFrame?.(f);
   };
 
+  const srcOf = (f: number): string => {
+    if (input.startsWith('output:')) return `outputs/${input.slice(7)}/${frameDir(f)}/diffuse.f32`;
+    if (input.startsWith('capture:')) { const [c, b] = input.slice(8).split(':'); return `captures/${c}/${frameDir(f)}/${b}.f32`; }
+    throw new Error(`upscale: input=${input}: output:<capture>/<arm> | capture:<capture>:<buffer> | display:<capture>`);
+  };
   const written: number[] = [];
   let settings: Record<string, unknown> | undefined;
   const still = m.frames.every((fr) => fr.camera.view.every((v, i) => Math.abs(v - m.frames[0].camera.view[i]) < 1e-9));
@@ -98,6 +107,19 @@ export async function upscaleFromQuery(device: GPUDevice, q: URLSearchParams, op
         if (still) break;
       }
     }
+  } else if (q.get('stage') === 'render') {
+    // the upscaler's input itself, for looking at: each render pixel repeated ratio x ratio times, no filtering
+    const rem = q.get('remodulate') !== '0';
+    for (let f = 1; f < F; f++) {
+      const [d, a] = await Promise.all([client.getF32(srcOf(f), 3 * N), rem ? client.getF32(`captures/${guides}/${frameDir(f)}/albedo.f32`, 3 * N) : null]);
+      const rgb = new Float32Array(3 * DN);
+      for (let Y = 0; Y < DH; Y++) for (let X = 0; X < DW; X++) {
+        const i = Math.floor(Y / ratio) * W + Math.floor(X / ratio), o = 3 * (Y * DW + X);
+        for (let c = 0; c < 3; c++) rgb[o + c] = d[3 * i + c] * (a ? a[3 * i + c] : 1);
+      }
+      await write(f, rgb);
+      written.push(f);
+    }
   } else {
     if (typeof __RT_UPSCALER_CORE__ !== 'string') throw new Error('upscale: @pmndrs/upscaler/core (>= 0.6) not found; set RT_UPSCALER_DIR to its package folder');
     // Float16Array (Chrome 135+) is not in this repo's TypeScript lib yet
@@ -117,10 +139,7 @@ export async function upscaleFromQuery(device: GPUDevice, q: URLSearchParams, op
     const color = device.createTexture({ label: 'upscale color', size: [W, H], format: 'rgba16float', usage });
     const velocity = device.createTexture({ label: 'upscale velocity', size: [W, H], format: 'rgba16float', usage });
     const depth = device.createTexture({ label: 'upscale viewz', size: [W, H], format: 'r32float', usage });
-    const src = input.startsWith('output:') ? (f: number) => `outputs/${input.slice(7)}/${frameDir(f)}/diffuse.f32`
-      : input.startsWith('capture:') ? (f: number) => { const [c, b] = input.slice(8).split(':'); return `captures/${c}/${frameDir(f)}/${b}.f32`; }
-        : null;
-    if (!src) throw new Error(`upscale: input=${input}: output:<capture>/<arm> | capture:<capture>:<buffer> | display:<capture>`);
+    const src = srcOf;
     const c16 = new F16(4 * N), v16 = new F16(4 * N);
     for (let f = 1; f < F; f++) {
       const cam = m.frames[f].camera;

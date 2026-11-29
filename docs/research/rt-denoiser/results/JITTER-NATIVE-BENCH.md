@@ -289,6 +289,26 @@ the 48 frames (flicker uses all); native was not run on the centre-guide capture
 (noise-free input: mean 0.96 of the reference), which is in every arm's error; the numbers have not been checked against
 eyes yet (the viewer is there for that).
 
+### Region flicker: where it comes from (2026-11-30)
+
+Dennis, by eye: ours shows cell / region flicker going into the upscaler; other arms from the list render fine. The viewer
+now shows each stage (`data/j/jbs-run.sh <capture>` writes them): `in-` the noisy frame, `den-` the denoiser's output as the
+upscaler receives it, `sig-` the same without albedo, `up-ours-noshade` / `-nolock` / `-nosharp` / `-plain` upscaler
+variants, `dbg-` the upscaler's debug pictures; and a flicker map (change since the previous frame) and a difference view.
+
+The flicker is already in the denoiser's output, before the upscaler. `tools/rt-capture/jitter-regions.mjs` prints
+frame-to-frame change per 40x40 cell, depth edges left out. Sponza still, the worst cell (detailed geometry at the far
+arches), % of the reference:
+
+| ours | no stabilizer | anti-lag off | jh | RELAX | history tests off | centre guides | recurrent | REBLUR |
+|---|---|---|---|---|---|---|---|---|
+| 30.5 | 40.4 | 26.7 | 24.8 | 16.1 | 15.5 | 9.2 | 7.6 | 2.6 |
+
+Flat areas (the floor) are 0.3 to 0.4 % for every arm. So this is the same cause as the edge class (history thrown away
+when the jittered guides change), showing up as whole regions where geometry is detailed, and the per-class means hid how
+concentrated it is. The order matches the eye: REBLUR and recurrent calm, ours worst. Centre guides remove two thirds of it;
+`jitterHistory` only a fifth. Not yet checked: the other three captures, and what is left after the upscaler per region.
+
 ## Next (each is one replay and one row on this bench)
 
 0. ~~Score after the upscaler.~~ Done (third follow-up): defaults stay; `jitterHistory` and centre guides stay off.
