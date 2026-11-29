@@ -1,0 +1,27 @@
+#!/bin/bash
+# Jitter bench (issue #51), one capture: our replays, native REBLUR / RELAX (black box, images only), then the scorer.
+#   jb-run.sh <capture name>          captures in C:/dev/pt-shootout/captures, scratch in C:/dev/sprint-work/jb
+# Two GPU jobs, each under the lock and the 10-minute cap. Native outputs go to C:/dev/pt-shootout/native-outputs
+# (nothing is written under C:/dev/nrd-reference).
+set -u
+CAP=$1
+REPO=/c/Users/denni/Documents/GitHub/pmndrs/denoiser/denoiser
+CAPS=C:/dev/pt-shootout/captures
+WORK=C:/dev/sprint-work/jb
+NAT=C:/dev/pt-shootout/native-outputs
+cd "$REPO"
+Q="signals=diffuse"
+if [ "${JB_SCORE_ONLY:-}" != 1 ]; then
+tools/gpu-lock.sh "JB replay $CAP" timeout 600 node tools/scorecard/shootout-replay.mjs --captures $CAPS --capture $CAP --work $WORK \
+  --signals diffuse --rows svgf,asvgf-final,recurrent \
+  --query "denoiser=svgf-auto&antiLag=off&output=nolag&$Q" \
+  --query "denoiser=svgf-auto&antiLagRadius=0&antiLagHistoryScale=true&output=pair&$Q" \
+  --query "denoiser=svgf-auto&stabilize=false&output=nostab&$Q" 2>&1 | grep -v "^\s*$" | cut -c1-200 | tail -9
+mkdir -p "$(cygpath -u $NAT)"
+tools/gpu-lock.sh "JB native $CAP" timeout 600 /c/dev/nrd-reference/harness/_build/Release/nrd-harness.exe \
+  --capture "$(cygpath -w $CAPS/$CAP)" --out "$(cygpath -w $NAT)" --denoisers reblur,relax 2>&1 | tail -4 | cut -c1-200
+fi
+O=$WORK/outputs/$CAP
+node tools/rt-capture/jitter-edges.mjs $CAPS/$CAP \
+  "raw,ours=$O/asvgf-final--svgf-auto,nostab=$O/nostab,nolag=$O/nolag,pair=$O/pair,svgf-paper=$O/svgf,recurrent=$O/recurrent-diffuse,REBLUR=$NAT/$CAP/nrd-reblur,RELAX=$NAT/$CAP/nrd-relax,oracle,ref" \
+  --json docs/research/rt-denoiser/results/data/j/jb-$CAP.json | tee docs/research/rt-denoiser/results/data/j/jb-$CAP.md
