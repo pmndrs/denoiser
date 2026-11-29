@@ -934,3 +934,38 @@ the hint now counts them).
 
 Type checks after each commit: `tsc --noEmit -p` denoiser-realtime, denoiser-three, denoiser, three-temporal,
 realtime-denoiser, rt-capture: 0 errors each.
+
+## G4 loss split by region (2026-11-29)
+
+Dennis asked for the split before any flip. Four replays of `golden-G4-pan-light-on` (64 frames, frozen HEAD src,
+1.8 min under the lock), then `p3/g4-split.mjs` on the CPU. Full tables: `p3/g4-split.md`, `p3/g4-split.json`.
+
+```sh
+P3_WORK=C:/dev/sprint-work/g4 tools/gpu-lock.sh "G4 split replays" timeout 600 bash p3/replay.sh <src-head> golden-G4-pan-light-on 64 \
+  def:denoiser=shadows s3:'...&sh.antiLagSignificance=3' b1:'...&sh.stabilizeBoxSigma=1' s3b1:'...both'
+node p3/g4-split.mjs <captures>/golden-G4-pan-light-on def s3,b1,s3b1 --outputs C:/dev/sprint-work/g4/outputs
+```
+
+Candidate `s3b1` against the default (pooled −0.27 dB, same as the scorecard's delta):
+
+| region | pixels | default dB | candidate dB | Δ dB | share of the added error |
+|---|---|---|---|---|---|
+| penumbra, history ≥ 8 frames | 15.3 % | 17.75 | 17.48 | −0.26 | 64 % |
+| young history (< 8 frames) | 30.8 % | 25.09 | 24.88 | −0.21 | 19 % |
+| geometry edges | 3.3 % | 20.00 | 19.56 | −0.44 | 14 % |
+| shoulder of a shadow edge (≤ 4 px) | 14.4 % | 40.27 | 38.74 | −1.53 | 2 % |
+| fully lit / fully shadowed | 36.2 % | 64.1 / 66.1 | 64.7 / 66.3 | +0.6 / +0.2 | 0 % |
+
+- **It is not an event and not the frame edge.** The loss is flat over the clip (−0.23 … −0.32 dB in every 8-frame
+  block, before and after frame 32). The lantern casts no shadow in this capture, so the light-on event does not touch
+  visibility at all.
+- **Two thirds of it is the ordinary penumbra under the pan**, on pixels with a settled history. That is the region the
+  candidate is meant to calm: it holds history that agrees within its noise, and under a steady pan that history trails.
+- The two halves add: `s3` alone −0.11 dB (69 % penumbra), `b1` alone −0.17 dB (61 % penumbra, 24 % young history).
+- Flat areas get slightly better; they carry no error either way.
+
+**Reading:** the G4 loss is the real cost of the candidate under camera motion, not a corner case that can be masked
+out. The candidate stays opt-in. Next value-free step is the tune list's "split of k between window and restart", scored
+on this split's penumbra row; the σ-box gate by history length would recover at most the young-history 19 %.
+Whether 0.26 dB in a 17.7 dB penumbra is visible next to the calmer result is a question for Dennis's eye (preset 9 on
+`realtime-shadows.html`, with a pan).
