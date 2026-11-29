@@ -45,6 +45,10 @@ the pathtracer repo's exporter.
    against 0.25: no history to get wrong when the light changes). On the clean Cornell it is behind (PSNR 43 against 54).
    It has no history, so its still-region boil is 3 to 6 times SVGF's, it costs 30 to 160 ms against 0.4 to 10, and on
    the Sponza orbits it is the worst or near it (on those noisy references).
+6. **Classroom (added later on 2026-11-29) agrees.** One still capture, diffuse only, 2048-sample reference, scored at the final
+   defaults. Ours and SVGF tie on detail (FLIP 0.219 and 0.220, PSNR 26.1); ours flickers about half as much (still boil
+   0.0023 against 0.0042). Recurrent is the calmest again (0.0017) but 2 dB behind. The GI-1.0 port is noisy and dark.
+   No OIDN, beauty or moving-camera rows for Classroom yet.
 
 Arms: `accumulate-32` = capped running mean with a depth test; SVGF = the paper's SVGF (package defaults pinned back to
 the paper's); A-SVGF = SVGF with anti-lag `auto`, at the defaults before 2026-11-29 03:21 (the pathtracer chain now runs the final defaults, the last row); recurrent = our recurrent blur;

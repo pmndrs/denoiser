@@ -304,3 +304,20 @@ Reference's own boil (the floor): moving 0.0231, still 0.0025. Pixels per frame:
 
 Reference's own boil (the floor): moving 0.1830, still 0.0076. Pixels per frame: {"static":237952,"moving":16,"disocc":160,"dense":21874}.
 
+### pt Classroom, still — diffuse
+
+960x540, 48 frames scored, reference 2048 spp.
+
+| arm | FLIP | PSNR dB | boil moving | boil still | lag (frames) | bias (levels) | GPU ms |
+|---|---|---|---|---|---|---|---|
+| raw (1 spp) | 0.625 | 15.2 | n/a | 0.2241 | 0 | -53.82 | - |
+| accumulate-32 | 0.345 | 23.3 | n/a | 0.0152 | 33 | -7.38 | - |
+| SVGF (paper, pinned) | 0.220 | 26.1 | n/a | 0.0042 | 2 | 2.33 | 11.76 |
+| ours, final defaults (2026-11-29) | 0.219 | 26.1 | n/a | 0.0023 | 2 | 3.08 | 17.18 |
+| recurrent | 0.241 | 23.9 | n/a | 0.0017 | 4 | 4.91 | 13.09 |
+| AMD GI-1.0 (port) diffuse | 0.305 | 25.7 | n/a | 0.0313 | 1 | -13.50 | 8.78 |
+| native NRD REBLUR | not run | | | | | | |
+| native NRD RELAX | not run | | | | | | |
+
+Reference's own boil (the floor): moving n/a, still 0.0000. Pixels per frame: {"static":271700,"moving":0,"disocc":0,"dense":244172}.
+

@@ -122,6 +122,20 @@
    ],
    "status": "golden capture, used only to prove the shoot-out pipeline",
    "gates": []
+  },
+  {
+   "id": "pt-classroom-still",
+   "title": "pt Classroom, still",
+   "capture": "pt-classroom-still",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture (not comparable with the golden scorecard)",
+   "gates": [],
+   "optional": true
   }
  ]
 }

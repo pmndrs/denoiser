@@ -142,5 +142,14 @@
   "worst": "accumulate-32",
   "worstFlip": 0.08889281759963678,
   "raw": 0.37306639409604575
+ },
+ {
+  "scene": "pt-classroom-still",
+  "signal": "diffuse",
+  "best": "ours, final defaults (2026-11-29)",
+  "bestFlip": 0.21851236201960392,
+  "worst": "accumulate-32",
+  "worstFlip": 0.34493595173798625,
+  "raw": 0.6251698021354039
  }
 ]
