@@ -26,6 +26,8 @@ Chrome path, `CHROME_FLAGS=` adds flags).
 | `validate.mjs` | manifest vs files, finiteness, ranges, viewz sign, unit normals, depth↔viewz, motion and motion_z vs reprojection, camera continuity, history consistency. Exit 1 on errors |
 | `compare.mjs` | scores `outputs/<capture>/<denoiser>/` (ours or native, `--outputs <root>`) with the CAPTURE-FORMAT metrics |
 | `preview.mjs` | PNG (and `--pfm`) of any buffer, or a noisy \| outputs \| reference strip |
+| `jitter-edges.mjs`, `jitter-edges-display.mjs` | jitter bench (issue #51): flicker and error at jitter edges, at render resolution and after the upscaler (`?mode=upscale`, `src/upscale.ts`) |
+| `view.mjs`, `view.html` | viewer for the upscaled frames: two arms, split or flipped, with playback |
 | `run-headless.mjs` | the replay page in headless Chrome, one run per query string (`--serve`, `--json=`) |
 | `lib/headless.mjs` | cross-platform headless Chrome over CDP + optional Vite start (shared with the test bed's runner) |
 | `index.html`, `src/main.ts` | replay page: `?capture=<name>&denoiser=<id>[&signals=a,b][&frames=N][&output=<folder>][&warm=<ms>][&<setting>=v]` |

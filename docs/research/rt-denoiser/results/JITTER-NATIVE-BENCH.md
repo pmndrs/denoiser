@@ -206,7 +206,7 @@ offsets that do not match the guides).
 
 ### What the bench needs to score after the upscaler, and a combined denoise + upscale pass
 
-Not built. Written down so it is ready (the combined pass itself stays on the not-in-this-sprint list).
+Steps 1 to 3 and 5 are built (next section). A combined pass (step 4) is not; it stays on the not-in-this-sprint list.
 
 1. **Display-resolution reference.** The same poses traced at 1280x720, unjittered, high spp, remodulated (beauty or
    at least diffuse x albedo). New exporter output next to the render-resolution capture, same camera path.
@@ -220,11 +220,75 @@ Not built. Written down so it is ready (the combined pass itself stays on the no
    cost row for the pair it replaces (denoiser + upscaler GPU ms on the same frames).
 5. Native arms can join at step 2 (their render-resolution output through the same upscaler).
 
+## Third follow-up: the score after the upscaler
+
+Built and run. Every arm's render-resolution output is remodulated (diffuse x albedo), put through `@pmndrs/upscaler` 0.6
+(temporal path, its default settings, 640x360 to 1280x720, the capture's own jitter sequence) and scored at display
+resolution against a reference traced at 1280x720.
+
+**Result: after the upscaler the arms are close, and today's defaults have the lowest edge error on all four captures.
+Nothing here is a reason to switch `jitterHistory` or centre guides on.**
+
+Edge pixels, after the upscaler (error in display code values of 255, lower is better; flicker as before, relative to mean
+luminance):
+
+| arm | error: Sponza still | Classroom still | Sponza strafe | Classroom strafe | flicker: Sponza still | Classroom still | Sponza strafe | Classroom strafe |
+|---|---|---|---|---|---|---|---|---|
+| ours | **18.7** | **24.8** | **19.9** | **28.2** | 0.011 | 0.011 | 0.030 | 0.038 |
+| jh | 19.0 | 26.1 | 21.4 | 30.5 | 0.009 | 0.010 | 0.024 | 0.034 |
+| cguides | 20.1 | 27.4 | 20.9 | 29.6 | 0.007 | 0.008 | 0.027 | 0.038 |
+| RELAX | 19.0 | 26.1 | 20.6 | 29.5 | 0.009 | 0.010 | 0.026 | 0.035 |
+| recurrent | 21.5 | 33.0 | 22.3 | 34.1 | 0.008 | 0.008 | 0.025 | 0.033 |
+| REBLUR | 24.2 | 32.4 | 24.9 | 34.8 | 0.008 | 0.008 | 0.021 | 0.026 |
+| noise-free input, pixel-area | 11.5 | 16.3 | 12.7 | 18.0 | 0.007 | 0.009 | 0.031 | 0.037 |
+| noise-free input, per phase | 10.5 | 13.5 | | | 0.009 | 0.011 | | |
+
+The last two rows are controls: the capture's own references fed to the upscaler in place of a denoiser output. Full tables
+(rest class, flip class, bias, same-phase): `data/j/jbu-<capture>.md`.
+
+How to read it:
+
+- **The upscaler removes most of the edge flicker the denoiser bench measured.** At render resolution our edge flicker was
+  0.389 on the Sponza still and centre guides 0.034, a factor 11. After the upscaler it is 0.011 against 0.007, and both
+  are about 1 % of the mean luminance per frame. A noise-free per-phase input flickers 0.009 to 0.011 itself: our defaults
+  sit at what the upscaler does with an ideal input.
+- **The upscaler does better with per-position samples.** The per-phase control beats the pixel-area control at edges on
+  both stills (10.5 against 11.5, 13.5 against 16.3). That is the property our defaults keep and the calmer arms give up,
+  and the arms order the same way: ours, then RELAX and jh, then centre guides.
+- **The differences are small**: 2 to 8 % in edge error between ours, jh, cguides and RELAX. Away from edges ours, jh and
+  cguides are level, RELAX is a little better on Sponza and a little worse on the Classroom.
+- **Most of the remaining error is not about jitter.** Every denoiser arm is at 19 to 35 code values at edges where a
+  noise-free input gets 10 to 18. That gap is ordinary denoiser error (blur and leftover noise), the same for all arms.
+- Under the strafe the upscaler's own flicker (0.031 to 0.037 with a noise-free input) is the floor; no arm is above it
+  by much, and REBLUR is below it because it blurs.
+
+What was added:
+
+- pathtracer `bench/pages/shootout-dref.ts`: the display-resolution reference, as two independent halves
+  (`beauty_ref_a` / `_b`). Captures `pt-<scene>-<path>-jitter-dref` (stills, 1024 samples) and `...-strafe-jitter-dref-p16`
+  / `-p40` (poses 16, 22, ... 58; 512 samples, 256 for the second Classroom half).
+- `tools/rt-capture/src/upscale.ts` (`?mode=upscale` of the replay page): one arm through the upscaler, writes
+  `outputs/<capture>/up-<arm>/frame_NNNN/lum.f32` and `beauty.png`. Needs `RT_UPSCALER_DIR` (the 0.6 package; this repo
+  installs 0.5).
+- `tools/rt-capture/jitter-edges-display.mjs`: the scorer. `data/j/jbu-run.sh <capture> <dref>[,<dref>]` runs both.
+- **Viewer**: `node tools/rt-capture/view.mjs` then `http://127.0.0.1:5240/view.html`. Plays the scored frames of two
+  arms, split or flipped, 1 : 1 or zoomed, with a blind mode. No WebGPU needed.
+
+About the error number: a 1024-sample reference at 1280x720 still has 6 to 9 % noise per pixel, more than the arms differ
+by, so a plain |out - ref| is mostly floor. The scorer multiplies the differences to the two reference halves instead; their
+noise is independent and cancels. It does so on display-encoded values (exposure, clamp, sRGB: what the viewer shows),
+because a linear rms is decided by the few brightest pixels and a relative one by the darkest. Flicker needs no reference.
+
+Limits: one upscaler, default settings (sharpening 0.8), ratio 2 only; diffuse only; two scenes; the strafe error uses 8 of
+the 48 frames (flicker uses all); native was not run on the centre-guide captures; the upscaler darkens by 4 to 8 %
+(noise-free input: mean 0.96 of the reference), which is in every arm's error; the numbers have not been checked against
+eyes yet (the viewer is there for that).
+
 ## Next (each is one replay and one row on this bench)
 
-0. **Score after the upscaler** (was 4; the list in the section above). It decides between today's defaults,
-   `jitterHistory` and centre guides. ~~A history test that knows about jitter~~: built as `jitterHistory`, measured
-   above, stays off.
+0. ~~Score after the upscaler.~~ Done (third follow-up): defaults stay; `jitterHistory` and centre guides stay off.
+   Open from it: a look by eye in the viewer; other upscaler settings (sharpening off, ratio 1.5 and 3); the specular signal.
+   ~~A history test that knows about jitter~~: built as `jitterHistory`, measured above.
 1. ~~Filtered history for young pixels.~~ Tried, no effect (above). The option stays, off.
 2. Give edge pixels with few same-surface neighbours a wider spatial fallback (last night: 8 to 11 % of flipped pixels
    are isolated in the à-trous).
