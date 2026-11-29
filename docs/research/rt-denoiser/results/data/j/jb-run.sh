@@ -17,7 +17,7 @@ tools/gpu-lock.sh "JB replay $CAP" timeout 600 node tools/scorecard/shootout-rep
   --signals diffuse --rows svgf,asvgf-final,recurrent \
   --query "denoiser=svgf-auto&antiLag=off&output=nolag&$Q" \
   --query "denoiser=svgf-auto&antiLagRadius=0&antiLagHistoryScale=true&output=pair&$Q" \
-  --query "denoiser=svgf-auto&stabilize=false&output=nostab&$Q"   --query "denoiser=svgf-auto&youngHistoryFeedback=16&output=feed16&$Q"   --query "denoiser=svgf-auto&youngHistoryFeedback=100000&output=feedall&$Q"   --query "denoiser=svgf-auto&planeDistance=1000&normalThreshold=-1&normalTest=center&output=notest&$Q" 2>&1 | grep -v "^\s*$" | cut -c1-200 | tail -12
+  --query "denoiser=svgf-auto&stabilize=false&output=nostab&$Q"   --query "denoiser=svgf-auto&jitterHistory=true&output=jh&$Q"   --query "denoiser=svgf-auto&jitterHistory=true&antiLag=off&output=jh-nolag&$Q"   --query "denoiser=svgf-auto&youngHistoryFeedback=100000&output=feedall&$Q"   --query "denoiser=svgf-auto&planeDistance=1000&normalThreshold=-1&normalTest=center&output=notest&$Q" 2>&1 | grep -v "^\s*$" | cut -c1-200 | tail -12
 if [ "${JB_NO_NATIVE:-}" != 1 ]; then
 mkdir -p "$(cygpath -u $NAT)"
 tools/gpu-lock.sh "JB native $CAP" timeout 600 /c/dev/nrd-reference/harness/_build/Release/nrd-harness.exe \
@@ -26,5 +26,5 @@ fi
 fi
 O=$WORK/outputs/$CAP
 node tools/rt-capture/jitter-edges.mjs $CAPS/$CAP \
-  "raw,ours=$O/asvgf-final--svgf-auto,nostab=$O/nostab,feed16=$O/feed16,feedall=$O/feedall,notest=$O/notest,nolag=$O/nolag,pair=$O/pair,svgf-paper=$O/svgf,recurrent=$O/recurrent-diffuse,REBLUR=$NAT/$CAP/nrd-reblur,RELAX=$NAT/$CAP/nrd-relax,oracle,ref" \
+  "raw,ours=$O/asvgf-final--svgf-auto,nostab=$O/nostab,jh=$O/jh,jh-nolag=$O/jh-nolag,feedall=$O/feedall,notest=$O/notest,nolag=$O/nolag,pair=$O/pair,svgf-paper=$O/svgf,recurrent=$O/recurrent-diffuse,REBLUR=$NAT/$CAP/nrd-reblur,RELAX=$NAT/$CAP/nrd-relax,oracle,ref" \
   --json docs/research/rt-denoiser/results/data/j/jb-$CAP.json | tee docs/research/rt-denoiser/results/data/j/jb-$CAP.md

@@ -245,6 +245,14 @@ export interface SvgfOptions {
    */
   youngHistoryFeedback?: number;
   /**
+   * Candidate for issue #51 (jitter edges; our design, results/JITTER-NATIVE-BENCH.md): the history test knows about
+   * sub-pixel jitter. A history tap that is not on this pixel's surface is kept when a 3x3 neighbour of the pixel shows
+   * that surface this frame, so an edge pixel whose sample moved to the other surface keeps its history (a blend of
+   * both surfaces, as the pixel area holds) instead of restarting. Under motion edges can bleed by up to a pixel.
+   * Payload 'radiance' only. Default false.
+   */
+  jitterHistory?: boolean;
+  /**
    * Output stabilization (track D, items D1 / D6; our design after Karis 2014 and Salvi 2016, tracks/d.md §5.1): one more
    * pass after the a-trous filter re-accumulates the filtered output over time. The previous stabilized output is
    * reprojected (same plane / normal test as the history), clipped to this frame's 3x3 neighbourhood (mean +-
@@ -413,6 +421,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     historyNormal: o.historyNormal ?? 'normal',
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
     youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
+    jitterHistory: o.jitterHistory ?? false,
     stabilize: o.stabilize ?? 'auto',
     stabilizeAlpha: o.stabilizeAlpha ?? 0.15,
     stabilizeClip: o.stabilizeClip ?? 0.75,
@@ -530,6 +539,7 @@ export function structuralKey(o: ResolvedOptions) {
   if (o.normalTest !== 'center') k.push(`nt-${o.normalTest}`);
   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
+  if (o.jitterHistory) k.push('jh');
   // antiLagRobust is per signal (not structural since 2026-11-29): a signal without it runs the plain anti-lag code
   // inside the robust variant, so the default joint pipeline (diffuse off, specular on) stays one pipeline
   return k.join('|');
@@ -613,6 +623,7 @@ export class SvgfPipeline {
       if (signals.some((s) => mirrorOn(s.kind, s.opts))) throw new Error(`${label}: specularMinAlpha / specularMirrorHistory need payload 'radiance'`);
       if (o.historyFallback !== '3x3' || o.normalTest !== 'center') throw new Error(`${label}: historyFallback / normalTest need payload 'radiance'`);
       if (o.historyNormal !== 'normal' || signals.some((s) => s.opts.antiLagHistoryScale)) throw new Error(`${label}: historyNormal / antiLagHistoryScale need payload 'radiance'`);
+      if (o.jitterHistory) throw new Error(`${label}: jitterHistory needs payload 'radiance'`);
       if (signals.some((s) => s.opts.youngHistoryFeedback > 0)) throw new Error(`${label}: youngHistoryFeedback needs payload 'radiance'`);
       for (const s of signals) {
         if (s.opts.remodulate && shResolveOf(s.kind, s.opts) !== 'fused') throw new Error(`${label}: remodulate with payload 'sh' needs resolve 'fused' (otherwise remodulate after your resolve)`);
@@ -634,6 +645,7 @@ export class SvgfPipeline {
       const fb = { ...(o.historyFallback !== '3x3' ? { fallback: o.historyFallback } : {}), ...(o.normalTest !== 'center' ? { normalTest: o.normalTest } : {}),
         ...(o.normalTest === 'soft' ? { soft: { tol: o.normalSoftThreshold, frames: signals.map((s) => (s.opts.normalSoftHistory >= 1 ? s.opts.normalSoftHistory : s.kind === 'specular' ? 1 : 3)) } } : {}),
         ...(o.historyNormal === 'geometric' ? { geoNormal: true } : {}),
+        ...(o.jitterHistory ? { jitter: true } : {}),
         ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}),
         // track R F2 (specularMinAlpha / specularMirrorHistory), specular signals only
         ...(signals.some((s) => mirrorOn(s.kind, s.opts)) ? { mirror: {

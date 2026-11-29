@@ -260,7 +260,38 @@ export interface TemporalVariant {
    * shorter, the history then clipped to this frame's 3x3 (mirrorClipWgsl). Compiled in only when set.
    */
   mirror?: { minAlpha: number[]; minHistory: number[] };
+  /**
+   * Option `jitterHistory` (issue #51 candidate, our design; results/JITTER-NATIVE-BENCH.md): a footprint tap that fails
+   * the history test against this pixel's surface is accepted when its previous-frame surface is the one a 3x3
+   * neighbour of this pixel shows this frame (same plane / normal test, the neighbour's point taken to the previous
+   * view with the camera matrices). A sub-pixel jitter then no longer restarts an edge pixel; a disocclusion that moved
+   * more than a pixel still does.
+   */
+  jitter?: boolean;
 }
+
+/** `jitterHistory`: needs F, geoCur, geoPrev. */
+const JITTER_TAP_WGSL = /* wgsl */ `
+fn jitterTapValid(q: vec2i, p: vec2i, planeTol: f32, normalTol: f32) -> bool {
+  if (!inside(q)) { return false; }
+  let gq = geoTap(geoPrev, q);
+  if (gq.z <= 0.0) { return false; }
+  let Q = unprojectZ(F.prevProjInv, ndcOf(uvOf(q)), -gq.z);
+  for (var k = 0; k < 9; k++) {
+    if (k == 4) { continue; }
+    let c = p + vec2i(k % 3 - 1, k / 3 - 1);
+    if (!inside(c)) { continue; }
+    let gc = geoTap(geoCur, c);
+    if (gc.z <= 0.0) { continue; }
+    let ndn = dot(gc.n, gq.n);
+    if (ndn <= 0.0 || ndn < normalTol) { continue; }
+    let X = (F.prevView * (F.viewInv * vec4f(unprojectZ(F.projInv, ndcOf(uvOf(c)), -gc.z), 1.0))).xyz;
+    let nAvg = normalize((F.prevView * vec4f(gc.n + gq.n, 0.0)).xyz);
+    if (abs(dot(nAvg, Q - X)) <= planeTol * length(X)) { return true; }
+  }
+  return false;
+}
+`;
 
 /** Octahedral 16 + 16-bit packing of the geometric normal (historyNormal 'geometric'); (0, 0) = no surface. */
 export const GEO_NORMAL_PACK_WGSL = /* wgsl */ `
@@ -694,7 +725,7 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
 ${FRAME_WGSL}
 ${PARAMS_STRUCT}
 ${b.wgsl}
-${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}
+${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}${tv.jitter ? JITTER_TAP_WGSL : ''}
 ${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
 
 @compute @workgroup_size(8, 8)
@@ -722,6 +753,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     if (!r.allValid) {
       nTol = relNormalTol(p, g, P0.normalTol);
       if (nTol < P0.normalTol) { r = reproject(p, g, P0.planeTol, nTol); }
+    }` : ''}${tv.jitter ? `
+    // jitterHistory: taps on a surface that a neighbour of p shows this frame
+    if (!r.allValid) {
+      for (var k = 0; k < 4; k++) {
+        if (r.valid[k] < 0.5 && r.bil[k] > 0.0 && jitterTapValid(r.base + TAP_OFFS[k], p, P0.planeTol, ${NT})) { r.valid[k] = 1.0; }
+      }
+      r.w = r.bil * r.valid;
+      r.sumW = r.w.x + r.w.y + r.w.z + r.w.w;
+      r.allValid = all(r.valid > vec4f(0.5));
     }` : ''}${fallback === '3x3' ? `
     if (r.sumW <= 0.01) {
       // SVGF sec. 4.1: 3x3 fallback (thin geometry), equal weights.

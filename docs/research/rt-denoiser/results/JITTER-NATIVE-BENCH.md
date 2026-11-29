@@ -144,13 +144,87 @@ Other probes on Sponza still (edge flicker; ours 0.389): `historyFallback: 'off'
 multiplies edge flicker by about 13 on Classroom (0.030 → 0.396); the anti-lag's share is small next to that. The
 light-switch half of that check is rule 9 and stays separate.
 
+## Second follow-up: jitter-aware history test, centre guides, and a per-phase reference
+
+Three additions, all opt-in or bench-side. Defaults reproduce exactly.
+
+- **`jitterHistory`** (option, default false; **jh** below): a history tap that fails the plane / normal test against
+  this pixel's surface is kept when a 3x3 neighbour of the pixel shows that surface this frame. A sub-pixel switch no
+  longer restarts the pixel; a disocclusion that moved more than a pixel still does.
+- **Centre guides** (exporter `guides=centre`, captures `*-cguides`; **cguides** below): depth, normal, motion, albedo
+  traced at the pixel centre, radiance still jittered (and demodulated by its own hit). This is the papers' setup:
+  primary visibility at fixed centres. The denoiser is unchanged.
+- **Per-phase reference** (exporter `phaseRef=256`, captures `*-still-jitter-ph`, buffer `diffuse_phase_ref`; scorer
+  `--ref diffuse_phase_ref`): the reference traced at each frame's own jitter offset. The noisy frames of these captures
+  are byte-identical to the originals, so the same outputs are scored against both references.
+
+Edge flicker:
+
+| arm | Sponza still | Classroom still | Sponza strafe | Classroom strafe |
+|---|---|---|---|---|
+| ours | 0.389 | 0.396 | 0.253 | 0.216 |
+| jh | 0.238 | 0.273 | 0.155 | 0.155 |
+| cguides | 0.034 | 0.041 | 0.123 | 0.145 |
+| cguides + jh | 0.034 | 0.041 | 0.101 | 0.118 |
+| RELAX | 0.256 | 0.280 | 0.138 | 0.132 |
+
+Edge error against the two references (stills; strafes have the pixel-area reference only):
+
+| arm | pixel-area, Sponza · Classroom still | per-phase, Sponza · Classroom still | pixel-area, Sponza · Classroom strafe |
+|---|---|---|---|
+| ours | 0.362 · 0.433 | **0.297 · 0.369** | 0.385 · 0.439 |
+| jh | 0.309 · 0.388 | 0.342 · 0.440 | 0.351 · 0.422 |
+| notest | 0.260 · 0.353 | 0.366 · 0.443 | 0.326 · 0.405 |
+| cguides | **0.245 · 0.315** | 0.389 · 0.480 | **0.311 · 0.382** |
+| RELAX | 0.282 · 0.367 | 0.319 · 0.386 | 0.336 · 0.411 |
+| recurrent | 0.330 · 0.469 | 0.380 · 0.504 | 0.366 · 0.476 |
+| REBLUR | 0.356 · 0.448 | 0.442 · 0.513 | 0.415 · 0.496 |
+
+How to read it:
+
+- **Every calmer arm is calmer because it holds a blend of the two surfaces at an edge pixel.** Against the pixel-area
+  average that is more accurate; against the frame's own jitter position it is less accurate, in the same order.
+  Our defaults are the *most* accurate of all arms at edges against the per-phase reference (RELAX is 5 to 7 % behind,
+  jh 15 to 19 %, cguides 30 %), and the least calm. This is Astra's Apple result on our bench.
+- **jh** takes edge flicker to RELAX's level on the stills and most of the way on the strafes; away from edges flicker
+  is unchanged and error is up 1 to 5 %. Same-phase edge: 0.210 -> 0.177 (Sponza), 0.200 -> 0.203 (Classroom).
+- **jh costs a little without jitter.** Unjittered orbits (`data/j/jb-moving-*.md`): Cornell edge error 0.087 -> 0.114
+  (edges are 2.4 % of that image), Sponza lamps 0.720 -> 0.730; edge flicker falls on both (0.067 -> 0.054,
+  0.178 -> 0.147). That is history bleeding across an edge by up to a pixel under motion.
+- **Centre guides remove the still-camera problem at the source** (0.389 -> 0.034): the guides never switch, so nothing
+  is rejected. Under the strafe they are level with jh. With centre guides jh changes nothing on the stills and helps a
+  little on the strafes. The price is the mismatch: the radiance sample belongs to a slightly different point than the
+  guide says, which is the blend again (worst per-phase edge error of our arms).
+- **So the bench cannot pick a winner yet.** Which reference is right depends on what the upscaler does with the
+  denoised frame: if it wants the per-position sample to rebuild detail, today's defaults are right and the flicker is
+  the upscaler's to remove; if it mostly needs a calm input, jh or centre guides win. That needs the score after the
+  upscaler at display resolution.
+
+Limits added here: the per-phase reference is 256 spp (its own noise is in every arm's per-phase error, equally); the
+strafes have no per-phase reference; native was not run on the centre-guide captures (the harness would get jitter
+offsets that do not match the guides).
+
+### What the bench needs to score after the upscaler, and a combined denoise + upscale pass
+
+Not built. Written down so it is ready (the combined pass itself stays on the not-in-this-sprint list).
+
+1. **Display-resolution reference.** The same poses traced at 1280x720, unjittered, high spp, remodulated (beauty or
+   at least diffuse x albedo). New exporter output next to the render-resolution capture, same camera path.
+2. **An upscale stage as a replay step.** Input: one arm's output frames plus the capture's depth, motion, albedo and
+   `camera.jitter`; remodulate, run `UpscalerCore` at ratio 2, write display-resolution frames. `bench/realtime/chain.ts`
+   in the pathtracer already drives the upscaler this way live; the step is that code reading files.
+3. **The same scorer at display resolution**, with the edge class dilated to display pixels, error against (1) and the
+   same-phase column (period 32).
+4. **A combined pass plugs in as one more arm of step 2**: it takes the noisy jittered frames and guides and writes
+   display-resolution frames itself, so it is scored by (1) and (3) with no denoised intermediate. It also needs a
+   cost row for the pair it replaces (denoiser + upscaler GPU ms on the same frames).
+5. Native arms can join at step 2 (their render-resolution output through the same upscaler).
+
 ## Next (each is one replay and one row on this bench)
 
-0. **A history test that knows about jitter** (new first candidate). Keep history across a surface switch that the
-   sub-pixel offset explains (the previous surface is still within a pixel of this one), reject it on a real
-   disocclusion. Target: `notest`'s edge numbers on these four captures with no ghosting on the orbit captures.
-
-
+0. **Score after the upscaler** (was 4; the list in the section above). It decides between today's defaults,
+   `jitterHistory` and centre guides. ~~A history test that knows about jitter~~: built as `jitterHistory`, measured
+   above, stays off.
 1. ~~Filtered history for young pixels.~~ Tried, no effect (above). The option stays, off.
 2. Give edge pixels with few same-surface neighbours a wider spatial fallback (last night: 8 to 11 % of flipped pixels
    are isolated in the à-trous).

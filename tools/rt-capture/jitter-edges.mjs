@@ -38,8 +38,10 @@ const W = m.width, H = m.height, N = W * H, F = Math.min(m.frames.length, Number
 const still = m.frames.every((f) => f.camera.view.every((v, i) => Math.abs(v - m.frames[0].camera.view[i]) < 1e-9));
 const hasMz = m.buffers.some((b) => b.name === 'motion_z');
 const lum = (a, i) => { const r = a[3 * i], g = a[3 * i + 1], b = a[3 * i + 2]; const l = 0.2126 * r + 0.7152 * g + 0.0722 * b; return Number.isFinite(l) ? l : 0; };
+// --ref <buffer>: the reference of error / bias (default <signal>_ref; e.g. diffuse_phase_ref, the frame's own jitter offset)
+const REF = opt('ref') ?? `${signal}_ref`;
 function oracle(f) {
-  const ref = readBuffer(capDir, f, `${signal}_ref`), g = guides[f], o = new Float32Array(3 * N);
+  const ref = readBuffer(capDir, f, REF), g = guides[f], o = new Float32Array(3 * N);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
     if (!g.sc[i]) continue;
@@ -55,7 +57,7 @@ function oracle(f) {
   }
   return o;
 }
-const load = (arm, f) => arm.name === 'oracle' ? oracle(f) : arm.name === 'raw' ? readBuffer(capDir, f, signal) : arm.name === 'ref' ? readBuffer(capDir, f, `${signal}_ref`) : readF32(path.join(arm.dir, frameDir(f), `${signal}.f32`));
+const load = (arm, f) => arm.name === 'oracle' ? oracle(f) : arm.name === 'raw' ? readBuffer(capDir, f, signal) : arm.name === 'ref' ? readBuffer(capDir, f, REF) : readF32(path.join(arm.dir, frameDir(f), `${signal}.f32`));
 for (const a of arms) if (a.dir && !existsSync(path.join(a.dir, frameDir(0), `${signal}.f32`))) throw new Error(`${a.name}: no ${signal}.f32 in ${a.dir}`);
 
 const other = (vz, nrm, i, q) => {
@@ -129,7 +131,7 @@ const refMean = still ? new Float64Array(N) : null;
 let nf = 0;
 const inClass = (c, g, i) => (c === 'edge' ? g.edge[i] : c === 'flip' ? flipEver[i] : !g.edge[i] && !(still && flipEver[i]));
 for (let f = Math.max(FROM - 1, 0); f < F; f++) {
-  const g = guides[f], ref = readBuffer(capDir, f, `${signal}_ref`);
+  const g = guides[f], ref = readBuffer(capDir, f, REF);
   const t = !still && f > 0 ? taps(f) : null;
   const count = f >= FROM;
   if (count) {
