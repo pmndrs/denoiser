@@ -103,10 +103,55 @@ time-averaged bias: `data/j/jb-<capture>.md` and `.json`.
   that floor (equal for all arms) and the oracle is not a floor there. Strafe **flicker** does not use the reference.
 - Two scenes, one resolution, one jitter sequence, 64 frames.
 
+## Follow-up, same day: idea 1 tried, and where the excess comes from
+
+**Idea 1 (filtered history for young pixels) does not help.** New opt-in option `youngHistoryFeedback` (frames; à-trous
+iteration 0 writes next frame's colour history: filtered for a pixel with history 1, blended to the unfiltered
+accumulation at that many frames). Default 0; the default rows reproduce exactly. Even feeding every pixel the filtered
+history (`feedall`) moves edge flicker by 2 to 4 % and costs accuracy away from edges:
+
+| arm | Sponza still | Classroom still | Sponza strafe | Classroom strafe | rest error (4 captures) |
+|---|---|---|---|---|---|
+| ours | 0.389 | 0.396 | 0.253 | 0.216 | 0.107 · 0.262 · 0.182 · 0.311 |
+| feed16 | 0.382 | 0.385 | 0.248 | 0.209 | 0.114 · 0.275 · 0.187 · 0.320 |
+| feedall | 0.381 | 0.382 | 0.247 | 0.207 | 0.124 · 0.286 · 0.193 · 0.328 |
+| **notest** (diagnostic) | 0.121 | 0.184 | 0.099 | 0.107 | 0.111 · 0.264 · 0.190 · 0.318 |
+| RELAX | 0.256 | 0.280 | 0.138 | 0.132 | 0.125 · 0.306 · 0.201 · 0.343 |
+
+**The excess is the history test.** `notest` is our defaults with the history's plane and normal tests switched off
+(`planeDistance: 1000`, `normalThreshold: -1`, `normalTest: 'center'`). Edge flicker falls by 50 to 70 %, below RELAX on
+all four captures, and edge error falls too (0.362 → 0.260, 0.433 → 0.353, 0.385 → 0.326, 0.439 → 0.405). Away from
+edges nothing changes. So at a jitter edge our SVGF throws its history away every time the sampled surface switches,
+and restarts from one noisy sample; the filters that stay calm keep it. `notest` is a diagnostic, not a setting: with
+no test, real disocclusions ghost (a 0.15 m strafe barely has any).
+
+Other probes on Sponza still (edge flicker; ours 0.389): `historyFallback: 'off'` 0.387, `normalTest: 'center'` 0.415,
+`maxHistory: 8` 0.390, luminance weight off 0.396. None matters.
+
+**Two limits on reading `notest` as the goal.**
+- The reference here is the pixel-area average, which is what a held blend of two surfaces converges to. Against a
+  reference at the frame's own jitter position a held blend scores worse (Astra's Mac bench: Apple's native SVGF is
+  quieter under jitter but has 42 % higher edge error against that reference). The upscaler after us wants the
+  per-position sample, so the final answer needs the score after the upscaler (idea 4 below).
+- Same-phase column (Astra's suggestion; frames 32 apart share the jitter offset, so the surface is the same and the
+  oracle reads 0). Edge, Sponza / Classroom still: ours 0.210 / 0.200, notest 0.131 / 0.155, RELAX 0.114 / 0.123,
+  recurrent 0.093 / 0.119, REBLUR 0.108 / 0.122. Ours is 1.6 to 1.8× native with the legitimate silhouette change
+  taken out; `notest` closes most of that gap but not all.
+
+**Fixed pixel centres (Astra's check): the anti-lag is not the problem any more.** Unjittered still captures, 960×540,
+`data/j/jb-fixed-*.md`. Edge flicker, ours → anti-lag off: Classroom 0.030 → 0.025 (−17 %), Sponza lamps 0.096 → 0.061
+(−36 %); away from edges no change (0.010 / 0.011, 0.026 / 0.026). Astra measured −87 % on an earlier version. Jitter
+multiplies edge flicker by about 13 on Classroom (0.030 → 0.396); the anti-lag's share is small next to that. The
+light-switch half of that check is rule 9 and stays separate.
+
 ## Next (each is one replay and one row on this bench)
 
-1. Why recurrent is calm here and SVGF is not: recurrent's history is its filtered output, SVGF's is the unfiltered
-   accumulation. Try SVGF with a filtered-history feed for young pixels only.
+0. **A history test that knows about jitter** (new first candidate). Keep history across a surface switch that the
+   sub-pixel offset explains (the previous surface is still within a pixel of this one), reject it on a real
+   disocclusion. Target: `notest`'s edge numbers on these four captures with no ghosting on the orbit captures.
+
+
+1. ~~Filtered history for young pixels.~~ Tried, no effect (above). The option stays, off.
 2. Give edge pixels with few same-surface neighbours a wider spatial fallback (last night: 8 to 11 % of flipped pixels
    are isolated in the à-trous).
 3. Let the stabilizer's clip box at edge pixels come from same-surface neighbours only. It already takes 10 to 20 % off.

@@ -237,6 +237,14 @@ export interface SvgfOptions {
    */
   antiLagHistoryScale?: boolean;
   /**
+   * Candidate for issue #51 (jitter edges; results/JITTER-NATIVE-BENCH.md): young pixels read a spatially filtered
+   * history. A-trous iteration 0 also writes next frame's colour history: its own output for a pixel with history
+   * length 1, blended linearly to the unfiltered accumulation at this many frames. Settled pixels keep the unfiltered
+   * history (the paper's full feedback compounds blur: results/M1.md section 4). The anti-lag still compares against
+   * the unfiltered accumulation. Per signal, payload 'radiance' only; costs one rgba16float texture. Default 0 (off).
+   */
+  youngHistoryFeedback?: number;
+  /**
    * Output stabilization (track D, items D1 / D6; our design after Karis 2014 and Salvi 2016, tracks/d.md §5.1): one more
    * pass after the a-trous filter re-accumulates the filtered output over time. The previous stabilized output is
    * reprojected (same plane / normal test as the history), clipped to this frame's 3x3 neighbourhood (mean +-
@@ -404,6 +412,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     normalSoftHistory: o.normalSoftHistory === undefined || o.normalSoftHistory < 0 ? -1 : Math.max(1, o.normalSoftHistory),
     historyNormal: o.historyNormal ?? 'normal',
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
+    youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
     stabilize: o.stabilize ?? 'auto',
     stabilizeAlpha: o.stabilizeAlpha ?? 0.15,
     stabilizeClip: o.stabilizeClip ?? 0.75,
@@ -488,6 +497,8 @@ class SignalState {
   /** antiLagRobust persistence: per-stratum raw terms, ping-pong (this frame writes robT[cur]) */
   robT: GPUTexture[] = [];
   out?: GPUTexture;
+  /** youngHistoryFeedback: next frame's colour history (written by a-trous iteration 0, read by temporal) */
+  feed?: GPUTexture;
   /** stabilize: stabilized output ping-pong (current = stab[cur]) */
   stab: GPUTexture[] = [];
   /** the texture returned for the last frame (out, or stab[cur] with stabilize) */
@@ -500,6 +511,7 @@ class SignalState {
   destroyTargets() {
     for (const t of [...this.accum, ...this.moments, ...this.ping, ...this.grad, ...this.stab, ...this.robT]) t.destroy();
     this.robT = [];
+    this.feed?.destroy(); this.feed = undefined;
     this.stab = []; this.final = undefined;
     if (!this.ping.includes(this.out!)) this.out?.destroy();   // outputAliasing: out is a ping-pong texture
     this.accum = []; this.moments = []; this.ping = []; this.grad = [];
@@ -547,6 +559,8 @@ export class SvgfPipeline {
   private sh: boolean;
   /** Per-8x8-tile young flags (variance pass -> young a-trous variants), r32uint at 1/8 resolution. */
   private youngTiles = false;
+  /** youngHistoryFeedback is on for some signal (a-trous iteration 0 runs its 'f' variant) */
+  private feeds = false;
   private youngTex?: GPUTexture;
   /** review target 3 'auto' anti-lag variant (antiLagChroma / antiLagGain), undefined at the defaults */
   private gradVariant?: GradientVariant;
@@ -599,6 +613,7 @@ export class SvgfPipeline {
       if (signals.some((s) => mirrorOn(s.kind, s.opts))) throw new Error(`${label}: specularMinAlpha / specularMirrorHistory need payload 'radiance'`);
       if (o.historyFallback !== '3x3' || o.normalTest !== 'center') throw new Error(`${label}: historyFallback / normalTest need payload 'radiance'`);
       if (o.historyNormal !== 'normal' || signals.some((s) => s.opts.antiLagHistoryScale)) throw new Error(`${label}: historyNormal / antiLagHistoryScale need payload 'radiance'`);
+      if (signals.some((s) => s.opts.youngHistoryFeedback > 0)) throw new Error(`${label}: youngHistoryFeedback needs payload 'radiance'`);
       for (const s of signals) {
         if (s.opts.remodulate && shResolveOf(s.kind, s.opts) !== 'fused') throw new Error(`${label}: remodulate with payload 'sh' needs resolve 'fused' (otherwise remodulate after your resolve)`);
       }
@@ -633,14 +648,16 @@ export class SvgfPipeline {
       // the tiled variance pass flags 8x8 tiles holding a young pixel; the a-trous variants skip the history load elsewhere
       this.youngTiles = yf.some(Boolean);
       make('variance', variancePass(kinds, { tile: true, ...(this.youngTiles ? { youngFlag: yf } : {}) }));
+      this.feeds = signals.some((s) => s.opts.youngHistoryFeedback > 0);
       const av = { ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
         ...(this.youngTiles ? { youngTile: true } : {}),
         // joint: one depth weight per tap when the signals share sigmaDepth (results/SVGF-COST.md)
         ...(signals.length > 1 && signals.every((s) => s.opts.sigmaDepth === signals[0].opts.sigmaDepth) ? { sharedDepth: true } : {}) };
       for (let it = 0; it < o.atrousIterations; it++) {
         const last = it === o.atrousIterations - 1, t = atrousTile(o, it);
-        const key = `atrous_${+last}${t ? `t${t}` : ''}`;
-        if (!this.pipes[key]) make(key, atrousPass(kinds, { last, box, ...av, ...(t ? { tile: t } : {}) }));
+        const feed = it === 0 && this.feeds;
+        const key = `atrous_${+last}${t ? `t${t}` : ''}${feed ? 'f' : ''}`;
+        if (!this.pipes[key]) make(key, atrousPass(kinds, { last, box, ...av, ...(t ? { tile: t } : {}), ...(feed ? { feed: signals.map((s) => s.opts.youngHistoryFeedback) } : {}) }));
       }
     }
     if (o.antiLag !== 'off' && !this.sh) {
@@ -731,6 +748,7 @@ export class SvgfPipeline {
         if (this.gradVariant?.chroma) s.grad.push(tex('ca', 'rg32uint', this.gw, this.gh), tex('cb', 'rg32uint', this.gw, this.gh));
         if (this.persist) s.robT = [tex('robust t0', 'r32float', this.gw, this.gh), tex('robust t1', 'r32float', this.gw, this.gh)];
       }
+      if (s.opts.youngHistoryFeedback > 0 && !this.sh) s.feed = tex('feed', 'rgba16float');
       if (this.stab[this.sigs.indexOf(s)]) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
       this.writeParams(s);
     }
@@ -872,7 +890,7 @@ export class SvgfPipeline {
       Object.assign(shared, { gnCur: this.gn[c], gnPrev: this.gn[c ^ 1] });
     }
     runPass(enc, timer, name('temporal'), this.pipes.temporal, this.group('temporal', per((s, f, i) => ({
-      input: f.radiance, colorHist: s.accum[c ^ 1],
+      input: f.radiance, colorHist: s.feed ?? s.accum[c ^ 1],
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
       ...(reflVariant(s.kind, s.opts) ? { hit: needHit(s, f) } : {}),
     }))), gx, gy);
@@ -885,10 +903,12 @@ export class SvgfPipeline {
     for (let it = 0; it < K; it++) {
       const last = it === K - 1;
       const t = atrousTile(o, it);
-      const key = `atrous_${+last}${t ? `t${t}` : ''}`;
+      const feed = it === 0 && this.feeds;
+      const key = `atrous_${+last}${t ? `t${t}` : ''}${feed ? 'f' : ''}`;
       const res = per((s, f) => ({
         src: s.ping[src], accumCur: s.accum[c], demod: f.demodulation ?? gp.dummy,
         dst: last ? s.out! : s.ping[src ^ 1],
+        ...(feed && s.feed ? { feed: s.feed } : {}),
       }));
       res.I = this.iterParams[it];
       runPass(enc, timer, name(`atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);

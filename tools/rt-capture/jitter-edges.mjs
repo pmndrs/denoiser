@@ -18,6 +18,9 @@
 //   bias     still only: mean |L(mean over frames of out) - L(ref)| / mean L(ref) (what is left when flicker averages out)
 //   flicker  mean |L_t - L_(t-1)| / mean L(ref), the previous frame resampled along the capture motion (bilinear, valid
 //            taps only: viewz within 2 %); still camera: the same pixel
+//   phase    still only: mean |L_t - L_(t-P)| / mean L(ref), P = the jitter period (--period, default 32): both frames
+//            were traced at the same sub-pixel offset, so the surface is the same and what is left is the denoiser's
+//            own instability (the oracle reads 0). Needs FROM + P < frames.
 // and edge / rest ratios of flicker and error: the read-out. A ratio near the reference's own means "no worse at edges".
 import { writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -119,8 +122,9 @@ function taps(f) {
 const CLASSES = still ? ['edge', 'flip', 'rest'] : ['edge', 'rest'];
 const res = { capture: path.basename(capDir), still, frames: F, from: FROM, signal, classes: {}, arms: {} };
 const cnt = Object.fromEntries(CLASSES.map((c) => [c, 0])), refSum = Object.fromEntries(CLASSES.map((c) => [c, 0]));
-const A = arms.map((a) => ({ ...a, err: {}, flick: {}, flickN: {}, mean: still ? new Float64Array(N) : null, prev: null }));
-for (const a of A) for (const c of CLASSES) { a.err[c] = 0; a.flick[c] = 0; a.flickN[c] = 0; }
+const PERIOD = Number(opt('period') ?? 32), phase = still && FROM + PERIOD < F;
+const A = arms.map((a) => ({ ...a, err: {}, flick: {}, flickN: {}, ph: {}, phN: {}, old: new Map(), mean: still ? new Float64Array(N) : null, prev: null }));
+for (const a of A) for (const c of CLASSES) { a.err[c] = 0; a.flick[c] = 0; a.flickN[c] = 0; a.ph[c] = 0; a.phN[c] = 0; }
 const refMean = still ? new Float64Array(N) : null;
 let nf = 0;
 const inClass = (c, g, i) => (c === 'edge' ? g.edge[i] : c === 'flip' ? flipEver[i] : !g.edge[i] && !(still && flipEver[i]));
@@ -157,6 +161,18 @@ for (let f = Math.max(FROM - 1, 0); f < F; f++) {
         }
         for (const c of CLASSES) if (inClass(c, g, i)) { a.err[c] += e; if (d === d) { a.flick[c] += d; a.flickN[c]++; } }
       }
+      if (phase) {
+        const o = a.old.get(f - PERIOD);
+        if (o) {
+          for (let i = 0; i < N; i++) {
+            if (!g.sc[i]) continue;
+            const d = Math.abs(L[i] - o[i]);
+            for (const c of CLASSES) if (inClass(c, g, i)) { a.ph[c] += d; a.phN[c]++; }
+          }
+          a.old.delete(f - PERIOD);
+        }
+        if (f + PERIOD < F) a.old.set(f, L);
+      }
     }
     a.prev = L;
   }
@@ -167,7 +183,7 @@ for (const a of A) {
   const r = {};
   for (const c of CLASSES) {
     const mr = refSum[c] / cnt[c];
-    r[c] = { error: a.err[c] / cnt[c] / mr, flicker: a.flick[c] / Math.max(a.flickN[c], 1) / mr };
+    r[c] = { error: a.err[c] / cnt[c] / mr, flicker: a.flick[c] / Math.max(a.flickN[c], 1) / mr, ...(phase ? { phase: a.ph[c] / Math.max(a.phN[c], 1) / mr } : {}) };
     if (still) {
       let s = 0, n = 0;
       for (let i = 0; i < N; i++) if (g0.sc[i] && inClass(c, g0, i)) { s += Math.abs(a.mean[i] / nf - refMean[i] / nf); n++; }
@@ -179,10 +195,10 @@ for (const a of A) {
 }
 const f3 = (v) => (Number.isFinite(v) ? v.toFixed(3) : 'n/a'), f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : 'n/a');
 console.log(`${res.capture}: ${W}x${H}, frames ${FROM}..${F - 1}, ${still ? 'still' : 'moving'} camera, ${signal}. Pixels: ${CLASSES.map((c) => `${c} ${(100 * res.classes[c].share).toFixed(1)} %`).join(', ')}${still ? ' (flip overlaps edge)' : ''}\n`);
-console.log(`| arm | flicker rest | flicker edge | edge / rest |${still ? ' flicker flip | flip / rest |' : ''} error rest | error edge | edge / rest |${still ? ' bias rest | bias edge |' : ''}`);
-console.log(`|---|---|---|---|${still ? '---|---|' : ''}---|---|---|${still ? '---|---|' : ''}`);
+console.log(`| arm | flicker rest | flicker edge | edge / rest |${still ? ' flicker flip | flip / rest |' : ''} error rest | error edge | edge / rest |${still ? ' bias rest | bias edge |' : ''}${phase ? ' same-phase rest | same-phase edge |' : ''}`);
+console.log(`|---|---|---|---|${still ? '---|---|' : ''}---|---|---|${still ? '---|---|' : ''}${phase ? '---|---|' : ''}`);
 for (const a of A) {
   const r = res.arms[a.name];
-  console.log(`| ${a.name} | ${f3(r.rest.flicker)} | ${f3(r.edge.flicker)} | ${f2(r.ratio.flicker)} |${still ? ` ${f3(r.flip.flicker)} | ${f2(r.ratio.flipFlicker)} |` : ''} ${f3(r.rest.error)} | ${f3(r.edge.error)} | ${f2(r.ratio.error)} |${still ? ` ${f3(r.rest.bias)} | ${f3(r.edge.bias)} |` : ''}`);
+  console.log(`| ${a.name} | ${f3(r.rest.flicker)} | ${f3(r.edge.flicker)} | ${f2(r.ratio.flicker)} |${still ? ` ${f3(r.flip.flicker)} | ${f2(r.ratio.flipFlicker)} |` : ''} ${f3(r.rest.error)} | ${f3(r.edge.error)} | ${f2(r.ratio.error)} |${still ? ` ${f3(r.rest.bias)} | ${f3(r.edge.bias)} |` : ''}${phase ? ` ${f3(r.rest.phase)} | ${f3(r.edge.phase)} |` : ''}`);
 }
 if (opt('json')) writeFileSync(opt('json'), JSON.stringify(res, null, 1));

@@ -1038,6 +1038,12 @@ export interface AtrousVariant {
   tile?: number;
   /** The signals share sigmaZ: compute the depth weight once per tap (signal 0's) for all of them. */
   sharedDepth?: boolean;
+  /**
+   * `youngHistoryFeedback` (iteration 0 only; issue #51 candidate): per signal, the ramp length in frames (0 = off).
+   * The pass also writes next frame's colour history `feed`: this iteration's output for a pixel with history length 1,
+   * blended linearly to the unfiltered accumulation at `frames`; alpha = the history length, as in `accum`.
+   */
+  feed?: number[];
 }
 
 export const B3 = [0.0625, 0.25, 0.375, 0.25, 0.0625];
@@ -1053,6 +1059,8 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
     b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
   });
   const I = kinds.map((_, i) => i);
+  const fd = (i: number) => v.feed?.[i] ?? 0;
+  I.forEach((i) => { if (fd(i) > 0) b.add(`feed${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float'); });
   const sd = !!v.sharedDepth && kinds.length > 1;
   const ts = v.tile ?? 0;   // tile stride
   const tile = ts > 0;
@@ -1147,7 +1155,8 @@ ${kinds.map((k, i) => weightsWgsl(k, i, yN(i))).join('\n')}
 ${tileWgsl}
 ${prologue}
   if (g.z <= 0.0) {
-    ${I.map((i) => `${store(i, `c${i}.rgb`, `c${i}.a`)}`).join('\n    ')}
+    ${I.map((i) => `${store(i, `c${i}.rgb`, `c${i}.a`)}${fd(i) > 0 ? `
+    textureStore(feed${i}, p, textureLoad(accumCur${i}, p, 0));` : ''}`).join('\n    ')}
     return;
   }
 ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
@@ -1176,7 +1185,9 @@ ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
   {
     let outC = sumC${i} / sumW${i};
     let outS = sqrt(sumV${i}) / sumW${i};   // standard deviation
-    ${store(i, 'outC', 'outS')}
+    ${store(i, 'outC', 'outS')}${fd(i) > 0 ? `
+    let aF = textureLoad(accumCur${i}, p, 0);   // youngHistoryFeedback
+    textureStore(feed${i}, p, vec4f(mix(outC, aF.rgb, clamp((aF.a - 1.0) / ${f32s(Math.max(fd(i) - 1, 1e-3))}, 0.0, 1.0)), aF.a));` : ''}
   }`).join('')}
 }
 `;

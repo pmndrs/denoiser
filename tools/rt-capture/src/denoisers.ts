@@ -185,7 +185,7 @@ const SVGF_SETTINGS = {
   antiLagRadius: 'num', antiLagChroma: 'bool', antiLagGain: 'num', antiLagRobust: 'bool', antiLagTemporalNoise: 'num',
   antiLagPersistence: 'num', remodulate: null, timestamps: 'bool', payload: null, resolve: null, shDetailNormalPower: null,
   shSharpen: null, shPingPacking: null, f16Rounding: 'str', historyFallback: 'str', normalTest: 'str', normalSoftThreshold: 'num',
-  normalSoftHistory: 'num', historyNormal: 'str', antiLagHistoryScale: 'bool', stabilize: 'bool', stabilizeAlpha: 'num',
+  normalSoftHistory: 'num', historyNormal: 'str', antiLagHistoryScale: 'bool', youngHistoryFeedback: 'num', stabilize: 'bool', stabilizeAlpha: 'num',
   stabilizeClip: 'num', stabilizeAntiLagGain: 'num', shMaxRatio: null, shFadeRoughness: null,
   specularHistoryScale: 'num', specularHistoryCurve: 'num', lobeFraction: 'num', radiusScale: 'num', reflectionReprojection: 'str',
   reflectionHitTest: 'bool', specularMinAlpha: 'num', specularMirrorHistory: 'num',
