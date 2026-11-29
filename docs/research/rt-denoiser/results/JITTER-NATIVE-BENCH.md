@@ -226,8 +226,13 @@ Built and run. Every arm's render-resolution output is remodulated (diffuse x al
 (temporal path, its default settings, 640x360 to 1280x720, the capture's own jitter sequence) and scored at display
 resolution against a reference traced at 1280x720.
 
-**Result: after the upscaler the arms are close, and today's defaults have the lowest edge error on all four captures.
-Nothing here is a reason to switch `jitterHistory` or centre guides on.**
+**Result by the numbers: after the upscaler the arms are close, and today's defaults have the lowest edge error on all four
+captures.**
+
+**By eye it does not hold (Dennis, first look in the viewer, 2026-11-30): REBLUR and some others look acceptable, ours mostly
+reads as a fail.** So this score does not measure what the eye sees yet; treat the tables below as unverified. Likely gaps: an
+rms error rewards a sharp noisy picture over a smooth one (REBLUR scores worst and looks fine), and one mean flicker number
+does not separate fine grain from larger moving blotches. Posted to #51 with that caveat. Nothing is switched on.
 
 Edge pixels, after the upscaler (error in display code values of 255, lower is better; flicker as before, relative to mean
 luminance):
