@@ -3,6 +3,7 @@ pt-sponza-white-strafe-jitter after the upscaler: 1280x720, 48 frames from 16 (8
 | arm | flicker rest | flicker edge | error rest | error edge |
 |---|---|---|---|---|
 | ours | 0.008 | 0.030 | 10.7 | 19.9 |
+| jg | 0.006 | 0.018 | 11.6 | 24.3 |
 | jh | 0.007 | 0.024 | 11.2 | 21.4 |
 | notest | 0.007 | 0.022 | 11.2 | 22.1 |
 | recurrent | 0.010 | 0.025 | 9.6 | 22.3 |

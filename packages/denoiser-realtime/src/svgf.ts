@@ -253,6 +253,27 @@ export interface SvgfOptions {
    */
   jitterHistory?: boolean;
   /**
+   * For input traced with a per-frame camera jitter (issue #51, our design; results/JITTER-NATIVE-BENCH.md). Where the
+   * guides disagree inside a pixel's 3x3 neighbourhood (a silhouette, or geometry finer than a pixel) they change surface
+   * every frame under jitter, the history test restarts the pixel every frame and the output boils over whole regions of
+   * detailed geometry. With this on, such pixels keep their history without the plane / normal test, the anti-lag
+   * response is scaled down there (a jitter switch is not a lighting change) and the blend floors (temporalAlpha,
+   * stabilizeAlpha) are scaled by `jitterGuidesAlpha`, so they average over the jitter cycle. Pixels on one surface are
+   * untouched. Cost: under slow motion history can bleed across a silhouette by about a pixel (it fades out by
+   * `jitterGuidesMotion` pixels per frame), and lighting changes arrive later on detailed geometry. Payload 'radiance' only. Default false.
+   */
+  jitterGuides?: boolean;
+  /** jitterGuides: factor on the blend floors where the guides disagree (1 = unchanged). Default 0.3. */
+  jitterGuidesAlpha?: number;
+  /**
+   * jitterGuides: image motion (pixels per frame) at which the history and blend changes are fully off again; they fade
+   * from a third of it. A moving silhouette's disocclusion cannot be told from a jitter switch at the pixels next to it,
+   * so under faster motion the plain test is the safer one. Default 1.
+   */
+  jitterGuidesMotion?: number;
+  /** jitterGuides: the a-trous normal exponent (sigmaNormal) where the guides disagree, diffuse signals; 0 leaves it. Default 32. */
+  jitterGuidesNormal?: number;
+  /**
    * Output stabilization (track D, items D1 / D6; our design after Karis 2014 and Salvi 2016, tracks/d.md §5.1): one more
    * pass after the a-trous filter re-accumulates the filtered output over time. The previous stabilized output is
    * reprojected (same plane / normal test as the history), clipped to this frame's 3x3 neighbourhood (mean +-
@@ -422,6 +443,10 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
     youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
     jitterHistory: o.jitterHistory ?? false,
+    jitterGuides: o.jitterGuides ?? false,
+    jitterGuidesAlpha: Math.min(1, Math.max(0.01, o.jitterGuidesAlpha ?? 0.3)),
+    jitterGuidesNormal: Math.max(0, o.jitterGuidesNormal ?? 32),
+    jitterGuidesMotion: Math.max(0.01, o.jitterGuidesMotion ?? 1),
     stabilize: o.stabilize ?? 'auto',
     stabilizeAlpha: o.stabilizeAlpha ?? 0.15,
     stabilizeClip: o.stabilizeClip ?? 0.75,
@@ -540,6 +565,7 @@ export function structuralKey(o: ResolvedOptions) {
   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
   if (o.jitterHistory) k.push('jh');
+  if (o.jitterGuides) k.push('jg', o.jitterGuidesAlpha, o.jitterGuidesNormal, o.jitterGuidesMotion);
   // antiLagRobust is per signal (not structural since 2026-11-29): a signal without it runs the plain anti-lag code
   // inside the robust variant, so the default joint pipeline (diffuse off, specular on) stays one pipeline
   return k.join('|');
@@ -624,6 +650,7 @@ export class SvgfPipeline {
       if (o.historyFallback !== '3x3' || o.normalTest !== 'center') throw new Error(`${label}: historyFallback / normalTest need payload 'radiance'`);
       if (o.historyNormal !== 'normal' || signals.some((s) => s.opts.antiLagHistoryScale)) throw new Error(`${label}: historyNormal / antiLagHistoryScale need payload 'radiance'`);
       if (o.jitterHistory) throw new Error(`${label}: jitterHistory needs payload 'radiance'`);
+      if (o.jitterGuides) throw new Error(`${label}: jitterGuides needs payload 'radiance'`);
       if (signals.some((s) => s.opts.youngHistoryFeedback > 0)) throw new Error(`${label}: youngHistoryFeedback needs payload 'radiance'`);
       for (const s of signals) {
         if (s.opts.remodulate && shResolveOf(s.kind, s.opts) !== 'fused') throw new Error(`${label}: remodulate with payload 'sh' needs resolve 'fused' (otherwise remodulate after your resolve)`);
@@ -646,6 +673,7 @@ export class SvgfPipeline {
         ...(o.normalTest === 'soft' ? { soft: { tol: o.normalSoftThreshold, frames: signals.map((s) => (s.opts.normalSoftHistory >= 1 ? s.opts.normalSoftHistory : s.kind === 'specular' ? 1 : 3)) } } : {}),
         ...(o.historyNormal === 'geometric' ? { geoNormal: true } : {}),
         ...(o.jitterHistory ? { jitter: true } : {}),
+        ...(o.jitterGuides ? { guides: { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion } } : {}),
         ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}),
         // track R F2 (specularMinAlpha / specularMirrorHistory), specular signals only
         ...(signals.some((s) => mirrorOn(s.kind, s.opts)) ? { mirror: {
@@ -663,6 +691,7 @@ export class SvgfPipeline {
       this.feeds = signals.some((s) => s.opts.youngHistoryFeedback > 0);
       const av = { ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
         ...(this.youngTiles ? { youngTile: true } : {}),
+        ...(o.jitterGuides && o.jitterGuidesNormal > 0 ? { guides: signals.map((s) => (s.kind === 'diffuse' ? o.jitterGuidesNormal : 0)) } : {}),
         // joint: one depth weight per tap when the signals share sigmaDepth (results/SVGF-COST.md)
         ...(signals.length > 1 && signals.every((s) => s.opts.sigmaDepth === signals[0].opts.sigmaDepth) ? { sharedDepth: true } : {}) };
       for (let it = 0; it < o.atrousIterations; it++) {
@@ -699,7 +728,7 @@ export class SvgfPipeline {
       if (this.sh || signals.some((s, i) => this.stab[i] && s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
       make('stabilize', stabilizePass(kinds, { alpha: signals.map((s) => s.opts.stabilizeAlpha), clip: signals.map((s) => s.opts.stabilizeClip),
         maxHistory: signals.map(() => STABILIZE_MAX_HISTORY), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain),
-        ...(this.stab.every(Boolean) ? {} : { on: this.stab }) }));
+        ...(this.stab.every(Boolean) ? {} : { on: this.stab }), ...(o.jitterGuides ? { guides: { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion } } : {}) }));
     }
     if (o.antiLag !== 'off' && this.sh) {
       make('gatrous', gradientAtrousPassV2(kinds.length));

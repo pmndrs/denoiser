@@ -3,6 +3,7 @@ pt-classroom-still-jitter after the upscaler: 1280x720, 48 frames from 16 (48 wi
 | arm | flicker rest | flicker edge | flicker flip | error rest | error edge | error flip | bias rest | bias edge | same-phase rest | same-phase edge |
 |---|---|---|---|---|---|---|---|---|---|---|
 | ours | 0.004 | 0.011 | 0.013 | 21.8 | 24.8 | 25.2 | 21.7 | 24.5 | 0.033 | 0.062 |
+| jg | 0.003 | 0.008 | 0.009 | 21.5 | 26.6 | 27.1 | 21.4 | 26.5 | 0.032 | 0.064 |
 | jh | 0.003 | 0.010 | 0.011 | 21.8 | 26.1 | 26.3 | 21.8 | 25.8 | 0.033 | 0.066 |
 | notest | 0.003 | 0.009 | 0.010 | 21.8 | 26.2 | 26.6 | 21.7 | 25.9 | 0.032 | 0.060 |
 | recurrent | 0.003 | 0.008 | 0.009 | 23.1 | 33.0 | 32.7 | 23.1 | 32.6 | 0.049 | 0.077 |

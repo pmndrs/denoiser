@@ -3,6 +3,7 @@ pt-classroom-strafe-jitter after the upscaler: 1280x720, 48 frames from 16 (8 wi
 | arm | flicker rest | flicker edge | error rest | error edge |
 |---|---|---|---|---|
 | ours | 0.011 | 0.038 | 23.7 | 28.2 |
+| jg | 0.010 | 0.034 | 23.8 | 30.7 |
 | jh | 0.011 | 0.034 | 24.2 | 30.5 |
 | notest | 0.010 | 0.033 | 24.1 | 30.7 |
 | recurrent | 0.011 | 0.033 | 24.0 | 34.1 |

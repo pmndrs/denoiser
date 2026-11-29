@@ -309,6 +309,45 @@ when the jittered guides change), showing up as whole regions where geometry is 
 concentrated it is. The order matches the eye: REBLUR and recurrent calm, ours worst. Centre guides remove two thirds of it;
 `jitterHistory` only a fifth. Not yet checked: the other three captures, and what is left after the upscaler per region.
 
+### The fix candidate: `jitterGuides` (2026-11-30, opt-in, off by default)
+
+What the region flicker turned out to be, measured after the upscaler in the worst region of the Sponza still: it is slow
+(over 16 frames ours wanders 9.2 %, RELAX 5.4 %, an ideal per-phase input 2.6 %) and broad (not a few bright pixels), so
+it is boiling: under-converged output that the spatial filter spreads over a region. Four things feed it, found one
+setting at a time: the history test restarts those pixels every frame; anti-lag reads a jitter switch as a lighting
+change; the blend floor (`temporalAlpha` 0.1) is short for a 32-frame jitter cycle; and the normal stop keeps the noise
+of a normal that is one sample of several surfaces. All four off together reach 0.53 % against RELAX's 0.69 % (ours 1.30 %).
+
+`jitterGuides` does those four things only where the guides disagree inside a pixel's 3x3 neighbourhood (a silhouette, or
+geometry finer than a pixel), in the temporal pass, the stabilizer and the a-trous filter, and fades out as the image
+moves faster (`jitterGuidesMotion`, default 1 pixel per frame). Pixels on one surface are untouched; with the option off
+the outputs are byte-identical (checked on six captures).
+
+| | Sponza still | Classroom still | Sponza strafe | Classroom strafe |
+|---|---|---|---|---|
+| edge flicker, render res: ours | 0.389 | 0.396 | 0.253 | 0.216 |
+| edge flicker, render res: jitterGuides | 0.095 | 0.123 | 0.062 | 0.114 |
+| edge flicker, render res: RELAX / REBLUR | 0.256 / 0.107 | 0.280 / 0.147 | 0.138 / 0.032 | 0.132 / 0.042 |
+| edge error, render res: ours -> jitterGuides | 0.362 -> 0.269 | 0.433 -> 0.347 | 0.385 -> 0.379 | 0.439 -> 0.436 |
+| after the upscaler, edge flicker: ours -> jitterGuides | 0.011 -> 0.007 | 0.011 -> 0.008 | 0.030 -> 0.018 | 0.038 -> 0.034 |
+| after the upscaler, edge error (of 255): ours -> jitterGuides | 18.7 -> 20.1 | 24.8 -> 26.6 | 19.9 -> 24.3 | 28.2 -> 30.7 |
+
+Worst region of the Sponza still, frame-to-frame change: at the denoiser output 34.7 % -> 11.0 %; after the upscaler
+1.44 % -> 0.86 % (the other hot cells 0.5 to 0.6 %; RELAX 0.68 %, REBLUR 0.64 %).
+
+Costs, all measured:
+
+- **It holds a blend, so the error against the display reference goes up**: 7 % at edges on the stills, 9 to 22 % on the
+  strafes (the Sponza strafe ends at REBLUR's level). Away from edges it is level.
+- **Moving silhouettes bleed a little.** Unjittered Cornell orbit (0.6 to 1.3 pixels per frame): edge error 0.087 -> 0.135
+  (edges are 2.4 % of that image). The fade is the dial: at 1.5 pixels it is 0.186 and the Classroom strafe flicker 0.082;
+  at 0.6 pixels 0.102 and 0.153. Sponza lamps orbit (3 to 8 pixels per frame) is unchanged.
+- Lighting changes arrive later on detailed geometry (anti-lag is scaled down there). Not measured yet (no switch capture
+  with jitter).
+- GPU time not measured.
+
+Not judged by eye yet: `up-jg` and `den-jg` are in the viewer for all four captures.
+
 ## Next (each is one replay and one row on this bench)
 
 0. ~~Score after the upscaler.~~ Done (third follow-up): defaults stay; `jitterHistory` and centre guides stay off.
