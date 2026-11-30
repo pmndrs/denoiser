@@ -29,15 +29,17 @@
     <label>Gain <select id="gain"><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select></label>
     <button id="play" class="on">Pause</button>
     <label>fps <select id="fps"><option>60</option><option selected>30</option><option>10</option><option>2</option></select></label>
-    <label>Frame <input id="frame" type="range" min="1" max="63" value="16" /> <span id="fno"></span></label>
+    <label>Frame <button id="prev" title="previous frame (left arrow)">&#9664;</button> <input id="frame" type="range" min="1" max="63" value="16" /> <button id="next" title="next frame (right arrow)">&#9654;</button> <b id="fno" style="min-width:2ch"></b></label>
     <label>Zoom <select id="zoom"><option>1</option><option>2</option><option>4</option><option>8</option></select></label>
     <label><input id="blind" type="checkbox" /> Blind (hide names, shuffle sides)</label>
     <button id="reveal" hidden>Reveal</button>
+    <button id="copy" title="copies a link to this capture, pair, frame, view and the last clicked point">Copy link to this view</button>
+    <span id="pos" style="color:#9cf"></span>
   </header>
   <div id="wrap"><canvas id="c"></canvas><div id="tagA"></div><div id="tagB"></div></div>
   <div id="status"></div>
   <div style="padding:0 12px 6px;color:#999">Arm names: <b>in-</b> the noisy frame the denoiser gets &middot; <b>den-</b> the denoiser's output as the upscaler receives it (render pixels, no filtering) &middot; <b>sig-</b> the same without albedo (the signal the denoiser actually filters) &middot; <b>up-</b> after the upscaler (<b>up-ours-noshade</b> / <b>-nolock</b> / <b>-nosharp</b> / <b>-plain</b>: shading-change detection, thin-feature locks, sharpening, or all three off) &middot; <b>dbg-</b> the upscaler's own debug pictures &middot; <b>up-ref</b> the reference.</div>
-  <div style="padding:0 12px 10px;color:#777">Keys: <kbd>space</kbd> play / pause, <kbd>←</kbd> <kbd>→</kbd> step, <kbd>f</kbd> flip A / B (in "A only" / "B only"), drag to pan when zoomed. Pictures are shown 1 : 1 in device pixels at zoom 1. Playback loops over frames 16 and later (the scored ones).</div>
+  <div style="padding:0 12px 10px;color:#777">Keys: <kbd>space</kbd> play / pause, <kbd>←</kbd> <kbd>→</kbd> or the arrow buttons step one frame, click the picture to mark a point (its pixel position is shown and goes into the copied link), <kbd>f</kbd> flip A / B (in "A only" / "B only"), drag to pan when zoomed. Pictures are shown 1 : 1 in device pixels at zoom 1. Playback loops over frames 16 and later (the scored ones).</div>
   <script type="module">
     // Plays the display-resolution frames the upscale stage wrote (outputs/<capture>/<arm>/frame_NNNN/beauty.png), two arms at a time.
     const EP = '/__rt-capture';
@@ -132,6 +134,12 @@
         ctx.drawImage(first ? a : b, 0, 0);
         $('tagA').textContent = show(first ? names[0] : names[1], first ? 0 : 1); $('tagB').hidden = true;
       }
+      if (S.mark) {   // the marked point: a ring that stays readable on any picture
+        const [mx, my] = S.mark;
+        ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.arc(mx + 0.5, my + 0.5, 13, 0, 6.2832); ctx.stroke();
+        ctx.lineWidth = 1; ctx.strokeStyle = '#ff0'; ctx.beginPath(); ctx.arc(mx + 0.5, my + 0.5, 12, 0, 6.2832); ctx.stroke();
+      }
+      $('pos').textContent = S.mark ? `frame ${S.f}, marked x ${S.mark[0]} y ${S.mark[1]} (double-click the picture to clear)` : `frame ${S.f}`;
       $('frame').value = S.f; $('fno').textContent = String(S.f).padStart(2, '0');
     }
     function tick(t) {
@@ -161,27 +169,47 @@
     $('zoom').onchange = () => { layout(); draw(); };
     $('play').onclick = () => setPlaying(!S.playing);
     $('frame').oninput = () => { setPlaying(false); S.f = Number($('frame').value); draw(); };
+    const step = (d) => { setPlaying(false); S.f = Math.min(Number($('frame').max), Math.max(1, S.f + d)); draw(); };
+    $('prev').onclick = () => step(-1);
+    $('next').onclick = () => step(1);
     $('blind').onchange = () => { S.blindOn = $('blind').checked; S.swap = S.blindOn && Math.random() < 0.5; S.revealed = !S.blindOn; $('reveal').hidden = !S.blindOn; $('a').parentElement.hidden = $('b').parentElement.hidden = false; pick(); };
     $('reveal').onclick = () => { S.revealed = true; draw(); };
     let drag = null;
-    $('wrap').onpointerdown = (e) => { drag = [e.clientX - S.pan[0], e.clientY - S.pan[1]]; $('wrap').setPointerCapture(e.pointerId); };
-    $('wrap').onpointerup = () => { drag = null; };
+    $('wrap').ondblclick = () => { S.mark = null; draw(); };
+    $('wrap').onpointerdown = (e) => { downAt = [e.clientX, e.clientY]; drag = [e.clientX - S.pan[0], e.clientY - S.pan[1]]; $('wrap').setPointerCapture(e.pointerId); };
+    const pixelAt = (e) => { const r = canvas.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * canvas.width), Math.floor((e.clientY - r.top) / r.height * canvas.height)]; };
+    let downAt = null;
+    $('wrap').onpointerup = (e) => {
+      if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 4) { S.mark = pixelAt(e); draw(); }
+      drag = null; downAt = null;
+    };
+    $('copy').onclick = async () => {
+      const u = new URL(location.href.split('?')[0]);
+      const set = { capture: $('cap').value, a: $('a').value, b: $('b').value, f: S.f, view: $('mode').value, show: $('show').value, gain: $('gain').value, zoom: $('zoom').value, ...(S.mark ? { x: S.mark[0], y: S.mark[1] } : {}) };
+      for (const [k, v] of Object.entries(set)) u.searchParams.set(k, v);
+      try { await navigator.clipboard.writeText(u.href); $('copy').textContent = 'Copied'; } catch { prompt('Link to this view:', u.href); }
+      setTimeout(() => { $('copy').textContent = 'Copy link to this view'; }, 1500);
+    };
     $('wrap').onpointermove = (e) => {
       const r = $('wrap').getBoundingClientRect();
       if (drag && Number($('zoom').value) > 1) { S.pan = [e.clientX - drag[0], e.clientY - drag[1]]; layout(); } else S.split = (e.clientX - r.left) / r.width;
       draw();
     };
     addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
+      if ((e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.target instanceof HTMLSelectElement && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) e.target.blur();
       if (e.key === ' ') { setPlaying(!S.playing); e.preventDefault(); }
-      if (e.key === 'ArrowRight') { setPlaying(false); S.f = Math.min(Number($('frame').max), S.f + 1); draw(); }
-      if (e.key === 'ArrowLeft') { setPlaying(false); S.f = Math.max(1, S.f - 1); draw(); }
+      if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
+      if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); }
       if (e.key === 'f') { S.flip = !S.flip; draw(); }
     });
     const caps = [];
     for (const e of await list('outputs')) if (e.dir && (await list(`outputs/${e.name}`)).some((x) => x.dir && x.name.startsWith('up-'))) caps.push(e.name);
     $('cap').innerHTML = caps.map((n) => `<option>${n}</option>`).join('');
     if (q.get('capture') && caps.includes(q.get('capture'))) $('cap').value = q.get('capture');
+    for (const [id, k] of [['mode', 'view'], ['show', 'show'], ['gain', 'gain'], ['zoom', 'zoom']]) if (q.get(k) && [...$(id).options].some((o) => o.value === q.get(k))) $(id).value = q.get(k);
+    if (q.get('f')) { S.f = Number(q.get('f')); S.playing = false; $('play').textContent = 'Play'; $('play').classList.remove('on'); }
+    if (q.get('x') && q.get('y')) S.mark = [Number(q.get('x')), Number(q.get('y'))];
     if (caps.length) await pickCapture(); else $('status').textContent = 'no upscaled outputs under outputs/ (run the upscale stage first)';
     requestAnimationFrame(tick);
   </script>
