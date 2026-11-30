@@ -813,6 +813,87 @@ ${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i)
   return { code, entries: b.entries };
 }
 
+// ---- input spike clamp (option `fireflyClamp`) -------------------------------------------------------
+
+/**
+ * Option `fireflyClamp` (our design; results/JITTER-NATIVE-BENCH.md, "Flashes"): a pre-pass that limits how far one input
+ * sample may stand out before anything else reads it (the anti-lag gradient and the temporal pass both take the clamped
+ * copy, so a spike can neither enter the history nor be read as a lighting change). At 1 spp a rare path returns a sample
+ * hundreds of times the local mean; the history takes a tenth of it and the a-trous filter spreads that over the surface: a
+ * flash of one or two frames.
+ * The limit is mean + k[i] standard deviations of the luminance the spot normally sees, the larger of two estimates:
+ *   - temporal: the accumulated first and second moments at the pixel's reprojected position (3x3, where there is history);
+ *   - spatial: this frame's input around the pixel (5x5 without the centre).
+ * A spread, not a multiple of the mean: where light normally arrives in a few bright samples (small lamps, a sky opening)
+ * the spread is large and those samples pass, which a mean-based limit would cut (it cost a third of the light on the lamp
+ * scenes). A sample is never cut below 1 / DESPIKE_MAX_CUT of itself, so new light in a dark, history-less spot still
+ * raises the statistics and passes after a few samples. The sample keeps its colour and is scaled down. k[i] = 0: that
+ * signal is passed through untouched and gets no bindings.
+ */
+export const DESPIKE_MAX_CUT = 64;
+export function despikePass(kinds: SignalKind[], k: number[]): PassDef {
+  const b = new Bindings();
+  b.uniform('F', 'Frame');
+  b.add('motionTex', 'texture_2d<f32>', 'f');
+  const I = kinds.map((_, i) => i).filter((i) => (k[i] ?? 0) > 0);
+  I.forEach((i) => {
+    b.add(`input${i}`, 'texture_2d<f32>', 'f');
+    b.add(`accumPrev${i}`, 'texture_2d<f32>', 'F');
+    b.add(`momentsPrev${i}`, 'texture_2d<f32>', 'f');
+    b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
+  });
+  const code = /* wgsl */ `
+${FRAME_WGSL}
+${b.wgsl}
+fn lumIn(c: vec3f) -> f32 {
+  let l = luma(max(c, vec3f(0.0)));
+  return select(0.0, l, l == l && l < 3.0e38);
+}
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let p = vec2i(gid.xy);
+  if (!inside(p)) { return; }
+  let mv = textureLoad(motionTex, p, 0).xy;   // NDC delta, current - previous, +y up
+  let q = vec2i(floor((uvOf(p) - vec2f(mv.x, -mv.y) * 0.5) * F.dims));
+  let useHist = !hasFlag(FRAME_RESET) && inside(q);
+  ${I.map((i) => /* wgsl */ `
+  {
+    let c = textureLoad(input${i}, p, 0);
+    let l = lumIn(c.rgb);
+    var s1 = 0.0;
+    var s2 = 0.0;
+    for (var dy = -2; dy <= 2; dy++) {
+      for (var dx = -2; dx <= 2; dx++) {
+        if (dx == 0 && dy == 0) { continue; }
+        let v = lumIn(textureLoad(input${i}, clampPix(p + vec2i(dx, dy)), 0).rgb);
+        s1 += v;
+        s2 += v * v;
+      }
+    }
+    s1 /= 24.0;
+    var lim = s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0));
+    if (useHist) {
+      var m = vec2f(0.0);
+      var hn = 0.0;
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          let t = clampPix(q + vec2i(dx, dy));
+          if (textureLoad(accumPrev${i}, t, 0).a >= 4.0) { m += textureLoad(momentsPrev${i}, t, 0).rg; hn += 1.0; }
+        }
+      }
+      if (hn > 0.0) {
+        m /= hn;
+        lim = max(lim, m.x + ${k[i]!.toFixed(6)} * sqrt(max(m.y - m.x * m.x, 0.0)));
+      }
+    }
+    lim = max(lim, l / ${DESPIKE_MAX_CUT.toFixed(1)});
+    textureStore(dst${i}, p, vec4f(c.rgb * select(1.0, lim / l, l > lim), c.a));
+  }`).join('')}
+}
+`;
+  return { code, entries: b.entries };
+}
+
 // ---- output stabilization (track D, option `stabilize`: D1 / D6) ----------------------------------
 
 /**

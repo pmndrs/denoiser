@@ -20,7 +20,7 @@ import { withF16Rounding, type F16Rounding } from './f16';
 import { atrousPassSh, P_SH_OFFSET, temporalPassSh, variancePassSh, type ShInputForm, type ShResolve } from './shaders/svgf-sh';
 import {
   atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_VAR_OF_MEAN,
-  PARAMS_SIZE, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
+  PARAMS_SIZE, despikePass, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
 } from './shaders/svgf';
 
 /** SVGF / A-SVGF settings shared by every signal. All optional. */
@@ -253,6 +253,15 @@ export interface SvgfOptions {
    */
   jitterHistory?: boolean;
   /**
+   * Limit on single-sample spikes of the input (our design; results/JITTER-NATIVE-BENCH.md, "Flashes"): a sample whose
+   * luminance exceeds the local mean by more than this many standard deviations is scaled down to that limit before the
+   * anti-lag gradient and the temporal pass read it. Mean and deviation are the larger of what the history has seen at that
+   * spot and this frame's 5x5 neighbourhood. Without it one rare bright path at 1 spp flashes a whole surface for a frame
+   * or two. Lower = calmer, and darker where light arrives in rare bright samples. Try 8. Per signal, payload 'radiance'
+   * only; one pass and one rgba16float texture per clamped signal. Default 0 (off).
+   */
+  fireflyClamp?: number;
+  /**
    * For input traced with a per-frame camera jitter (issue #51, our design; results/JITTER-NATIVE-BENCH.md). Where the
    * guides disagree inside a pixel's 3x3 neighbourhood (a silhouette, or geometry finer than a pixel) they change surface
    * every frame under jitter, the history test restarts the pixel every frame and the output boils over whole regions of
@@ -442,6 +451,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     historyNormal: o.historyNormal ?? 'normal',
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
     youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
+    fireflyClamp: Math.max(0, o.fireflyClamp ?? 0),
     jitterHistory: o.jitterHistory ?? false,
     jitterGuides: o.jitterGuides ?? false,
     jitterGuidesAlpha: Math.min(1, Math.max(0.01, o.jitterGuidesAlpha ?? 0.3)),
@@ -533,6 +543,8 @@ class SignalState {
   out?: GPUTexture;
   /** youngHistoryFeedback: next frame's colour history (written by a-trous iteration 0, read by temporal) */
   feed?: GPUTexture;
+  /** fireflyClamp: this frame's input with its spikes clamped (read by the gradient and temporal passes instead of the input) */
+  spike?: GPUTexture;
   /** stabilize: stabilized output ping-pong (current = stab[cur]) */
   stab: GPUTexture[] = [];
   /** the texture returned for the last frame (out, or stab[cur] with stabilize) */
@@ -546,6 +558,7 @@ class SignalState {
     for (const t of [...this.accum, ...this.moments, ...this.ping, ...this.grad, ...this.stab, ...this.robT]) t.destroy();
     this.robT = [];
     this.feed?.destroy(); this.feed = undefined;
+    this.spike?.destroy(); this.spike = undefined;
     this.stab = []; this.final = undefined;
     if (!this.ping.includes(this.out!)) this.out?.destroy();   // outputAliasing: out is a ping-pong texture
     this.accum = []; this.moments = []; this.ping = []; this.grad = [];
@@ -652,6 +665,7 @@ export class SvgfPipeline {
       if (o.jitterHistory) throw new Error(`${label}: jitterHistory needs payload 'radiance'`);
       if (o.jitterGuides) throw new Error(`${label}: jitterGuides needs payload 'radiance'`);
       if (signals.some((s) => s.opts.youngHistoryFeedback > 0)) throw new Error(`${label}: youngHistoryFeedback needs payload 'radiance'`);
+      if (signals.some((s) => s.opts.fireflyClamp > 0)) throw new Error(`${label}: fireflyClamp needs payload 'radiance'`);
       for (const s of signals) {
         if (s.opts.remodulate && shResolveOf(s.kind, s.opts) !== 'fused') throw new Error(`${label}: remodulate with payload 'sh' needs resolve 'fused' (otherwise remodulate after your resolve)`);
       }
@@ -680,6 +694,7 @@ export class SvgfPipeline {
           minAlpha: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMinAlpha : 0)),
           minHistory: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMirrorHistory : 1)) } } : {}) };
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
+      if (signals.some((s) => s.opts.fireflyClamp > 0)) make('despike', despikePass(kinds, signals.map((s) => s.opts.fireflyClamp)));
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
       // young-pixel variants only where they can change the result (the specular lobe cutoff ignores youngNormalPower)
@@ -790,6 +805,7 @@ export class SvgfPipeline {
         if (this.persist) s.robT = [tex('robust t0', 'r32float', this.gw, this.gh), tex('robust t1', 'r32float', this.gw, this.gh)];
       }
       if (s.opts.youngHistoryFeedback > 0 && !this.sh) s.feed = tex('feed', 'rgba16float');
+      if (s.opts.fireflyClamp > 0 && !this.sh) s.spike = tex('despiked input', 'rgba16float');
       if (this.stab[this.sigs.indexOf(s)]) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
       this.writeParams(s);
     }
@@ -892,11 +908,15 @@ export class SvgfPipeline {
     };
 
     const gradResult: GPUTexture[] = this.sigs.map(() => gp.dummy32);
+    // fireflyClamp: the clamped copy of the input, read by everything below in place of the input
+    if (this.pipes.despike) {
+      runPass(enc, timer, name('despike'), this.pipes.despike, this.group('despike', per((s, f): Record<string, Res> => (s.spike ? { input: f.radiance, accumPrev: s.accum[c ^ 1], momentsPrev: s.moments[c ^ 1], dst: s.spike } : {}))), gx, gy);
+    }
     if (o.antiLag !== 'off') {
       // thread per stratum, packed rgba32uint ping-pong (grad[0], grad[1]), lambda grad[2]
       const ch = !!this.gradVariant?.chroma;
       runPass(enc, timer, name('gradient_create'), this.pipes.gcreate, this.group('gcreate', per((s, f) => ({
-        input: f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
+        input: s.spike ?? f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
         ...(ch ? { outC: s.grad[3] } : {}), ...(this.gradVariant?.robust ? { momentsPrev: s.moments[c ^ 1] } : {}),
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
@@ -931,7 +951,7 @@ export class SvgfPipeline {
       Object.assign(shared, { gnCur: this.gn[c], gnPrev: this.gn[c ^ 1] });
     }
     runPass(enc, timer, name('temporal'), this.pipes.temporal, this.group('temporal', per((s, f, i) => ({
-      input: f.radiance, colorHist: s.feed ?? s.accum[c ^ 1],
+      input: s.spike ?? f.radiance, colorHist: s.feed ?? s.accum[c ^ 1],
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
       ...(reflVariant(s.kind, s.opts) ? { hit: needHit(s, f) } : {}),
     }))), gx, gy);

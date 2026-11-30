@@ -348,6 +348,50 @@ Costs, all measured:
 
 Not judged by eye yet: `up-jg` and `den-jg` are in the viewer for all four captures.
 
+### Flashes: single bright samples (2026-11-30)
+
+Dennis, in the viewer (Classroom still): a whole chair face brightens for one or two frames (frames 14, 23, 31, 46), and a
+wall gets "a massive bright frame" (frame 40). This is the flicker he sees most, and it is not the edge problem.
+
+Cause, from `tools/rt-capture/jitter-spikes.mjs` (the brightest input sample near a pixel, per frame, next to each arm's
+output there): one input sample hundreds of times the local mean, and nothing in our SVGF to stop it. The history takes a
+tenth of it and the a-trous filter spreads that over the surface.
+
+| output at the pixel, local mean = 1 | input spike | ours | jitterGuides | `fireflyClamp` 16 | + jitterGuides | RELAX | REBLUR |
+|---|---|---|---|---|---|---|---|
+| wall, frame 40 | 1441 | 22.2 | 17.4 | 0.76 | 0.84 | 1.36 | 0.58 |
+| chair, frame 46 / 47 | 496 / 327 | 5.2 / 5.4 | 4.8 / 5.1 | 1.46 / 1.27 | | 1.50 / 1.61 | 1.15 / 1.16 |
+
+New option **`fireflyClamp`** (off by default; defaults byte-identical): a pre-pass scales a sample down when its luminance
+exceeds the local mean by more than k standard deviations, mean and deviation being the larger of what the history has
+seen at that spot and this frame's 5x5 neighbourhood. The anti-lag gradient and the temporal pass read the clamped copy,
+so a spike neither enters the history nor counts as a lighting change. The first version used k times the local mean;
+that cut a third of the light where it arrives in few bright samples (grey Sponza error away from edges 0.107 -> 0.158,
+lamp scene worse), so it was replaced by the spread before anything was kept.
+
+With k = 16 (arms `ff`, and `jgff` with `jitterGuides`), render resolution, error away from edges:
+
+| | Classroom still | Sponza still | Sponza strafe | Classroom strafe | Cornell orbit | Sponza lamps orbit |
+|---|---|---|---|---|---|---|
+| ours | 0.262 | 0.107 | 0.182 | 0.311 | 0.025 | 0.553 |
+| ff | 0.258 | 0.112 | 0.183 | 0.306 | 0.025 | 0.535 |
+| jgff | 0.255 | 0.112 | 0.196 | 0.307 | 0.025 | 0.535 |
+
+Costs and open points, all measured:
+
+- **Light carried by rare bright samples is dimmed.** Mean brightness against the reference: Classroom 0.957 -> 0.937,
+  grey Sponza 0.987 -> 0.976, Sponza with 64 small lamps 0.906 -> 0.773 (k = 32: 0.825). A rare legitimate sample and a
+  spike look the same at one pixel; k is the dial.
+- **The lamp switch itself keeps its speed** (brightness follows frame for frame), but the lamp scene's dimming shows as
+  error there (0.176 -> 0.286 away from edges).
+- **`jitterGuides` slows a lighting change at edges, as predicted**: lamp switch, edge error 0.399 -> 1.454 with `jgff`.
+- **After the upscaler the grey Sponza gets worse with the clamp**: flicker away from edges 0.004 -> 0.008, error 9.6 ->
+  11.0 (still), 10.7 -> 11.6 (strafe). The Classroom is level or better (21.8 -> 21.5). Not understood yet; at render
+  resolution the same outputs are level.
+- GPU time not measured (one more pass, 33 texture loads per pixel per clamped signal).
+
+In the viewer: `up-ff`, `up-jgff`, `den-ff`, `den-jgff` for all four captures. Not judged by eye yet.
+
 ## Next (each is one replay and one row on this bench)
 
 0. ~~Score after the upscaler.~~ Done (third follow-up): defaults stay; `jitterHistory` and centre guides stay off.

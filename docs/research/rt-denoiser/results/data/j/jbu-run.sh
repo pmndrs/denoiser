@@ -27,7 +27,7 @@ for(const d of ['nrd-relax','nrd-reblur']) link('$O/'+d,'$NAT/$CAP/'+d);
 EXP=$(node -e "
 const fs=require('fs');const b=fs.readFileSync('$CAPS/${DREF%%,*}/frame_0000/beauty_ref_a.f32');const a=new Float32Array(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
 let s=0;for(let i=0;i<a.length;i+=3)s+=0.2126*a[i]+0.7152*a[i+1]+0.0722*a[i+2];console.log((0.18/(s/(a.length/3))).toFixed(4));")
-ARMS="ours=output:$CAP/asvgf-final--svgf-auto jg=output:$CAP/jg jh=output:$CAP/jh notest=output:$CAP/notest recurrent=output:$CAP/recurrent-diffuse RELAX=output:$CAP/nrd-relax REBLUR=output:$CAP/nrd-reblur raw=capture:$CAP:diffuse area-ref=capture:$CAP:diffuse_ref"
+ARMS="ours=output:$CAP/asvgf-final--svgf-auto jg=output:$CAP/jg ff=output:$CAP/ff jgff=output:$CAP/jgff jh=output:$CAP/jh notest=output:$CAP/notest recurrent=output:$CAP/recurrent-diffuse RELAX=output:$CAP/nrd-relax REBLUR=output:$CAP/nrd-reblur raw=capture:$CAP:diffuse area-ref=capture:$CAP:diffuse_ref"
 [ -d "$CAPS/$PH" ] && ARMS="$ARMS phase-ref=capture:$PH:diffuse_phase_ref"
 Q=()
 for a in $ARMS; do Q+=("mode=upscale&capture=$CAP&input=${a#*=}&output=up-${a%%=*}&exposure=$EXP"); done
