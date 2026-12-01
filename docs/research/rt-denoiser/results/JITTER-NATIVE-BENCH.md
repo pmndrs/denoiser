@@ -392,6 +392,40 @@ Costs and open points, all measured:
 
 In the viewer: `up-ff`, `up-jgff`, `den-ff`, `den-jgff` for all four captures. Not judged by eye yet.
 
+### Smaller flashes: the anti-lag reads a bright sample as a light change (2026-12-01)
+
+Dennis, by eye, on `up-jgff`: better, still flashing at the same two Classroom spots. The large spikes are gone there
+(after the upscaler the 49 px window mean is flat over frames 40 and 46). What is left is smaller: samples 50 to 100
+times the window mean arrive at that wall on almost every frame (well under the 16 sigma clamp, the tail is that
+heavy), the 'auto' anti-lag reads one as a lighting change, drops the history around it, and a patch of a few pixels
+brightens by 15 to 60 % for a frame or two. With `antiLag: 'off'` those steps are gone.
+
+`antiLagNoiseFloor: 8` (default 2 for diffuse) removes them. Arm `jgfn` = `fireflyClamp: 16`, `jitterGuides`,
+`antiLagNoiseFloor: 8`. Largest frame-to-frame step of an 8x8 px cell mean in a 128 px region around each spot, after
+the upscaler, mean over frames 16 to 59:
+
+| arm | chair | wall |
+|---|---|---|
+| ours | 84 % | 100 % |
+| jgff | 3.5 % | 5.5 % |
+| jgfn | 2.2 % | 2.8 % |
+| RELAX | 5.2 % | 7.5 % |
+| REBLUR | 2.3 % | 3.0 % |
+
+Wall, frame 49 (the worst left in `jgff`): 33 % to 3 %. By eye (Dennis, 2026-12-01): looks good.
+
+- Rest of the bench, `jgff` to `jgfn`: render-res flicker away from edges 0.013 to 0.010 (Classroom still), 0.011 to
+  0.008 (grey Sponza still), 0.018 to 0.014 and 0.013 to 0.010 (strafes); error level everywhere (data/j tables).
+- A real light switch is not slower: `pt-sponza-lamps-switch` error away from edges 0.176 at floor 2, 0.164 at 4,
+  0.162 at 8 (with the clamp 0.286, 0.272, 0.269). A switch is many sigma. Not measured: a slow or small light change
+  (a dimmer, a moving light), which a floor of 8 will follow later than a floor of 2.
+- Tried and dropped: ignoring each 3x3 stratum's brightest sample when it reads brighter than the history. Worse (wall
+  frame 49 1.00 to 1.20 at the pixel): the dark strata are then no longer balanced by the bright ones and the filtered
+  gradient reads a darkening. `antiLagRobust` at its phase-3 values: no change here; persistence 1 with temporal noise
+  1 and floor 4 matches floor 8 on the flashes but more than doubles the lamp-switch error (0.461).
+- Still open: with the clamp the grey Sponza reads worse after the upscaler (flicker away from edges 0.004 to 0.007);
+  the noise floor does not change that.
+
 ## Next (each is one replay and one row on this bench)
 
 0. ~~Score after the upscaler.~~ Done (third follow-up): defaults stay; `jitterHistory` and centre guides stay off.
