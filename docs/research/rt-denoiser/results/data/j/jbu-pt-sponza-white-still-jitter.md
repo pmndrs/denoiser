@@ -3,6 +3,7 @@ pt-sponza-white-still-jitter after the upscaler: 1280x720, 48 frames from 16 (48
 | arm | flicker rest | flicker edge | flicker flip | error rest | error edge | error flip | bias rest | bias edge | same-phase rest | same-phase edge |
 |---|---|---|---|---|---|---|---|---|---|---|
 | ours | 0.004 | 0.011 | 0.012 | 9.6 | 18.7 | 20.0 | 9.4 | 18.5 | 0.030 | 0.073 |
+| def | 0.008 | 0.013 | 0.013 | 10.4 | 19.8 | 21.1 | 10.0 | 19.3 | 0.053 | 0.100 |
 | jg | 0.003 | 0.007 | 0.007 | 9.8 | 20.1 | 21.2 | 9.6 | 20.0 | 0.027 | 0.064 |
 | ff | 0.008 | 0.013 | 0.013 | 11.0 | 20.3 | 21.7 | 10.5 | 19.9 | 0.048 | 0.087 |
 | jgff | 0.007 | 0.009 | 0.010 | 10.7 | 21.1 | 22.3 | 10.3 | 20.9 | 0.047 | 0.087 |

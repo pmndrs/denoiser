@@ -489,7 +489,51 @@ does not change it.
 So every after-upscaler flicker number above carries the upscaler's auto-exposure, and it favoured the arm with
 fireflies. Why the auto-exposure is steadier with fireflies in the picture is not looked into (upscaler side). The
 clamp's error stays higher on this scene with it off (11.0 against 9.6 code values away from edges): that is its
-brightness loss. The other three captures are not re-run with auto-exposure off.
+brightness loss. All four captures with auto-exposure off: next section.
+
+### After the upscaler with its auto-exposure off, and the new default as an arm (2026-12-02)
+
+All four jitter captures again through the upscaler with `autoExposure=false` (`JBU_AE0=1 data/j/jbu-run.sh`, outputs
+`up-ae0-<arm>`, tables `data/j/jbu-ae0-<capture>.md`), plus a new arm `def`: the defaults since 2026-12-01 (clamp 16,
+floor 8). `ours` is the old default, `jgfn` is `def` + `jitterGuides`. Everything else as in the third follow-up.
+
+Flicker, auto-exposure off (as benched with it on in brackets where it differs by 0.002 or more):
+
+| arm | away from edges: Sponza still | Classroom still | Sponza strafe | Classroom strafe | edges: Sponza still | Classroom still | Sponza strafe | Classroom strafe |
+|---|---|---|---|---|---|---|---|---|
+| ours (old default) | 0.003 | 0.003 | 0.006 (0.008) | 0.011 | 0.010 | 0.011 | 0.029 | 0.037 |
+| def | 0.002 (0.008) | 0.003 | 0.005 (0.010) | 0.008 | 0.010 (0.013) | 0.010 | 0.029 (0.033) | 0.034 (0.036) |
+| jgfn | 0.002 (0.007) | 0.002 | 0.004 (0.009) | 0.008 | 0.006 (0.009) | 0.008 | 0.016 (0.020) | 0.030 (0.032) |
+| RELAX | 0.002 (0.004) | 0.002 | 0.004 (0.007) | 0.007 | 0.008 | 0.009 | 0.025 | 0.034 |
+| REBLUR | 0.002 (0.004) | 0.002 | 0.004 (0.006) | 0.005 | 0.007 | 0.008 | 0.019 (0.021) | 0.025 |
+
+Error in display code values, auto-exposure off:
+
+| arm | away from edges: Sponza still | Classroom still | Sponza strafe | Classroom strafe | edges: Sponza still | Classroom still | Sponza strafe | Classroom strafe |
+|---|---|---|---|---|---|---|---|---|
+| ours (old default) | 9.6 | 21.8 | 10.7 | 23.8 | 18.0 | 24.3 | 19.6 | 28.0 |
+| def | 10.4 | 21.4 | 10.9 | 23.4 | 18.7 | 24.3 | 19.9 | 28.0 |
+| jgfn | 10.5 | 21.1 | 11.8 | 23.6 | 20.6 | 26.5 | 24.6 | 31.1 |
+| RELAX | 8.9 | 24.4 | 10.0 | 24.8 | 19.1 | 26.0 | 20.8 | 29.4 |
+| REBLUR | 11.5 | 30.4 | 12.3 | 30.0 | 23.6 | 32.2 | 24.5 | 34.7 |
+
+- **The auto-exposure effect is a Sponza effect.** On both Sponza captures every clamped arm flickered two to four
+  times more away from edges with auto-exposure on; on the Classroom the two settings agree to 0.002. The third
+  follow-up's flicker columns for Sponza are therefore not a denoiser comparison.
+- **With it off, the new default flickers no more than the old one anywhere**, and less away from edges on three of the four (level on the
+  Classroom still). Its edge error is level on the Classroom and 0.3 to 0.7 code values higher on Sponza;
+  away from edges it is 0.2 to 0.8 higher on Sponza (the clamp's brightness loss) and 0.4 lower on the Classroom.
+- **`jitterGuides` still trades edge error for edge flicker**: edge flicker down by 12 to 45 %, edge error up by 2 to
+  5 code values. Unchanged by the auto-exposure setting.
+- The error columns barely move with the setting (1.1 at most, at edges on the Sponza still).
+
+At render resolution `def` against the old default (`data/j/jb-<capture>.md`): flicker away from edges 0.013 / 0.011 /
+0.014 / 0.018 against 0.018 / 0.019 / 0.019 / 0.026 (Sponza still, Classroom still, Sponza strafe, Classroom strafe),
+edge flicker 5 to 13 % lower, error level or lower on all four.
+
+Limits: the strafe error columns rest on 8 reference frames per capture. Other upscaler settings are at their
+defaults. Not looked at by eye. The viewer has `up-def`, `up-ae0-<arm>`, `den-def` and `sig-def` for all four captures.
+
 
 ### Defaults since 2026-12-01 (Dennis)
 
@@ -497,7 +541,7 @@ brightness loss. The other three captures are not re-run with auto-exposure off.
 payload and `OcclusionDenoiser` keep no clamp and the floors 1 / 2 / 2 (not measured there). `jitterGuides` stays
 opt-in. Checked: the default replay of `pt-sponza-lamps-switch` is byte-identical to the measured arm `ffnf8`, and
 `fireflyClamp=0&antiLagNoiseFloor=2` to the old default; the test bed's `signal=all` evaluation runs clean. The bench
-arm `ours` in the tables above is the old default.
+arm `ours` in every table is the old default; the new default is arm `def` (previous section).
 
 ## Next (each is one replay and one row on this bench)
 

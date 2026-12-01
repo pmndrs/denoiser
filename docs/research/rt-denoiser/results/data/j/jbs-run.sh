@@ -18,7 +18,7 @@ EXP=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$WORK/outputs/
 B="mode=upscale&capture=$CAP"
 OURS="input=output:$CAP/asvgf-final--svgf-auto"
 Q=("$B&input=capture:$CAP:diffuse&output=in-noisy&stage=render&exposure=$EXP")
-for a in ours=asvgf-final--svgf-auto jg=jg ff=ff jgff=jgff jgfn=jgfn jh=jh notest=notest recurrent=recurrent-diffuse RELAX=nrd-relax REBLUR=nrd-reblur; do
+for a in ours=asvgf-final--svgf-auto def=def jg=jg ff=ff jgff=jgff jgfn=jgfn jh=jh notest=notest recurrent=recurrent-diffuse RELAX=nrd-relax REBLUR=nrd-reblur; do
   Q+=("$B&input=output:$CAP/${a#*=}&output=den-${a%%=*}&stage=render&exposure=$EXP")
   Q+=("$B&input=output:$CAP/${a#*=}&output=sig-${a%%=*}&stage=render&remodulate=0&exposure=$EXP")
 done

@@ -4,6 +4,10 @@
 #   jb-run.sh <capture name>          captures in C:/dev/pt-shootout/captures, scratch in C:/dev/sprint-work/jb
 # Two GPU jobs, each under the lock and the 10-minute cap. Native outputs go to C:/dev/pt-shootout/native-outputs
 # (nothing is written under C:/dev/nrd-reference).
+# Arm `def` = the defaults since 2026-12-01 (fireflyClamp 16, antiLagNoiseFloor 8), replayed on its own:
+#   shootout-replay.mjs ... --rows none --query "denoiser=svgf-auto&output=def&signals=diffuse"
+# The outputs of every other arm (and `ours` = asvgf-final--svgf-auto) were replayed before that change: `ours` is the old default
+# (fireflyClamp 0, antiLagNoiseFloor 2). Replaying them again with this script would move them all to the new defaults.
 set -u
 CAP=$1
 REPO=/c/Users/denni/Documents/GitHub/pmndrs/denoiser/denoiser
@@ -26,5 +30,5 @@ fi
 fi
 O=$WORK/outputs/$CAP
 node tools/rt-capture/jitter-edges.mjs $CAPS/$CAP \
-  "raw,ours=$O/asvgf-final--svgf-auto,nostab=$O/nostab,jg=$O/jg,ff=$O/ff,jgff=$O/jgff,jgfn=$O/jgfn,jh=$O/jh,jh-nolag=$O/jh-nolag,feedall=$O/feedall,notest=$O/notest,nolag=$O/nolag,pair=$O/pair,svgf-paper=$O/svgf,recurrent=$O/recurrent-diffuse,REBLUR=$NAT/$CAP/nrd-reblur,RELAX=$NAT/$CAP/nrd-relax,oracle,ref" \
+  "raw,ours=$O/asvgf-final--svgf-auto,def=$O/def,nostab=$O/nostab,jg=$O/jg,ff=$O/ff,jgff=$O/jgff,jgfn=$O/jgfn,jh=$O/jh,jh-nolag=$O/jh-nolag,feedall=$O/feedall,notest=$O/notest,nolag=$O/nolag,pair=$O/pair,svgf-paper=$O/svgf,recurrent=$O/recurrent-diffuse,REBLUR=$NAT/$CAP/nrd-reblur,RELAX=$NAT/$CAP/nrd-relax,oracle,ref" \
   --json docs/research/rt-denoiser/results/data/j/jb-$CAP.json | tee docs/research/rt-denoiser/results/data/j/jb-$CAP.md
