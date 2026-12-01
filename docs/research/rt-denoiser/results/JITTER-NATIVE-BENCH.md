@@ -426,6 +426,64 @@ Wall, frame 49 (the worst left in `jgff`): 33 % to 3 %. By eye (Dennis, 2026-12-
 - Still open: with the clamp the grey Sponza reads worse after the upscaler (flicker away from edges 0.004 to 0.007);
   the noise floor does not change that.
 
+### What stands between the three options and the defaults (2026-12-01)
+
+Dennis asked for the four open items to be measured. `fireflyClamp: 16`, `antiLagNoiseFloor: 8`, `jitterGuides`.
+
+**1. GPU cost** (test bed `mode=bench&preset=full&path=orbit&n=200`, diffuse only, 1920x1080, RTX 3060 Laptop, median
+of the frame time, 4 interleaved rounds, first round dropped as warm-up):
+
+| configuration | ms | vs default |
+|---|---|---|
+| default (`svgf-auto`) | 3.44 | |
+| + `fireflyClamp` | 3.76 | +0.31 (the despike pass reads 0.30) |
+| + `jitterGuides` | 5.95 | +2.50 |
+| all three | 6.21 | +2.76 |
+
+`antiLagNoiseFloor` is a constant: no cost. `jitterGuides` recomputes the 3x3 guide spread in the temporal pass, in
+each of the five a-trous passes and in the stabilizer; computed once into a texture it should cost a fraction of this
+(not built). Not measured on the M5 or on mobile.
+
+**2. A slow light change** (test bed `lc-fade`: the light ramps to x2.3 over 16 frames and back, fixed camera, 960x540,
+256-spp reference; scorer data/t3-score.mjs; capture in C:/dev/sprint-work/lc):
+
+| arm | PSNR during the ramp up / down | lag, frames | frames to within 10 % after the ramp, up / down |
+|---|---|---|---|
+| default | 37.81 / 37.29 | 3.18 / 3.41 | 4 / 6 |
+| floor 4 | 37.38 / 36.81 | 3.41 / 3.51 | 5 / 8 |
+| floor 8 | 36.67 / 36.07 | 3.79 / 3.79 | 7 / 11 |
+| clamp | 37.81 / 37.30 | 3.18 / 3.40 | 4 / 6 |
+| clamp + floor 8 | 36.67 / 36.08 | 3.86 / 3.79 | 7 / 11 |
+| `jitterGuides` | 36.04 / 35.66 | 3.75 / 3.22 | 11 / 18 |
+| `jitterGuides`, `jitterGuidesAlpha: 1` | 37.27 / 36.42 | 3.40 / 3.54 | 5 / 9 |
+| all three | 35.36 / 35.01 | 4.30 / 3.60 | 15 / 21 |
+
+Floor 8 follows a slow change about half a frame later (-1.1 dB during the ramp); the clamp costs nothing here.
+`jitterGuides` is the expensive one, and not only during the change: with the light held it stays 3.1 dB under the
+default (38.15 against 41.23), from its longer history at edges (`jitterGuidesAlpha` 0.3; at 1 the loss is 0.5 dB).
+This capture has no jitter, so it shows the cost without the benefit.
+
+**3. Edge lag on a switch** with all three on was measured before (lamp switch, edge error 0.40 to 1.45); the floor
+does not change it.
+
+**4. Grey Sponza after the upscaler with the clamp**: not the denoiser. The bench ran the upscaler with its
+`autoExposure` on (its default). In a flat floor cell the upscaler's input is the same with and without the clamp
+(mean 0.1663 / 0.1661, same frame-to-frame step), but its output is 4 % brighter and steps 0.6 % per frame instead of
+0.1 % once the fireflies are gone. With `autoExposure=false` (arms `up-ae0-*`, grey Sponza still):
+
+| arm | flicker away from edges, as benched | auto-exposure off | flicker at edges, as benched | off |
+|---|---|---|---|---|
+| ours | 0.004 | 0.003 | 0.011 | 0.010 |
+| clamp | 0.008 | 0.003 | 0.013 | 0.010 |
+| all three | 0.007 | 0.002 | 0.009 | 0.006 |
+| RELAX | 0.004 | 0.002 | 0.009 | 0.008 |
+| REBLUR | 0.004 | 0.002 | 0.008 | 0.007 |
+
+So every after-upscaler flicker number above carries the upscaler's auto-exposure, and it favoured the arm with
+fireflies. Why the auto-exposure is steadier with fireflies in the picture is not looked into (upscaler side). The
+clamp's error stays higher on this scene with it off (11.0 against 9.6 code values away from edges): that is its
+brightness loss. The other three captures are not re-run with auto-exposure off.
+
 ## Next (each is one replay and one row on this bench)
 
 0. ~~Score after the upscaler.~~ Done (third follow-up): defaults stay; `jitterHistory` and centre guides stay off.
