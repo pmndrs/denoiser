@@ -84,8 +84,11 @@ export interface SvgfOptions {
   antiLag?: 'off' | 'auto' | 'gradient';
   /**
    * 'auto' anti-lag: gradient noise floor in standard deviations. Default (-1 = per signal):
-   * 2 for diffuse (static regions keep long histories), 1 for specular (stays sensitive to
-   * view-dependent drift: +0.11 dB pooled on the test bed).
+   * 8 for diffuse with payload 'radiance' (since 2026-12-01, Dennis; results/JITTER-NATIVE-BENCH.md "Smaller flashes":
+   * at 2 a single bright sample of a path-traced input read as a light change and a patch flashed; a lamp switch is
+   * not slower at 8, a 16-frame fade lags half a frame more), 2 for diffuse with payload 'sh' and for
+   * OcclusionDenoiser's AO (unmeasured there), 1 for specular (stays sensitive to view-dependent drift: +0.11 dB pooled
+   * on the test bed).
    */
   antiLagNoiseFloor?: number;
   /** Anti-lag: neighbourhood (in strata) for the max over lambda. Default 1 (3x3, A-SVGF). */
@@ -258,7 +261,9 @@ export interface SvgfOptions {
    * anti-lag gradient and the temporal pass read it. Mean and deviation are the larger of what the history has seen at that
    * spot and this frame's 5x5 neighbourhood. Without it one rare bright path at 1 spp flashes a whole surface for a frame
    * or two. Lower = calmer, and darker where light arrives in rare bright samples. Try 8. Per signal, payload 'radiance'
-   * only; one pass and one rgba16float texture per clamped signal. Default 0 (off).
+   * only; one pass and one rgba16float texture per clamped signal (+0.3 ms at 1080p on an RTX 3060 Laptop). Default
+   * (-1 = per signal, since 2026-12-01, Dennis): 16 for diffuse with payload 'radiance' (clampOf), 0 (off) for specular,
+   * the SH payload and OcclusionDenoiser. 0 = off.
    */
   fireflyClamp?: number;
   /**
@@ -451,7 +456,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     historyNormal: o.historyNormal ?? 'normal',
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
     youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
-    fireflyClamp: Math.max(0, o.fireflyClamp ?? 0),
+    fireflyClamp: o.fireflyClamp ?? -1,   // -1 = per signal (clampOf)
     jitterHistory: o.jitterHistory ?? false,
     jitterGuides: o.jitterGuides ?? false,
     jitterGuidesAlpha: Math.min(1, Math.max(0.01, o.jitterGuidesAlpha ?? 0.3)),
@@ -474,6 +479,8 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
  * (specular). A signal with both at 0 runs the plain anti-lag (no robust code at all when every signal is at 0 / 0).
  * Used only where antiLagRobust is on for that signal (robustOnOf).
  */
+/** Effective `fireflyClamp` of a signal: the option, else 16 for diffuse with payload 'radiance', 0 (off) otherwise. */
+export const clampOf = (kind: SignalKind, o: ResolvedOptions) => (o.fireflyClamp >= 0 ? o.fireflyClamp : kind === 'diffuse' && o.payload !== 'sh' ? 16 : 0);
 export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
   temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 0.25,
   persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0.15 : 0,
@@ -697,7 +704,7 @@ export class SvgfPipeline {
           minHistory: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMirrorHistory : 1)) } } : {}) };
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
       if (o.jitterGuides) make('gspread', guideSpreadPass(kinds));
-      if (signals.some((s) => s.opts.fireflyClamp > 0)) make('despike', despikePass(kinds, signals.map((s) => s.opts.fireflyClamp)));
+      if (signals.some((s) => clampOf(s.kind, s.opts) > 0)) make('despike', despikePass(kinds, signals.map((s) => clampOf(s.kind, s.opts))));
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
       // young-pixel variants only where they can change the result (the specular lobe cutoff ignores youngNormalPower)
@@ -812,7 +819,7 @@ export class SvgfPipeline {
         if (this.persist) s.robT = [tex('robust t0', 'r32float', this.gw, this.gh), tex('robust t1', 'r32float', this.gw, this.gh)];
       }
       if (s.opts.youngHistoryFeedback > 0 && !this.sh) s.feed = tex('feed', 'rgba16float');
-      if (s.opts.fireflyClamp > 0 && !this.sh) s.spike = tex('despiked input', 'rgba16float');
+      if (clampOf(s.kind, s.opts) > 0 && !this.sh) s.spike = tex('despiked input', 'rgba16float');
       if (this.stab[this.sigs.indexOf(s)]) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
       this.writeParams(s);
     }
@@ -830,7 +837,7 @@ export class SvgfPipeline {
     f[8] = o.varianceRampFrames; f[9] = 3;   // young-history variance boost (A-SVGF code; the option spatialVarianceBoost was removed in phase 3)
     f[10] = o.specularHistoryScale; f[11] = o.specularHistoryCurve;
     f[12] = o.lobeFraction; f[14] = o.radiusScale;
-    f[13] = o.antiLagNoiseFloor >= 0 ? o.antiLagNoiseFloor : s.kind === 'diffuse' ? 2 : 1;
+    f[13] = o.antiLagNoiseFloor >= 0 ? o.antiLagNoiseFloor : s.kind === 'diffuse' ? (o.payload === 'sh' ? 2 : 8) : 1;
     u[15] = (o.historyFilter === 'catmull-rom' ? P_CATMULL : 0) | (this.opts.antiLag !== 'off' ? P_ANTILAG : 0)
       | (o.remodulate ? P_REMODULATE : 0) | (this.opts.antiLag === 'gradient' ? P_GRADIENT_INPUT : 0)
       | (this.opts.kernel === '3x3' ? P_KERNEL_BOX3 : 0) | (o.luminanceVariance === 'mean' ? P_VAR_OF_MEAN : 0);

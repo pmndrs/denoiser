@@ -98,8 +98,13 @@ function resolveOcclusion(options: OcclusionDenoiserOptions): ResolvedOcclusion 
   // Track D phase 2 options pass through: stabilize (D6, output stabilization of ĥ; off unless asked: phase 3 measured
   // AO -0.7 to -1.4 dB at every value tried, tracks/d.md "Phase 3") and antiLagRobust (D2; off unless asked: unmeasured
   // on SO, neutral on AO in phase 2; per-signal values: AO as diffuse, SO as specular)
-  const base = { sigmaLuminance: 1.5, atrousIterations: 3, youngNormalPower: 0, antiLagChroma: false, outputAliasing: false, stabilize: false, antiLagRobust: false, ...svgf, remodulate: false };
-  const perSignal = signals.map((k) => resolveOptions(k === 'specular' && svgf.temporalAlpha === undefined ? { ...base, temporalAlpha: 0.3 } : base));
+  // fireflyClamp and the diffuse antiLagNoiseFloor 8 (2026-12-01) were measured on path-traced radiance only: AO / SO keep
+  // no clamp and the floors 2 / 1 unless asked
+  const base = { sigmaLuminance: 1.5, atrousIterations: 3, youngNormalPower: 0, antiLagChroma: false, outputAliasing: false, stabilize: false, antiLagRobust: false, fireflyClamp: 0, ...svgf, remodulate: false };
+  const perSignal = signals.map((k) => resolveOptions({
+    ...base, ...(svgf.antiLagNoiseFloor === undefined ? { antiLagNoiseFloor: k === 'diffuse' ? 2 : 1 } : {}),
+    ...(k === 'specular' && svgf.temporalAlpha === undefined ? { temporalAlpha: 0.3 } : {}),
+  }));
   return { filter, signals, o: perSignal[0], perSignal, hitDistanceScale, hitDistanceViewScale };
 }
 

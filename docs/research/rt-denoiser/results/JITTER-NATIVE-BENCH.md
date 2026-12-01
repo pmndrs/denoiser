@@ -491,6 +491,14 @@ fireflies. Why the auto-exposure is steadier with fireflies in the picture is no
 clamp's error stays higher on this scene with it off (11.0 against 9.6 code values away from edges): that is its
 brightness loss. The other three captures are not re-run with auto-exposure off.
 
+### Defaults since 2026-12-01 (Dennis)
+
+`fireflyClamp` 16 and `antiLagNoiseFloor` 8 are the defaults for diffuse with payload 'radiance'. Specular, the SH
+payload and `OcclusionDenoiser` keep no clamp and the floors 1 / 2 / 2 (not measured there). `jitterGuides` stays
+opt-in. Checked: the default replay of `pt-sponza-lamps-switch` is byte-identical to the measured arm `ffnf8`, and
+`fireflyClamp=0&antiLagNoiseFloor=2` to the old default; the test bed's `signal=all` evaluation runs clean. The bench
+arm `ours` in the tables above is the old default.
+
 ## Next (each is one replay and one row on this bench)
 
 0. ~~Score after the upscaler.~~ Done (third follow-up): defaults stay; `jitterHistory` and centre guides stay off.

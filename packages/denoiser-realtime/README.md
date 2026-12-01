@@ -103,7 +103,7 @@ anti-lag], `maxHistory` [64],
 `varianceRampFrames` [4], `spatialVarianceRadius` [3; 1 for
 specular with anti-lag v2], `luminanceVariance`
 ['sample' | 'mean'], `antiLag` ['auto' | 'off' | 'gradient'],
-`antiLagNoiseFloor` [diffuse 2, specular 1], `antiLagRadius` [1],
+`antiLagNoiseFloor` [diffuse 8 (2 with the SH payload and for `OcclusionDenoiser`), specular 1], `antiLagRadius` [1],
 `youngNormalPower` [16 since 2026-10-26 (Dennis q18 (a); the SH payload since review target 5); 0 for
 `OcclusionDenoiser`: the normal edge-stop exponent of a pixel's first frame, ramping to `sigmaNormal` over
 `varianceRampFrames`; removes the blotches on curved surfaces in the first frames after a reset, +5 % cost on the RTX
@@ -140,6 +140,12 @@ pass through unfiltered; 0.001 matches three's GGX sampler, which never traces a
 surfaces rougher than that. `specularMirrorHistory` [1 = off] keeps at least this many frames (e.g. 8) where camera
 motion would cut the history shorter, and clips that extra history to the current frame's 3×3 so slid reflections and
 screen-space hit / miss flips don't linger.
+Spike clamp: `fireflyClamp` [16 for diffuse; off (0) for specular, the SH payload and `OcclusionDenoiser`]: an input
+sample more than this many standard deviations above what its spot normally sees is scaled down before anything reads
+it. Without it one rare bright path at 1 spp flashes a whole surface for a frame or two. It removes a little light where
+a scene is lit by rare bright samples (about 15 % on a Sponza lit by 64 small lamps, 1 to 2 % elsewhere); raise it or set
+0 if that matters more than the flashes. One pass and one rgba16float texture per clamped signal, about +0.3 ms at 1080p.
+
 Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
 `OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the
 à-trous filter averages the finished picture over time (reprojected, clipped to this frame's 3×3 neighbourhood).
