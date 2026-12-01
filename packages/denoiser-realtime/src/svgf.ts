@@ -20,7 +20,7 @@ import { withF16Rounding, type F16Rounding } from './f16';
 import { atrousPassSh, P_SH_OFFSET, temporalPassSh, variancePassSh, type ShInputForm, type ShResolve } from './shaders/svgf-sh';
 import {
   atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_VAR_OF_MEAN,
-  PARAMS_SIZE, despikePass, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
+  PARAMS_SIZE, despikePass, guideSpreadPass, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
 } from './shaders/svgf';
 
 /** SVGF / A-SVGF settings shared by every signal. All optional. */
@@ -615,6 +615,8 @@ export class SvgfPipeline {
   private gradVariant?: GradientVariant;
   /** historyNormal 'geometric': packed geometric normals, ping-pong (current = gn[cur]) */
   private gn: GPUTexture[] = [];
+  /** jitterGuides: this frame's guide spread (guideSpreadPass) */
+  private spread?: GPUTexture;
   /** D4: the anti-lag reconstruction's iterations 0 + 1 run as one pass ('gatrous2') */
   private fusePair = false;
   /** D4: its last iteration and the lambda max run as one pass ('gatrouslam') */
@@ -694,6 +696,7 @@ export class SvgfPipeline {
           minAlpha: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMinAlpha : 0)),
           minHistory: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMirrorHistory : 1)) } } : {}) };
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
+      if (o.jitterGuides) make('gspread', guideSpreadPass(kinds));
       if (signals.some((s) => s.opts.fireflyClamp > 0)) make('despike', despikePass(kinds, signals.map((s) => s.opts.fireflyClamp)));
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
@@ -772,6 +775,10 @@ export class SvgfPipeline {
     this.gn = this.opts.historyNormal === 'geometric' && !this.sh ? [0, 1].map((k) => d.createTexture({
       label: `${this.label} geometric normal ${k}`, size: [width, height], format: 'r32uint', usage: storageTex(),
     })) : [];
+    this.spread?.destroy();
+    this.spread = this.opts.jitterGuides && !this.sh ? d.createTexture({
+      label: `${this.label} guide spread`, size: [width, height], format: 'r32float', usage: storageTex(),
+    }) : undefined;
     this.youngTex?.destroy();
     this.youngTex = this.youngTiles ? d.createTexture({
       label: `${this.label} young tiles`, size: [Math.ceil(width / 8), Math.ceil(height / 8)], format: 'r32uint', usage: storageTex(),
@@ -945,6 +952,11 @@ export class SvgfPipeline {
       this.sigs.forEach((s, i) => { gradResult[i] = s.grad[2]; });
     }
 
+    // jitterGuides: the guide spread once, for the temporal, a-trous and stabilize passes
+    if (this.spread) {
+      runPass(enc, timer, name('guide_spread'), this.pipes.gspread, this.group('gspread', { ...per(() => ({})), spreadOut: this.spread }), gx, gy);
+      shared.spreadTex = this.spread;
+    }
     if (this.gn.length) {
       if (!shGuides?.geometricNormal) throw new Error(`${this.label}: historyNormal 'geometric' needs guides.geometricNormal`);
       runPass(enc, timer, name('geometric_normal'), this.pipes.gnpack, this.group('gnpack', { F: gp.frame, gnIn: shGuides.geometricNormal, gnOut: this.gn[c] }), gx, gy);
@@ -1064,5 +1076,6 @@ export class SvgfPipeline {
     for (const b of this.iterParams) b.destroy();
     this.youngTex?.destroy();
     for (const t of this.gn) t.destroy();
+    this.spread?.destroy();
   }
 }

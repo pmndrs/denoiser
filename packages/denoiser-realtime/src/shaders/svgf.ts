@@ -505,6 +505,7 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
   b.add('motionZTex', 'texture_2d<f32>', 'f');
   b.add('smp', 'sampler', 's');
   if (geoN) { b.add('gnCur', 'texture_2d<u32>', 'i'); b.add('gnPrev', 'texture_2d<u32>', 'i'); }
+  if (tv.guides) b.add('spreadTex', 'texture_2d<f32>', 'f');   // guideSpreadPass
   kinds.forEach((_, i) => {
     b.add(`input${i}`, 'texture_2d<f32>', 'f');
     b.add(`colorHist${i}`, 'texture_2d<f32>', 'F');
@@ -735,7 +736,7 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
 ${FRAME_WGSL}
 ${PARAMS_STRUCT}
 ${b.wgsl}
-${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}${tv.jitter ? JITTER_TAP_WGSL : ''}${tv.guides ? GUIDE_SPREAD_WGSL : ''}
+${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}${tv.jitter ? JITTER_TAP_WGSL : ''}
 ${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
 
 @compute @workgroup_size(8, 8)
@@ -777,7 +778,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     // jitterGuides: several surfaces inside this pixel's neighbourhood: the test cannot tell a jitter switch from a
     // disocclusion here, so the footprint is taken as it is (a blend of those surfaces, as the pixel area holds)
     // (faded out as the image moves: a moving silhouette's disocclusion looks the same and would bleed)
-    js = guideSpread(p, g, P0.planeTol, P0.normalTol) * (1.0 - smoothstep(${(tv.guides.motion / 3).toFixed(6)}, ${tv.guides.motion.toFixed(6)}, length((uvOf(p) - r.prevUV) * F.dims)));
+    js = textureLoad(spreadTex, p, 0).r * (1.0 - smoothstep(${(tv.guides.motion / 3).toFixed(6)}, ${tv.guides.motion.toFixed(6)}, length((uvOf(p) - r.prevUV) * F.dims)));
     if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }` : ''}${fallback === '3x3' ? `
     if (r.sumW <= 0.01) {
       // SVGF sec. 4.1: 3x3 fallback (thin geometry), equal weights.
@@ -894,6 +895,32 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   return { code, entries: b.entries };
 }
 
+// ---- guide spread (option `jitterGuides`) ----------------------------------------------------------------
+
+/**
+ * Option `jitterGuides`: GUIDE_SPREAD_WGSL once per frame into an r32float texture (`spreadTex` of the temporal, a-trous
+ * and stabilize passes). Each of those seven passes computed it per pixel before (9 guide taps): +2.5 ms at 1080p for
+ * one signal (results/JITTER-NATIVE-BENCH.md). Sky pixels store 0 (no pass reads them). +4 B / px.
+ */
+export function guideSpreadPass(kinds: SignalKind[]): PassDef {
+  const b = baseBindings(kinds);
+  b.add('spreadOut', 'texture_storage_2d<r32float, write>', 'r32float');
+  const code = /* wgsl */ `
+${header(b)}
+${GUIDE_SPREAD_WGSL}
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let p = vec2i(gid.xy);
+  if (!inside(p)) { return; }
+  let g = geoTap(geoCur, p);
+  var s = 0.0;
+  if (g.z > 0.0) { s = guideSpread(p, g, P0.planeTol, P0.normalTol); }
+  textureStore(spreadOut, p, vec4f(s, 0.0, 0.0, 0.0));
+}
+`;
+  return { code, entries: b.entries };
+}
+
 // ---- output stabilization (track D, option `stabilize`: D1 / D6) ----------------------------------
 
 /**
@@ -922,6 +949,7 @@ export function stabilizePass(kinds: SignalKind[], sv: StabilizeVariant): PassDe
   b.add('geoPrev', 'texture_2d<u32>', 'i');
   b.add('motionTex', 'texture_2d<f32>', 'f');
   b.add('motionZTex', 'texture_2d<f32>', 'f');
+  if (sv.guides) b.add('spreadTex', 'texture_2d<f32>', 'f');   // guideSpreadPass
   const on = (i: number) => sv.on?.[i] ?? true;
   kinds.forEach((_, i) => {
     if (!on(i)) return;
@@ -934,7 +962,7 @@ export function stabilizePass(kinds: SignalKind[], sv: StabilizeVariant): PassDe
   const k6 = (x: number) => x.toFixed(6);
   const code = /* wgsl */ `
 ${header(b)}
-${REPROJECT_WGSL}${sv.guides ? GUIDE_SPREAD_WGSL : ''}
+${REPROJECT_WGSL}
 ${I.map((i) => antilagWgsl(i)).join('\n')}
 fn toYCoCg(c: vec3f) -> vec3f { return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
 fn fromYCoCg(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
@@ -949,7 +977,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   ${sv.guides ? `var r = reproject(p, g, P0.planeTol, P0.normalTol);
-  let js = guideSpread(p, g, P0.planeTol, P0.normalTol) * (1.0 - smoothstep(${k6(sv.guides.motion / 3)}, ${k6(sv.guides.motion)}, length((uvOf(p) - r.prevUV) * F.dims)));
+  let js = textureLoad(spreadTex, p, 0).r * (1.0 - smoothstep(${k6(sv.guides.motion / 3)}, ${k6(sv.guides.motion)}, length((uvOf(p) - r.prevUV) * F.dims)));
   if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }` : 'let r = reproject(p, g, P0.planeTol, P0.normalTol);'}
   ${I.map((i) => /* wgsl */ `
   {
@@ -1216,6 +1244,7 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
   const yN = (i: number) => !!v.youngNormal?.[i];
   const gN = (i: number) => (kinds[i] === 'diffuse' ? v.guides?.[i] ?? 0 : 0);
   const anyG = I.some((i) => gN(i) > 0);
+  if (anyG) b.add('spreadTex', 'texture_2d<f32>', 'f');   // guideSpreadPass
   const young = yN;
   const yTile = !!v.youngTile && I.some(young);
   if (yTile) b.add('youngTile', 'texture_2d<u32>', 'i');
@@ -1300,7 +1329,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   const code = /* wgsl */ `
 ${header(b)}
 struct Iter { stride: i32, iteration: i32, pad0: i32, pad1: i32 }
-${kinds.map((k, i) => weightsWgsl(k, i, yN(i) || gN(i) > 0)).join('\n')}${anyG ? GUIDE_SPREAD_WGSL : ''}
+${kinds.map((k, i) => weightsWgsl(k, i, yN(i) || gN(i) > 0)).join('\n')}
 ${tileWgsl}
 ${prologue}
   if (g.z <= 0.0) {
@@ -1309,7 +1338,7 @@ ${prologue}
     return;
   }
 ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
-` : ''}${anyG ? `  let jsA = guideSpread(p, g, P0.planeTol, P0.normalTol);   // jitterGuides
+` : ''}${anyG ? `  let jsA = textureLoad(spreadTex, p, 0).r;   // jitterGuides
 ` : ''}  // SVGF sec. 4.4: a 3x3 Gaussian of the variance drives the luminance weight
   // only. The 3x3 taps are the inner taps of this iteration's kernel, loaded once
   // and reused (exactly the paper's prefilter at stride 1; wider at larger

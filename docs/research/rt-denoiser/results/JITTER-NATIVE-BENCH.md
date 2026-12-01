@@ -444,6 +444,13 @@ of the frame time, 4 interleaved rounds, first round dropped as warm-up):
 each of the five a-trous passes and in the stabilizer; computed once into a texture it should cost a fraction of this
 (not built). Not measured on the M5 or on mobile.
 
+Built the same day (`guideSpreadPass`, one r32float texture, +4 B / px): the spread is computed once and the seven
+passes load it. Output byte-identical to the build before, with the options on (`jgfn`) and at the defaults (Classroom
+still and grey Sponza strafe, frames 5, 30, 60). Same bench, rounds 2 to 4, per-pass medians: the new pass 0.40 ms,
+the seven readers +0.09 together, so `jitterGuides` costs about +0.5 ms (was +2.50) and all three about +0.8 ms (was
++2.76); frame medians this run: default 3.25 to 3.73, `jitterGuides` 3.65 to 4.24, all three 4.04 to 4.18 (a warm
+laptop, noisier than the first run).
+
 **2. A slow light change** (test bed `lc-fade`: the light ramps to x2.3 over 16 frames and back, fixed camera, 960x540,
 256-spp reference; scorer data/t3-score.mjs; capture in C:/dev/sprint-work/lc):
 
