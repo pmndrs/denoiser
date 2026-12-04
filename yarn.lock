@@ -1781,6 +1781,10 @@ __metadata:
 "denoiser-root@workspace:.":
   version: 0.0.0-use.local
   resolution: "denoiser-root@workspace:."
+  dependencies:
+    "@typescript-eslint/eslint-plugin": "npm:^8.63.0"
+    "@typescript-eslint/parser": "npm:^8.63.0"
+    eslint: "npm:^10.6.0"
   languageName: unknown
   linkType: soft
 
