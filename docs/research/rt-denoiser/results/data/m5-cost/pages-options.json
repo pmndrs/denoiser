@@ -1,0 +1,4 @@
+[["a-old","diffuse","svgf-auto","fireflyClamp=0&antiLagNoiseFloor=2"],
+ ["b-new","diffuse","svgf-auto",""],
+ ["c-jg","diffuse","svgf-auto","jitterGuides=true"],
+ ["d-old+jg","diffuse","svgf-auto","fireflyClamp=0&antiLagNoiseFloor=2&jitterGuides=true"]]
