@@ -536,6 +536,47 @@ Limits: the strafe error columns rest on 8 reference frames per capture. Other u
 defaults. Not looked at by eye. The viewer has `up-def`, `up-ae0-<arm>`, `den-def` and `sig-def` for all four captures.
 
 
+### A score for flashes: the cell step (2026-12-05, issue #57)
+
+The mean scores above never showed the flashes; a per-cell step measured by hand did. It is now a column in both scorers,
+over the whole frame: cut the frame into cells (8x8 display pixels after the upscaler, 4x4 render pixels before), and per
+frame and cell take the relative step of the cell mean against the previous frame (denominator at least 5 % of the
+reference's mean luminance). `mean` is a frame's largest cell step averaged over frames, `worst` the largest of the clip,
+`> 10 %` the share of all cell-frames that step by more than 10 %. At render resolution only cells without an edge or
+surface-flipping pixel count (with them, every arm steps by hundreds of percent each frame: that is the jitter, not a flash).
+
+After the upscaler, auto-exposure off, stills (`data/j/jbu-ae0-<capture>.md`):
+
+| arm | Sponza: mean | worst | > 10 % | Classroom: mean | worst | > 10 % |
+|---|---|---|---|---|---|---|
+| ours (old default) | 73.8 % | 330 % | 0.172 % | 155.7 % | 1784 % | 0.425 % |
+| def | 25.5 % | 125 % | 0.098 % | 37.6 % | 108 % | 0.162 % |
+| jgfn | 23.8 % | 72 % | 0.076 % | 34.4 % | 90 % | 0.130 % |
+| RELAX | 10.3 % | 28 % | 0.005 % | 32.4 % | 48 % | 0.126 % |
+| REBLUR | 4.4 % | 11 % | 0.000 % | 31.9 % | 47 % | 0.112 % |
+| noise-free input, pixel-area | 3.3 % | 7 % | 0.000 % | 23.3 % | 36 % | 0.058 % |
+
+At render resolution, stills (`data/j/jb-<capture>.md`):
+
+| arm | Sponza: mean | worst | > 10 % | Classroom: mean | worst | > 10 % |
+|---|---|---|---|---|---|---|
+| ours (old default) | 103.3 % | 408 % | 2.85 % | 175.5 % | 1389 % | 2.08 % |
+| def | 58.2 % | 108 % | 1.35 % | 25.1 % | 52 % | 0.16 % |
+| jgfn | 39.9 % | 88 % | 0.54 % | 30.7 % | 67 % | 0.24 % |
+| RELAX | 34.3 % | 60 % | 1.08 % | 25.7 % | 74 % | 0.30 % |
+| REBLUR | 30.1 % | 65 % | 0.33 % | 3.8 % | 8 % | 0.00 % |
+
+- It orders the arms the way the eye did: the old default far out, the new default near RELAX on the Classroom, REBLUR
+  calmest.
+- **Sponza still shows a gap the Classroom spots did not**: after the upscaler the new default's worst cell steps 125 %
+  against RELAX's 28 %, and 0.098 % of its cell-frames step by more than 10 % against 0.005 %. Not looked at by eye;
+  where those cells are is not located yet.
+- **Under the strafe the column is not usable as it is.** After the upscaler a noise-free input scores as high as the
+  denoisers (Classroom strafe: 169 % mean, 1.3 % of cells), so it measures the motion (disocclusion and the resampled
+  previous frame), not flashes. At render resolution the per-pose reference is its own noise there. The strafe numbers
+  are in the tables but should not be read.
+- `worst` is one cell in one frame and noisy; `> 10 %` is the steadier of the three.
+
 ### Defaults since 2026-12-01 (Dennis)
 
 `fireflyClamp` 16 and `antiLagNoiseFloor` 8 are the defaults for diffuse with payload 'radiance'. Specular, the SH

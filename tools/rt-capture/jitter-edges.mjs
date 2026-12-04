@@ -27,7 +27,7 @@ import path from 'node:path';
 import { frameDir, isScored, readBuffer, readF32, readManifest, resolveCapture } from './lib/capture.mjs';
 
 const args = process.argv.slice(2);
-const VAL = new Set(['from', 'json', 'signal', 'frames']);
+const VAL = new Set(['from', 'json', 'signal', 'frames', 'ref', 'period', 'cell']);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; };
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && VAL.has(args[i - 1].slice(2))));
 const capDir = resolveCapture(pos[0]);
@@ -121,11 +121,19 @@ function taps(f) {
 }
 
 // ---- pass 2: metrics --------------------------------------------------------------
+// Cell step (issue #57; as in jitter-edges-display.mjs, here in --cell x --cell render pixels, default 4 = 8 display pixels at 2x):
+// per frame and cell |mean L_t - mean L_(t-1)| / max(mean L_(t-1), 5 % of the reference's mean luminance) over the cell's scored
+// pixels with a history value. Only cells made entirely of `rest` pixels count: at render resolution a cell with an edge or a
+// surface-flipping pixel steps by hundreds of percent every frame under jitter, which is the signal and not a flash. `mean` = a frame's largest step averaged over frames, `worst` =
+// the largest of the clip, `> 10 %` = the share of all cell-frames stepping by more than 10 %.
+const CELL = Math.max(1, Number(opt('cell', 4))), CW = Math.floor(W / CELL), CH = Math.floor(H / CELL), CN = CW * CH;
+const CELL_FLOOR = (() => { const ref = readBuffer(capDir, Math.min(FROM, F - 1), opt('ref') ?? `${signal}_ref`); let t = 0; for (let i = 0; i < N; i++) t += lum(ref, i); return 0.05 * t / N; })();
+const cS = new Float64Array(CN), cH = new Float64Array(CN), cK = new Uint16Array(CN);
 const CLASSES = still ? ['edge', 'flip', 'rest'] : ['edge', 'rest'];
 const res = { capture: path.basename(capDir), still, frames: F, from: FROM, signal, classes: {}, arms: {} };
 const cnt = Object.fromEntries(CLASSES.map((c) => [c, 0])), refSum = Object.fromEntries(CLASSES.map((c) => [c, 0]));
 const PERIOD = Number(opt('period') ?? 32), phase = still && FROM + PERIOD < F;
-const A = arms.map((a) => ({ ...a, err: {}, flick: {}, flickN: {}, ph: {}, phN: {}, old: new Map(), mean: still ? new Float64Array(N) : null, prev: null }));
+const A = arms.map((a) => ({ ...a, err: {}, flick: {}, flickN: {}, ph: {}, phN: {}, old: new Map(), mean: still ? new Float64Array(N) : null, prev: null, cellMax: [], cellOver: 0, cellN: 0 }));
 for (const a of A) for (const c of CLASSES) { a.err[c] = 0; a.flick[c] = 0; a.flickN[c] = 0; a.ph[c] = 0; a.phN[c] = 0; }
 const refMean = still ? new Float64Array(N) : null;
 let nf = 0;
@@ -148,20 +156,34 @@ for (let f = Math.max(FROM - 1, 0); f < F; f++) {
     const L = new Float32Array(N);
     for (let i = 0; i < N; i++) L[i] = lum(out, i);
     if (count) {
+      cS.fill(0); cH.fill(0); cK.fill(0);
       for (let i = 0; i < N; i++) {
         if (!g.sc[i]) continue;
         const e = Math.abs(L[i] - lum(ref, i));
         if (a.mean) a.mean[i] += L[i];
-        let d = NaN;
+        let d = NaN, h = NaN;
         if (a.prev) {
-          if (still) d = Math.abs(L[i] - a.prev[i]);
+          if (still) { h = a.prev[i]; d = Math.abs(L[i] - h); }
           else {
             let v = 0, ok = false;
             for (let k = 0; k < 4; k++) { const q = t.q4[4 * i + k]; if (q >= 0) { v += t.w4[4 * i + k] * a.prev[q]; ok = true; } }
-            if (ok) d = Math.abs(L[i] - v);
+            if (ok) { h = v; d = Math.abs(L[i] - v); }
           }
         }
+        if (h === h && inClass('rest', g, i)) {
+          const x = i % W, y = (i - x) / W;
+          if (x < CW * CELL && y < CH * CELL) { const c = Math.floor(y / CELL) * CW + Math.floor(x / CELL); cS[c] += L[i]; cH[c] += h; cK[c]++; }
+        }
         for (const c of CLASSES) if (inClass(c, g, i)) { a.err[c] += e; if (d === d) { a.flick[c] += d; a.flickN[c]++; } }
+      }
+      if (a.prev) {
+        let mx = -1;
+        for (let c = 0; c < CN; c++) {
+          if (cK[c] < CELL * CELL) continue;
+          const st = Math.abs(cS[c] - cH[c]) / Math.max(cH[c], cK[c] * CELL_FLOOR);
+          a.cellN++; if (st > 0.1) a.cellOver++; if (st > mx) mx = st;
+        }
+        if (mx >= 0) a.cellMax.push(mx);
       }
       if (phase) {
         const o = a.old.get(f - PERIOD);
@@ -193,14 +215,15 @@ for (const a of A) {
     }
   }
   r.ratio = { flicker: r.edge.flicker / r.rest.flicker, error: r.edge.error / r.rest.error, ...(still ? { flipFlicker: r.flip.flicker / r.rest.flicker, flipError: r.flip.error / r.rest.error } : {}) };
+  r.cell = { size: CELL, mean: a.cellMax.reduce((x, y) => x + y, 0) / Math.max(a.cellMax.length, 1), worst: a.cellMax.reduce((x, y) => Math.max(x, y), 0), over10: a.cellOver / Math.max(a.cellN, 1), frames: a.cellMax.length };
   res.arms[a.name] = r;
 }
 const f3 = (v) => (Number.isFinite(v) ? v.toFixed(3) : 'n/a'), f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : 'n/a');
 console.log(`${res.capture}: ${W}x${H}, frames ${FROM}..${F - 1}, ${still ? 'still' : 'moving'} camera, ${signal}. Pixels: ${CLASSES.map((c) => `${c} ${(100 * res.classes[c].share).toFixed(1)} %`).join(', ')}${still ? ' (flip overlaps edge)' : ''}\n`);
-console.log(`| arm | flicker rest | flicker edge | edge / rest |${still ? ' flicker flip | flip / rest |' : ''} error rest | error edge | edge / rest |${still ? ' bias rest | bias edge |' : ''}${phase ? ' same-phase rest | same-phase edge |' : ''}`);
-console.log(`|---|---|---|---|${still ? '---|---|' : ''}---|---|---|${still ? '---|---|' : ''}${phase ? '---|---|' : ''}`);
+console.log(`| arm | flicker rest | flicker edge | edge / rest |${still ? ' flicker flip | flip / rest |' : ''} error rest | error edge | edge / rest |${still ? ' bias rest | bias edge |' : ''}${phase ? ' same-phase rest | same-phase edge |' : ''} cell step mean | worst | > 10 % |`);
+console.log(`|---|---|---|---|${still ? '---|---|' : ''}---|---|---|${still ? '---|---|' : ''}${phase ? '---|---|' : ''}---|---|---|`);
 for (const a of A) {
   const r = res.arms[a.name];
-  console.log(`| ${a.name} | ${f3(r.rest.flicker)} | ${f3(r.edge.flicker)} | ${f2(r.ratio.flicker)} |${still ? ` ${f3(r.flip.flicker)} | ${f2(r.ratio.flipFlicker)} |` : ''} ${f3(r.rest.error)} | ${f3(r.edge.error)} | ${f2(r.ratio.error)} |${still ? ` ${f3(r.rest.bias)} | ${f3(r.edge.bias)} |` : ''}${phase ? ` ${f3(r.rest.phase)} | ${f3(r.edge.phase)} |` : ''}`);
+  console.log(`| ${a.name} | ${f3(r.rest.flicker)} | ${f3(r.edge.flicker)} | ${f2(r.ratio.flicker)} |${still ? ` ${f3(r.flip.flicker)} | ${f2(r.ratio.flipFlicker)} |` : ''} ${f3(r.rest.error)} | ${f3(r.edge.error)} | ${f2(r.ratio.error)} |${still ? ` ${f3(r.rest.bias)} | ${f3(r.edge.bias)} |` : ''}${phase ? ` ${f3(r.rest.phase)} | ${f3(r.edge.phase)} |` : ''} ${(100 * r.cell.mean).toFixed(1)} % | ${(100 * r.cell.worst).toFixed(1)} % | ${(100 * r.cell.over10).toFixed(3)} % |`);
 }
 if (opt('json')) writeFileSync(opt('json'), JSON.stringify(res, null, 1));
