@@ -28,17 +28,20 @@
 //               along the capture motion, pixels with a valid tap; cells with fewer than half their pixels are skipped).
 //               `mean` = the largest cell step of a frame, averaged over frames; `worst` = the largest of the clip;
 //               `> 10 %` = the share of all cell-frames that step by more than 10 %. JSON also has the per-frame p99 (`p99`).
+//               `settled` = the same share over frames >= --settle only (default 40): a denoiser that is still converging at
+//               --from steps without flashing, and this column leaves that out.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { frameDir, isScored, readBuffer, readF32, readManifest, resolveCapture } from './lib/capture.mjs';
 
 const args = process.argv.slice(2);
-const VAL = new Set(['from', 'json', 'frames', 'ref', 'period', 'cell']);
+const VAL = new Set(['from', 'json', 'frames', 'ref', 'period', 'cell', 'settle']);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; };
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && VAL.has(args[i - 1].slice(2))));
 const capDir = resolveCapture(pos[0]);
 const refDir = opt('ref');
-if (!refDir || !pos[1]) { console.error('usage: <capture> <name>=<dir>[,...] --ref <dir> [--from 16] [--period 32] [--cell 8] [--json out.json]'); process.exit(2); }
+if (!refDir || !pos[1]) { console.error('usage: <capture> <name>=<dir>[,...] --ref <dir> [--from 16] [--period 32] [--cell 8] [--settle 40] [--json out.json]'); process.exit(2); }
+const SETTLE = Number(opt('settle', 40));
 const arms = [...pos[1].split(',').map((s) => { const [name, dir] = s.split('='); return { name, dir }; }), { name: 'ref', dir: refDir }];
 const m = readManifest(capDir);
 const refInfo = JSON.parse(readFileSync(path.join(refDir, 'up.json'), 'utf8'));
@@ -155,7 +158,7 @@ const zero = () => Object.fromEntries(CLASSES.map((c) => [c, 0]));
 const cnt = zero(), refSum = zero();
 const phase = still && FROM + PERIOD < F;
 const seen = new Uint16Array(DN);
-const A = arms.map((a) => ({ ...a, abs: zero(), err: zero(), flick: zero(), flickN: zero(), ph: zero(), phN: zero(), old: new Map(), mean: still ? new Float64Array(DN) : null, prev: null, cellMax: [], cellP99: [], cellOver: 0, cellN: 0 }));
+const A = arms.map((a) => ({ ...a, abs: zero(), err: zero(), flick: zero(), flickN: zero(), ph: zero(), phN: zero(), old: new Map(), mean: still ? new Float64Array(DN) : null, prev: null, cellMax: [], cellP99: [], cellOver: 0, cellN: 0, cellOverS: 0, cellNS: 0 }));
 let nf = 0, lastMask = null, refStill = null, noise = 0, noiseN = 0;
 for (let f = Math.max(FROM - 1, 1); f < F; f++) {
   const scoreF = f >= FROM, count = scoreF && hasRef(f);
@@ -175,7 +178,8 @@ for (let f = Math.max(FROM - 1, 1); f < F; f++) {
         const st = cellSteps(L, hist, k).sort((x, y) => x - y);
         if (st.length) {
           a.cellMax.push(st[st.length - 1]); a.cellP99.push(st[Math.floor(0.99 * (st.length - 1))]); a.cellN += st.length;
-          for (let j = st.length - 1; j >= 0 && st[j] > 0.1; j--) a.cellOver++;
+          let ov = 0; for (let j = st.length - 1; j >= 0 && st[j] > 0.1; j--) ov++;
+          a.cellOver += ov; if (f >= SETTLE) { a.cellOverS += ov; a.cellNS += st.length; }
         }
       }
       for (let i = 0; i < DN; i++) {
@@ -213,17 +217,17 @@ for (const a of A) {
     }
   }
   const avg = (v) => v.reduce((x, y) => x + y, 0) / Math.max(v.length, 1);
-  r.cell = { size: CELL, mean: avg(a.cellMax), worst: a.cellMax.reduce((x, y) => Math.max(x, y), 0), p99: avg(a.cellP99), over10: a.cellOver / Math.max(a.cellN, 1), frames: a.cellMax.length };
+  r.cell = { size: CELL, mean: avg(a.cellMax), worst: a.cellMax.reduce((x, y) => Math.max(x, y), 0), p99: avg(a.cellP99), over10: a.cellOver / Math.max(a.cellN, 1), frames: a.cellMax.length, settleFrom: SETTLE, over10Settled: a.cellNS ? a.cellOverS / a.cellNS : NaN };
   res.arms[a.name] = r;
 }
 const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : 'n/a');
 const f3 = (v) => (Number.isFinite(v) ? v.toFixed(3) : 'n/a');
 const pc = (v) => `${(100 * v).toFixed(1)} %`;
 console.log(`${res.capture} after the upscaler: ${DW}x${DH}, ${F - FROM} frames from ${FROM} (${nf} with a reference), ${still ? 'still' : 'moving'} camera, ref noise ${f3(res.refNoiseRms)} rms (cancelled in error and bias; error and bias in display code values of 255, exposure ${EXPOSURE}). Pixels: ${CLASSES.map((c) => `${c} ${(100 * res.classes[c].share).toFixed(1)} %`).join(', ')}${still ? ' (flip overlaps edge)' : ''}\n`);
-console.log(`| arm | flicker rest | flicker edge |${still ? ' flicker flip |' : ''} error rest | error edge |${still ? ' error flip | bias rest | bias edge |' : ''}${phase ? ' same-phase rest | same-phase edge |' : ''} cell step mean | worst | > 10 % |`);
-console.log(`|---|---|---|${still ? '---|' : ''}---|---|${still ? '---|---|---|' : ''}${phase ? '---|---|' : ''}---|---|---|`);
+console.log(`| arm | flicker rest | flicker edge |${still ? ' flicker flip |' : ''} error rest | error edge |${still ? ' error flip | bias rest | bias edge |' : ''}${phase ? ' same-phase rest | same-phase edge |' : ''} cell step mean | worst | > 10 % | settled |`);
+console.log(`|---|---|---|${still ? '---|' : ''}---|---|${still ? '---|---|---|' : ''}${phase ? '---|---|' : ''}---|---|---|---|`);
 for (const a of A) {
   const r = res.arms[a.name];
-  console.log(`| ${a.name} | ${f3(r.rest.flicker)} | ${f3(r.edge.flicker)} |${still ? ` ${f3(r.flip.flicker)} |` : ''} ${f1(r.rest.error)} | ${f1(r.edge.error)} |${still ? ` ${f1(r.flip.error)} | ${f1(r.rest.bias)} | ${f1(r.edge.bias)} |` : ''}${phase ? ` ${f3(r.rest.phase)} | ${f3(r.edge.phase)} |` : ''} ${pc(r.cell.mean)} | ${pc(r.cell.worst)} | ${(100 * r.cell.over10).toFixed(3)} % |`);
+  console.log(`| ${a.name} | ${f3(r.rest.flicker)} | ${f3(r.edge.flicker)} |${still ? ` ${f3(r.flip.flicker)} |` : ''} ${f1(r.rest.error)} | ${f1(r.edge.error)} |${still ? ` ${f1(r.flip.error)} | ${f1(r.rest.bias)} | ${f1(r.edge.bias)} |` : ''}${phase ? ` ${f3(r.rest.phase)} | ${f3(r.edge.phase)} |` : ''} ${pc(r.cell.mean)} | ${pc(r.cell.worst)} | ${(100 * r.cell.over10).toFixed(3)} % | ${Number.isFinite(r.cell.over10Settled) ? (100 * r.cell.over10Settled).toFixed(3) + ' %' : 'n/a'} |`);
 }
 if (opt('json')) writeFileSync(opt('json'), JSON.stringify(res, null, 1));

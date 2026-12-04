@@ -577,6 +577,31 @@ At render resolution, stills (`data/j/jb-<capture>.md`):
   are in the tables but should not be read.
 - `worst` is one cell in one frame and noisy; `> 10 %` is the steadier of the three.
 
+**Located, and a `settled` column (2026-12-05).** The Sponza gap is mostly settling, not recurring flashes. Counting
+cell-frames over 10 % per frame after the upscaler (auto-exposure off), the new default starts at 70-odd per frame at
+frame 16 and falls to a handful by about frame 39; the old default stays at 10 to 60 per frame throughout. Over frames 16
+to 63 that is 684 events against RELAX's 41; over frames 40 to 63 it is 62 against 9 (REBLUR 3, jgfn 51), and 26 of the 62
+are in cells darker than 10 % of the mean. The Classroom has no such effect (steady 20 to 30 per frame for the new default,
+RELAX and REBLUR alike). So both scorers now also print `settled`: the `> 10 %` share over frames >= `--settle` (default
+40) only.
+
+`> 10 %` over all scored frames, then `settled`, after the upscaler, auto-exposure off, stills:
+
+| arm | Sponza: > 10 % | settled | Classroom: > 10 % | settled |
+|---|---|---|---|---|
+| ours (old default) | 0.172 % | 0.148 % | 0.425 % | 0.404 % |
+| def | 0.098 % | 0.016 % | 0.162 % | 0.153 % |
+| jgfn | 0.076 % | 0.015 % | 0.130 % | 0.125 % |
+| RELAX | 0.005 % | 0.002 % | 0.126 % | 0.123 % |
+| REBLUR | 0.000 % | 0.000 % | 0.112 % | 0.111 % |
+
+- Settled, the new default is at a tenth of the old one on Sponza, and still about eight times RELAX. The largest late
+  steps (display pixels): 592,208 at frame 54 (55 %, jgfn steps there too), 592,24 at frame 63 (40 %), 560,440 at frame 51
+  (27 %, four events). Not looked at by eye.
+- Why the new default is still settling at frame 16 on Sponza when the old one is not is not looked into.
+- At render resolution `settled` barely differs from `> 10 %` for any arm (Sponza def 1.35 % against 1.17 %), so the
+  settling shows after the upscaler only.
+
 ### Defaults since 2026-12-01 (Dennis)
 
 `fireflyClamp` 16 and `antiLagNoiseFloor` 8 are the defaults for diffuse with payload 'radiance'. Specular, the SH
