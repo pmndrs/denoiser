@@ -407,6 +407,7 @@ the upscaler, mean over frames 16 to 59:
 | arm | chair | wall |
 |---|---|---|
 | ours | 84 % | 100 % |
+| def (clamp + floor 8, no jitterGuides; added 2026-12-05) | 4.6 % | 8.1 % |
 | jgff | 3.5 % | 5.5 % |
 | jgfn | 2.2 % | 2.8 % |
 | RELAX | 5.2 % | 7.5 % |
