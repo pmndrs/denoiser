@@ -7,13 +7,14 @@ import type {
   TemporalConfig, TemporalDenoiser,
 } from '@pmndrs/denoiser-core';
 import { PassTimer } from './common';
+import { GRADIENT_ITERATIONS } from './shaders/gradient';
 import { GuidePass } from './guides';
 import {
   recurrentPassCount, RecurrentPipeline, recurrentStructuralKey, resolveRecurrent, usesDeprecatedAntiLag, warnDeprecatedAntiLag,
   type RecurrentOptions, type ResolvedRecurrent,
 } from './recurrent';
 import {
-  resolveOptions, structuralKey, SvgfPipeline, type ResolvedOptions, type SpecularSvgfOptions, type SvgfOptions,
+  resolveOptions, robustOnOf, stabilizeOf, structuralKey, SvgfPipeline, type ResolvedOptions, type SpecularSvgfOptions, type SvgfOptions,
 } from './svgf';
 
 /** Extra per-signal inputs understood by this package (all optional). */
@@ -64,7 +65,7 @@ export type SignalOptions = Readonly<ResolvedOptions> | Readonly<ResolvedRecurre
 type Resolved = { filter: 'svgf'; o: ResolvedOptions } | { filter: 'recurrent'; o: ResolvedRecurrent };
 type Kind = 'diffuse' | 'specular';
 
-function resolve(o: Partial<SpecularSvgfOptions> | Partial<RecurrentOptions>): Resolved {
+function resolve(o: Partial<SpecularSvgfOptions> | Partial<RecurrentOptions>, kind: Kind): Resolved {
   const { filter, ...rest } = o as { filter?: string };
   if (filter === 'recurrent' && (rest as { payload?: string }).payload && (rest as { payload?: string }).payload !== 'radiance') {
     throw new Error(`denoiser-realtime: payload '${(rest as { payload?: string }).payload}' needs filter 'svgf' (recurrent SH is not built, SPEC §8.5.6)`);
@@ -74,7 +75,10 @@ function resolve(o: Partial<SpecularSvgfOptions> | Partial<RecurrentOptions>): R
   // a boolean `antiLag` is the recurrent filter's deprecated key (shared options of a joint
   // denoiser whose other signal is recurrent); SVGF's takes 'off' | 'auto' | 'gradient'
   if (typeof (rest as { antiLag?: unknown }).antiLag === 'boolean') delete (rest as { antiLag?: unknown }).antiLag;
-  return { filter: 'svgf', o: resolveOptions(rest as SpecularSvgfOptions) };
+  const r = resolveOptions(rest as SpecularSvgfOptions);
+  r.stabilize = stabilizeOf(kind, r);   // the per-signal defaults resolved here, so `options` shows them
+  r.antiLagRobust = robustOnOf(kind, r);
+  return { filter: 'svgf', o: r };
 }
 
 function checkSize(who: string, W: number, H: number, entries: [string, GPUTexture | undefined][]) {
@@ -122,7 +126,7 @@ function makePipe(device: GPUDevice, signals: { kind: Kind; r: Resolved }[], lab
   const o = signals[0].r.o as ResolvedOptions;
   const p = new SvgfPipeline(device, signals.map((s) => ({ kind: s.kind, opts: s.r.o as ResolvedOptions })), label);
   return {
-    passes: 2 + o.atrousIterations + (o.antiLag !== 'off' ? 2 + o.gradientIterations : 0) + (o.stabilize ? 1 : 0),
+    passes: 2 + o.atrousIterations + (o.antiLag !== 'off' ? 2 + GRADIENT_ITERATIONS : 0) + (p.stabilizes ? 1 : 0),
     get outputs() { return p.outputs; },
     configure: (w, h) => p.configure(w, h),
     encode: (enc, timer, gp, frames, guides, _camera, prefix) => p.encode(enc, timer, gp, frames, guides.motion, guides.motionZ, prefix,
@@ -143,7 +147,7 @@ class Single {
   readonly pipe: Pipe;
   readonly r: Resolved;
   constructor(device: GPUDevice, kind: Kind, options: Partial<SpecularSvgfOptions> | Partial<RecurrentOptions>, readonly name: string) {
-    this.r = resolve(options);
+    this.r = resolve(options, kind);
     if (this.r.filter === 'recurrent' && usesDeprecatedAntiLag(options)) warnDeprecatedAntiLag(name);
     this.base = new Base(device, name, this.r.o.timestamps, 0, this.r.filter !== 'recurrent');
     this.pipe = makePipe(device, [{ kind, r: this.r }], name);
@@ -283,8 +287,8 @@ export class DiffuseSpecularDenoiser implements TemporalDenoiser<RealtimeDiffuse
     // (SPEC §12 item 1: dominated by SVGF on both, now explicit via `specular: { filter: 'svgf', antiLag: 'auto' }`).
     const dMerged = { ...shared, ...dOpts };
     const sMerged = { ...shared, ...sOpts };
-    const rd = resolve(dMerged as Partial<SpecularSvgfOptions>);
-    const rs = resolve(sMerged as Partial<SpecularSvgfOptions>);
+    const rd = resolve(dMerged as Partial<SpecularSvgfOptions>, 'diffuse');
+    const rs = resolve(sMerged as Partial<SpecularSvgfOptions>, 'specular');
     this.options = { diffuse: rd.o, specular: rs.o };
     this.filters = { diffuse: filterName(rd), specular: filterName(rs) };
     this.name = rd.filter === rs.filter ? `${rd.filter}-diffuse-specular` : `${rd.filter}+${rs.filter}-diffuse-specular`;

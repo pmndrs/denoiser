@@ -67,6 +67,15 @@ export function captureInfo(m) {
     else if (resets[f]) events.push({ frame: f, kind: 'cut' });
     else if (frames[f - 1].lights && lightSig(fr) !== lightSig(frames[f - 1])) events.push({ frame: f, kind: 'light' });
   });
+  // Light events the per-frame lights do not show: a fade changes the light every frame for a while (count the first and the last
+  // change, i.e. the ramp start and its end), and the golden lamp-switch / light-colour captures never change lights at all, so
+  // the manifest's own golden.events supply them (only where no event is within a frame of them).
+  for (let k = events.length - 1; k > 0; k--) if (events[k].kind === 'light' && events[k - 1].kind === 'light' && events[k - 1].frame === events[k].frame - 1) {
+    let a = k; while (a > 1 && events[a - 1].kind === 'light' && events[a - 1].frame === events[a].frame - 1) a--;
+    events.splice(a + 1, k - a - 1); k = a; // keep the first and the last of the run
+  }
+  for (const ge of m.golden?.events ?? []) if (ge.frame > 0 && ge.frame < frames.length && !events.some((e) => Math.abs(e.frame - ge.frame) <= 1)) events.push({ frame: ge.frame, kind: ge.type });
+  events.sort((a, b) => a.frame - b.frame);
   const v0 = JSON.stringify([frames[0].camera.view, frames[0].camera.projection]);
   const staticCamera = frames.every((fr) => JSON.stringify([fr.camera.view, fr.camera.projection]) === v0);
   return { resets, events, staticCamera };

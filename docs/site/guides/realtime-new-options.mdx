@@ -1,0 +1,43 @@
+---
+title: New realtime options
+description: The newest options of denoiser/realtime in one table. What each one fixes, what it costs, and whether it is on by default.
+nav: 27.6
+---
+
+Some of these options are on by default now (diffuse `stabilize`, specular `antiLagRobust`, shadow `uniformFastPath`), the rest are
+**off by default**. Turn an off one on when you see the problem in the first column of its row, and turn an on one off
+when you want something else. Each goes into the `denoiser` options of the node, for example
+`realtimeShadows(visibility, { ...guides, denoiser: { antiLagSignificance: 1 } })`.
+
+To see what each one does, open the explainer page: run `yarn workspace three-temporal review` and open
+`http://127.0.0.1:5262/explain.html`. Every card shows the same frames with the option off on the left and on on the right.
+
+## What changed in the defaults
+
+Diffuse light now settles faster by itself: `stabilize` is on out of the box, so a still view is calmer and reacts to
+light changes about as fast as before (a little detail is traded on a fast moving object). `antiLagRobust` was on for
+diffuse too for a few hours, but on a path-traced scene it made a lamp switch take twice as long to settle, so diffuse
+has it off again. Reflections get the robust anti-lag, with their own gentler values, but not `stabilize`, which costs
+too much detail there. The
+shadow filter skips fully lit and fully dark tiles by default, with the same picture and less GPU time. Ambient occlusion
+is unchanged, and the GPU timers of the diffuse and specular filters are off unless you ask. If you relied on the old look,
+set `stabilize: false` (diffuse) and `antiLagRobust: false` (specular) to get it back.
+
+| option | signal | what it trades | default today |
+|---|---|---|---|
+| `stabilize` | diffuse, specular, AO | A still picture goes calm instead of shimmering. On diffuse it also keeps detail; on specular and AO it softens it a little. | `true` for diffuse, `false` for specular and AO. It stays off for diffuse when `remodulate` is set or the payload is `'sh'`, and asking for it then throws |
+| `stabilizeAlpha`, `stabilizeClip`, `stabilizeAntiLagGain` | same | Tuning for `stabilize`: how long it averages, how much old picture it keeps, and how fast a light change flushes it. | `0.15`, `0.75`, `1` |
+| `antiLagRobust` | diffuse, specular, AO | Anti-lag stops mistaking plain noise for a light change, so still views get less grain. Real changes can be slower: on diffuse a lamp switch took twice as long to settle on a path-traced scene. Needs `antiLag: 'auto'`. | `true` for specular, `false` for diffuse and AO |
+| `antiLagTemporalNoise`, `antiLagPersistence` | same | Tuning for `antiLagRobust`: how much the history's own noise counts, and how many frames in a row a change must show up. | specular `0` and `0.15`; diffuse `0.25` and `0` when you turn it on |
+| `specularMirrorHistory` | specular | Reflections on shiny surfaces keep more history while the camera moves, clipped to what the frame sees. Not measured on real mirrors yet. | `1` (off) |
+| `specularMinAlpha` | specular | Lets perfect mirrors (roughness 0) keep history at all. Only acts on roughness near 0. | `0` (off) |
+| `antiLagSignificance` | shadows | Single pixels stop popping in soft shadow edges, because history restarts only when the change is bigger than chance. The shadow can be a touch softer. | `0` (off) |
+| `stabilizeBoxSigma` | shadows | Soft shadow edges stay stabilized while the camera moves, so they shimmer less. Hard edges are left as they were. | `0` (off) |
+| `uniformFastPath` | shadows | Same picture, less GPU time: fully lit and fully dark tiles skip the filter work. Checked on NVIDIA only so far. | `true` |
+| `timestamps` | diffuse, specular, AO (SVGF) | Per-pass GPU ms in `denoiser.gpuTimings`, at the price of CPU time every frame. Turn it on to read timings, leave it off to ship. | `false` for SVGF (it used to be on), `true` for shadows |
+
+Any code that shows GPU ms from the diffuse, specular or AO filters needs `timestamps: true` now. The recurrent filter and
+the shadow denoiser keep it on by default.
+
+The shadow options `antiLagSignificance` and `stabilizeBoxSigma` work well together, but the pair costs a little detail
+when the camera pans on one test scene, so they stay off until that is looked at again.

@@ -21,18 +21,6 @@
 
 /** shPack as written below (pack2x16float rounds to nearest). */
 export const SH_PACK_NEAREST = 'return vec4u(pack2x16float(y.xy), pack2x16float(y.zw), pack2x16float(c.xy), pack2x16float(c.zw));';
-/**
- * Test-only replacement (`shPackTruncate`): rounds toward zero like this GPU's rgba16float storage
- * writes (Metal in Chrome truncates; measured), so SH and plain SVGF can be compared at equal precision.
- */
-export const SH_PACK_TRUNCATE = /* wgsl */ `return vec4u(shTr(y.xy), shTr(y.zw), shTr(c.xy), shTr(c.zw));
-}
-fn shTr(v: vec2f) -> u32 {
-  var u = pack2x16float(v);
-  let r = unpack2x16float(u);
-  if (abs(r.x) > abs(v.x) && (u & 0x7fffu) != 0u) { u = u - 1u; }
-  if (abs(r.y) > abs(v.y) && (u & 0x7fff0000u) != 0u) { u = u - 0x10000u; }
-  return u;`;
 
 /**
  * 64-bit packing of a filtered payload + standard deviation (SPEC M7-3 tune, for the non-accumulating
@@ -90,24 +78,17 @@ fn shEval(y: vec4f, n: vec3f) -> f32 { return y.x + dot(y.yzw, n); }
 fn shLum(p: SH, n: vec3f) -> f32 { return max(shEval(p.y, n) + 0.1404 * p.c.x + 0.4304 * p.c.y, 0.0); }
 `;
 
-export type ShEncoding = 'normal-exact' | 'textbook';
-
 /**
  * Per-sample encoding (SPEC M7-2). 'normal-exact' (default, our design): the L1 band of
  * the sample's clamped-cosine lobe, rescaled to be exact at the sampling normal n_s:
- * a = Y/(1+2c), b = 2Y w/(1+2c), c = n_s.w (bounded weights). 'textbook': the cosine-
- * sampled projection a = Y/(4c'), b = Y w/(2c'), c' = max(c, 0.1) (the tune alternative).
+ * a = Y/(1+2c), b = 2Y w/(1+2c), c = n_s.w (bounded weights). (The cosine-sampled 'textbook'
+ * projection was an option until phase 3: it lost every comparison, results/M7.md §4-§7.)
  * For c < 0 (specular only) 'normal-exact' keeps beta = 2: a = Y (1 - 2c), b = 2 Y w, exact
  * at n_s (the CAPTURE-FORMAT v1 rule, so payloads match the test bed's *_sh_ref).
  * A zero direction encodes an isotropic sample (a = Y, b = 0).
  */
-export function shEncodeWgsl(enc: ShEncoding): string {
-  const body = enc === 'textbook'
-    ? /* wgsl */ `
-  let cf = max(c, 0.1);   // (c < 0 floors at 0.1 too)
-  let s = select(1.0, 0.25 / cf, dl > 1e-6);
-  return SH(vec4f(ycc.x * s, w * (2.0 * ycc.x * s)), vec4f(ycc.yz, 0.0, 0.0));`
-    : /* wgsl */ `
+export function shEncodeWgsl(): string {
+  const body = /* wgsl */ `
   // c < 0 (specular lobes reaching behind D_s): beta stays 2, exact at n_s and bounded (CAPTURE-FORMAT v1)
   let beta = 2.0 / (1.0 + 2.0 * max(c, 0.0));
   return SH(vec4f(ycc.x * (1.0 - beta * c), w * (beta * ycc.x)), vec4f(ycc.yz, 0.0, 0.0));`;

@@ -48,5 +48,6 @@ from this bench: `docs/research/rt-denoiser/results/REFLECT-BENCH.md` on `feat/r
   and a traced hit (cheap shading) differ, so the mix shows a screen door that the denoisers must hide.
 - **Our recurrent filter does not stabilise mirrors** (= raw wherever the input is SSR): at roughness 0 its surface
   history is capped at 0 by design (a mirror's signal is deterministic), which assumes the input doesn't flip. FFX
-  accumulates anyway and is ~2x calmer on SSR input. That is the dropoutGuard problem again (results/DROPOUT-GUARD.md
-  in the cleanroom), here without GI or the workbench around it.
+  accumulates anyway and is ~2x calmer on SSR input. That is the dropout problem again (results/DROPOUT-GUARD.md
+  in the cleanroom), here without GI or the workbench around it. (The `dropoutGuard` option for it was removed in
+  track R phase 2: no effect here, tracks/r.md §4.9.)

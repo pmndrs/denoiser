@@ -1,4 +1,5 @@
 #!/bin/zsh
+# Predates the 2026-11-29 shadow option prune (tracks/s.md "Removed in phase 3"), removed settings: sh.antiLagHistory, sh.catmullRom, sh.debugStabilize, sh.historyShrink, sh.maxScaleHistory; replays now stop with an error on them.
 # Track S phase 1: one-at-a-time ablations of the shipped shadow defaults on one capture (replay.sh holds the lock).
 #   ablate.sh <capture>
 D=/Users/dex/Developer/Denoiser-track-s/docs/research/rt-denoiser/results/data/s

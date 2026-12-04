@@ -1,0 +1,210 @@
+{
+ "capture": "pt-classroom-still",
+ "still": true,
+ "frames": 48,
+ "from": 16,
+ "signal": "diffuse",
+ "classes": {
+  "edge": {
+   "pixelsPerFrame": 113398,
+   "share": 0.21981809441101668,
+   "meanRefL": 0.17724330342640637
+  },
+  "flip": {
+   "pixelsPerFrame": 0,
+   "share": 0,
+   "meanRefL": null
+  },
+  "rest": {
+   "pixelsPerFrame": 402474,
+   "share": 0.7801819055889833,
+   "meanRefL": 0.17492735525806002
+  }
+ },
+ "arms": {
+  "raw": {
+   "edge": {
+    "error": 1.3763720676575162,
+    "flicker": 1.5845641667188406,
+    "bias": 0.25180447081968044
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 1.4213953728502613,
+    "flicker": 1.6304267798900256,
+    "bias": 0.2783064055208216
+   },
+   "ratio": {
+    "flicker": 0.9718707925207911,
+    "error": 0.9683245731253073,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  },
+  "ours": {
+   "edge": {
+    "error": 0.26411795369718316,
+    "flicker": 0.029582210636338625,
+    "bias": 0.2493988303104373
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.2401525898316392,
+    "flicker": 0.010358564957425027,
+    "bias": 0.23664737095223978
+   },
+   "ratio": {
+    "flicker": 2.8558213186792902,
+    "error": 1.099792235771203,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  },
+  "nolag": {
+   "edge": {
+    "error": 0.26456046519811743,
+    "flicker": 0.02537684414804847,
+    "bias": 0.2525092803479139
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.23838063853133504,
+    "flicker": 0.011085902385609636,
+    "bias": 0.23496475060504168
+   },
+   "ratio": {
+    "flicker": 2.2891094712316415,
+    "error": 1.109823628412427,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  },
+  "nostab": {
+   "edge": {
+    "error": 0.24743584387443163,
+    "flicker": 0.057590236298643904,
+    "bias": 0.21313977292975717
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.2421116114350122,
+    "flicker": 0.020506230318678997,
+    "bias": 0.23624778552266384
+   },
+   "ratio": {
+    "flicker": 2.8084262881893665,
+    "error": 1.0219908182340465,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  },
+  "nolag-nostab": {
+   "edge": {
+    "error": 0.24970329352847367,
+    "flicker": 0.06268038407086729,
+    "bias": 0.2104455153658615
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.24109430351621164,
+    "flicker": 0.025330215556458365,
+    "bias": 0.23429032438642255
+   },
+   "ratio": {
+    "flicker": 2.4745302277889962,
+    "error": 1.0357079776946416,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  },
+  "svgf-paper": {
+   "edge": {
+    "error": 0.24970329352847367,
+    "flicker": 0.06268038407086729,
+    "bias": 0.2104455153658615
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.24109430351621164,
+    "flicker": 0.025330215556458365,
+    "bias": 0.23429032438642255
+   },
+   "ratio": {
+    "flicker": 2.4745302277889962,
+    "error": 1.0357079776946416,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  },
+  "recurrent": {
+   "edge": {
+    "error": 0.40216743150446543,
+    "flicker": 0.017517243828157805,
+    "bias": 0.3957110650674517
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.29337942436631237,
+    "flicker": 0.0075562114512686155,
+    "bias": 0.28939190696318484
+   },
+   "ratio": {
+    "flicker": 2.3182574946624643,
+    "error": 1.370809941334948,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  },
+  "oracle": {
+   "edge": {
+    "error": 0.14465002703482444,
+    "flicker": 0,
+    "bias": 0.14465002703487898
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.1556879441982922,
+    "flicker": 0,
+    "bias": 0.15568794419827467
+   },
+   "ratio": {
+    "flicker": null,
+    "error": 0.9291022999866366,
+    "flipFlicker": null,
+    "flipError": null
+   }
+  }
+ }
+}

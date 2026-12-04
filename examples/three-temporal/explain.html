@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>denoiser - what the new options do</title>
+    <style>
+      .dn-page { max-width: 1020px; }
+      code { background: #0006; padding: 0 .3em; border-radius: 4px; }
+      .ex-stage { position: sticky; top: var(--dn-bar-h, 0px); z-index: 5; background: var(--dn-bg); padding: .4rem 0 .5rem; }
+      .ex-view { position: relative; width: min(100%, calc(50vh * 960 / 544)); }
+      canvas { width: 100%; aspect-ratio: 960 / 544; background: #000; border: 1px solid var(--dn-border); border-radius: 8px; display: block; touch-action: none; cursor: ew-resize; }
+      .ex-tag { position: absolute; top: .45rem; font: 600 .85rem var(--dn-mono); padding: .12rem .5rem; border-radius: 6px; background: #000b; color: #fff; pointer-events: none; border: 1px solid #fff4; }
+      #tag-off { left: .45rem; } #tag-on { right: .45rem; }
+      .ex-title { position: absolute; left: 50%; bottom: .45rem; transform: translateX(-50%); font: 600 .8rem var(--dn-mono); padding: .1rem .5rem; border-radius: 6px; background: #000b; color: #fff; pointer-events: none; white-space: nowrap; max-width: 96%; overflow: hidden; text-overflow: ellipsis; }
+      .ex-controls { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin-top: .55rem; }
+      .ex-controls .dn-label { margin-right: .3rem; }
+      .hint { color: var(--dn-muted); font-size: .82rem; }
+      .ex-cards { display: grid; gap: .8rem; margin-top: 1rem; }
+      .ex-card { background: var(--dn-panel); border: 2px solid var(--dn-border); border-radius: 10px; padding: .8rem 1rem; cursor: pointer; }
+      .ex-card[aria-current="true"] { border-color: var(--dn-accent); }
+      .ex-card h2 { margin: 0 0 .35rem; font-size: 1.05rem; display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+      .ex-card p { margin: .3rem 0; font-size: .92rem; }
+      .ex-card p.look { color: var(--dn-muted); }
+      .ex-card p.look b { color: var(--dn-text); font-weight: 600; }
+      .ex-card pre { background: #0008; border: 1px solid var(--dn-border); border-radius: 8px; padding: .5rem .7rem; font-size: .8rem; overflow-x: auto; margin: .5rem 0 0; }
+      .ex-card .ex-extra { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-top: .5rem; font-size: .85rem; }
+      .ex-card .ex-out { font-family: var(--dn-mono); color: var(--dn-accent); font-size: .8rem; }
+      .ex-card.placeholder { border-style: dashed; cursor: default; opacity: .85; }
+      .badge { display: inline-block; font-size: .7rem; padding: 0 .45rem; border-radius: 999px; border: 1px solid var(--dn-border-strong); color: var(--dn-muted); white-space: nowrap; font-weight: 400; }
+      .badge.warn { border-color: var(--dn-warn); color: var(--dn-warn); }
+      .badge.cost { border-color: var(--dn-accent); color: var(--dn-accent); }
+    </style>
+  </head>
+  <body>
+    <div class="dn-page">
+      <header class="dn-head">
+        <h1>What the new options do</h1>
+        <p class="dn-lede">
+          One scene, one noisy input, two copies of the denoiser: the same frames, with an option off on the left and on
+          on the right. Pick a card, drag the divider, and change what happens in the scene. Everything here is off by
+          default; the code line on each card turns it on.
+        </p>
+      </header>
+
+      <div class="ex-stage">
+        <div class="ex-view">
+          <canvas id="view" width="960" height="544"></canvas>
+          <span class="ex-tag" id="tag-off">off</span><span class="ex-tag" id="tag-on">on</span>
+          <span class="ex-title" id="ex-title"></span>
+        </div>
+        <section class="dn-panel ex-controls" aria-label="what changes">
+          <span class="dn-label">What changes</span>
+          <div class="dn-seg" id="seg-scn">
+            <button data-v="still" aria-pressed="true">still</button><button data-v="occluder" aria-pressed="false">occluder moves</button><button data-v="orbit" aria-pressed="false">camera orbits</button>
+          </div>
+          <button class="dn-btn" id="btn-light">flip the light</button>
+          <button class="dn-btn" id="btn-reset" title="Forget the history of both halves">restart both</button>
+          <span class="hint" id="hint-light"></span>
+        </section>
+      </div>
+
+      <div class="ex-cards" id="cards"></div>
+
+      <pre id="status" class="dn-status">starting...</pre>
+    </div>
+    <script type="module" src="./src/explain/main.ts"></script>
+  </body>
+</html>

@@ -42,18 +42,19 @@
 //   occlusion-*        AO / SO (derived signals `ao` / `so`): src/occlusion-entries.ts
 //   svgf-sh            denoiser/realtime SVGF with the directional payload (M7, payload 'sh') on the v1
 //                      signals sh-diffuse / sh-specular: filters with shGuides() (normal_geom), fused resolve
-//                      at the shading normal; settings: svgf ones + m7.sharpen, m7.guard, m7.enc,
-//                      m7.ratio (sg|l1), m7.lightSharp, m7.maxRatio, m7.fadeR, m7.truncate=1 (test: f16
-//                      packing rounds toward zero like the plain filter's rgba16float stores on Metal)
+//                      at the shading normal; settings: svgf ones + m7.sharpen, m7.maxRatio, m7.fadeR,
+//                      m7.detailPow (m7.guard / enc / ratio / lightSharp / detailStride / truncate: removed in phase 3)
 //   svgf-sh-auto       the same with antiLag 'auto'
 //                      (the fused diffuse resolve sharpens by default, shSharpen 0.75: score vsShRef with &refS=0.75)
 //   v1 signals         sh-diffuse / sh-specular / shadow-rgb baselines (svgf-plain, svgf-plain-smooth,
 //                      shadows-lumt, ffx-shadows-lumt; passthrough / accumulate* extended): src/v1-entries.ts
 //
 // Settings come from the replay page's URL (?denoiser=accumulate&maxFrames=64 ...).
+// The SVGF, occlusion and shadow entries throw on a setting that is not one of their options (since 2026-11-29: a typo
+// or a removed option used to be ignored silently, so the replay measured the defaults).
 import type { TemporalDenoiser } from '../../../packages/denoiser-core/src/temporal';
 // relative source import: works from any page without a package alias or a built dist
-import { FfxReflectionDenoiser, FfxShadowDenoiser } from '../../../packages/denoiser-ffx/src/index';
+import { FfxReflectionDenoiser, FfxShadowDenoiser, Gi1Denoiser } from '../../../packages/denoiser-ffx/src/index';
 import { AccumulateDenoiser } from './accumulate';
 import { EmaAccumulateDenoiser } from './accumulate-ema';
 import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../../../packages/denoiser-realtime/src/index';
@@ -172,23 +173,46 @@ registerDenoiser({
 
 // ---- denoiser/realtime (packages/denoiser-realtime) --------------------------------
 
-const SVGF_NUM = ['temporalAlpha', 'momentsAlpha', 'maxHistory', 'planeDistance', 'normalThreshold', 'atrousIterations',
-  'sigmaDepth', 'sigmaNormal', 'sigmaLuminance', 'varianceRampFrames', 'spatialVarianceBoost', 'antiLagNoiseFloor',
-  'antiLagRadius', 'gradientIterations', 'specularHistoryScale', 'specularHistoryCurve', 'lobeFraction', 'radiusScale',
-  'spatialVarianceRadius', 'spatialHistoryWeight', 'youngLuminanceWeight', 'youngNormalPower', 'antiLagGain',
-  'normalSoftThreshold', 'normalSoftHistory'] as const;
-const SVGF_STR = ['historyFilter', 'kernel', 'luminanceVariance', 'antiLag', 'specularNormalWeight', 'f16Rounding', 'reflectionReprojection', 'historyFallback', 'normalTest', 'historyNormal'] as const;
+/**
+ * How a replay setting sets each SVGF option: 'num', 'str' or 'bool' (0 / false / off = false); null = not settable by a
+ * plain key (the entry sets it, or a prefixed key such as m7.sharpen). Every current SpecularSvgfOptions key, checked
+ * against the options type both ways by the compiler.
+ */
+const SVGF_SETTINGS = {
+  filter: null, temporalAlpha: 'num', maxHistory: 'num', historyFilter: 'str', planeDistance: 'num', normalThreshold: 'num',
+  atrousIterations: 'num', kernel: 'str', sigmaDepth: 'num', sigmaNormal: 'num', sigmaLuminance: 'num', luminanceVariance: 'str',
+  varianceRampFrames: 'num', spatialVarianceRadius: 'num', youngNormalPower: 'num', antiLag: 'str', antiLagNoiseFloor: 'num',
+  antiLagRadius: 'num', antiLagChroma: 'bool', antiLagGain: 'num', antiLagRobust: 'bool', antiLagTemporalNoise: 'num',
+  antiLagPersistence: 'num', remodulate: null, timestamps: 'bool', payload: null, resolve: null, shDetailNormalPower: null,
+  shSharpen: null, shPingPacking: null, f16Rounding: 'str', historyFallback: 'str', normalTest: 'str', normalSoftThreshold: 'num',
+  normalSoftHistory: 'num', historyNormal: 'str', antiLagHistoryScale: 'bool', youngHistoryFeedback: 'num', fireflyClamp: 'num', jitterHistory: 'bool', jitterGuides: 'bool', jitterGuidesAlpha: 'num', jitterGuidesNormal: 'num', jitterGuidesMotion: 'num', stabilize: 'bool', stabilizeAlpha: 'num',
+  stabilizeClip: 'num', stabilizeAntiLagGain: 'num', shMaxRatio: null, shFadeRoughness: null,
+  specularHistoryScale: 'num', specularHistoryCurve: 'num', lobeFraction: 'num', radiusScale: 'num', reflectionReprojection: 'str',
+  reflectionHitTest: 'bool', specularMinAlpha: 'num', specularMirrorHistory: 'num',
+} satisfies Record<keyof SpecularSvgfOptions, 'num' | 'str' | 'bool' | null>;
+/** Every SpecularSvgfOptions key (OcclusionDenoiser's `o.<option>` check). */
+export const SVGF_OPTION_KEYS: readonly string[] = Object.keys(SVGF_SETTINGS);
+const OFF = ['0', 'false', 'off'];
 
-/** SVGF options from replay / test-bed settings (`feedback=0|1`; outputs stay demodulated). */
-export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOptions = {}): SpecularSvgfOptions {
+/**
+ * SVGF options from replay / test-bed settings (outputs stay demodulated). Keys starting with one of `prefixes` belong to
+ * the caller (e.g. `d.` / `s.` of the joint entry); any other key that is not a settable SVGF option throws (a typo, or an
+ * option removed in phase 3), so a settings file can't silently measure the defaults.
+ */
+export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOptions = {}, prefixes: readonly string[] = []): SpecularSvgfOptions {
   const o: Record<string, unknown> = { ...defaults };
-  for (const k of SVGF_NUM) if (st[k] !== undefined) o[k] = Number(st[k]);
-  for (const k of SVGF_STR) if (st[k] !== undefined) o[k] = st[k];
-  if (st.feedback !== undefined) o.feedback = !['0', 'false', 'off'].includes(st.feedback);
-  if (st.reflectionHitTest !== undefined) o.reflectionHitTest = !['0', 'false', 'off'].includes(st.reflectionHitTest);
-  if (st.antiLagChroma !== undefined) o.antiLagChroma = !['0', 'false', 'off'].includes(st.antiLagChroma);
-  if (st.antiLagHistoryScale !== undefined) o.antiLagHistoryScale = !['0', 'false', 'off'].includes(st.antiLagHistoryScale);
-  if (st.outputAliasing !== undefined) o.outputAliasing = !['0', 'false', 'off'].includes(st.outputAliasing);
+  const unknown: string[] = [];
+  for (const [k, v] of Object.entries(st)) {
+    if (prefixes.some((p) => k.startsWith(p))) continue;
+    const kind = Object.hasOwn(SVGF_SETTINGS, k) ? SVGF_SETTINGS[k as keyof typeof SVGF_SETTINGS] : undefined;
+    if (!kind) { unknown.push(k); continue; }
+    o[k] = kind === 'num' ? Number(v) : kind === 'bool' ? !OFF.includes(v) : v;
+  }
+  if (unknown.length) {
+    throw new Error(`svgf: unknown setting ${unknown.join(', ')} (not an SVGF option a setting can set here; the ones removed in phase 3 are listed in docs/research/rt-denoiser/tracks/d.md, "Removed in phase 3")`);
+  }
+  // timestamps: the package default is off since track D's D5; replays keep per-pass GPU times unless `timestamps=0`
+  o.timestamps = st.timestamps !== undefined ? !OFF.includes(st.timestamps) : (o.timestamps ?? true);
   return o as SpecularSvgfOptions;
 }
 
@@ -198,7 +222,7 @@ export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOp
  */
 function svgfJoint(defaults: SpecularSvgfOptions): DenoiserEntry['create'] {
   return (device, ctx) => {
-    const opts: SpecularSvgfOptions & { diffuse?: SpecularSvgfOptions; specular?: SpecularSvgfOptions } = svgfOptions(ctx.settings, defaults);
+    const opts: SpecularSvgfOptions & { diffuse?: SpecularSvgfOptions; specular?: SpecularSvgfOptions } = svgfOptions(ctx.settings, defaults, ['d.', 's.']);
     // per-signal SVGF settings `d.<key>` / `s.<key>` (joint pipeline only; e.g. s.normalSoftHistory=1)
     const pre = (p: string) => Object.fromEntries(Object.entries(ctx.settings).filter(([k]) => k.startsWith(p)).map(([k, v]) => [k.slice(p.length), v]));
     const dSt = pre('d.'), sSt = pre('s.');
@@ -230,11 +254,11 @@ function svgfJoint(defaults: SpecularSvgfOptions): DenoiserEntry['create'] {
  * package defaults that changed since M1 are pinned to their M1 values, so these ids keep meaning "the paper's SVGF"
  * (antiLagChroma needs antiLag 'auto', so it is off here anyway). URL settings still override.
  */
-export const SVGF_PINNED: SpecularSvgfOptions = { antiLag: 'off', youngNormalPower: 0, normalTest: 'center', f16Rounding: 'store' };
+export const SVGF_PINNED: SpecularSvgfOptions = { antiLag: 'off', youngNormalPower: 0, normalTest: 'center', f16Rounding: 'store', stabilize: false, antiLagRobust: false };
 
 registerDenoiser({
   id: 'svgf', description: 'denoiser/realtime SVGF (diffuse + specular, joint dispatch)', signals: ['diffuse', 'specular'],
-  create: svgfJoint(SVGF_PINNED), // pinned: package defaults are 'auto' (q02), youngNormalPower 16 (q18), normalTest 'soft' (q31), f16Rounding 'nearest' (q25)
+  create: svgfJoint(SVGF_PINNED), // pinned: package defaults are 'auto' (q02), youngNormalPower 16 (q18), normalTest 'soft' (q31), f16Rounding 'nearest' (q25), diffuse stabilize and antiLagRobust on (phase 3)
 });
 registerDenoiser({
   id: 'svgf-auto', description: "denoiser/realtime A-SVGF (antiLag 'auto'), diffuse + specular", signals: ['diffuse', 'specular'],
@@ -300,7 +324,8 @@ registerDenoiser({
 });
 registerDenoiser({
   id: 'recurrent-svgfspec', description: "recurrent diffuse + SVGF (antiLag 'auto') specular", signals: ['diffuse', 'specular'],
-  create: recurrentJoint((st) => ({ ...svgfOptions(st, { antiLag: 'auto' }), filter: 'svgf' }) as DiffuseSpecularDenoiserOptions['specular']),
+  // r. / t. / d. keys are the recurrent diffuse's (recurrentOptions); plain keys the SVGF specular's
+  create: recurrentJoint((st) => ({ ...svgfOptions(st, { antiLag: 'auto' }, ['r.', 't.', 'd.']), filter: 'svgf' }) as DiffuseSpecularDenoiserOptions['specular']),
 });
 registerDenoiser({
   id: 'recurrent-diffuse', description: 'denoiser/realtime recurrent DiffuseDenoiser (provisional)', signals: ['diffuse'],
@@ -323,11 +348,31 @@ registerDenoiser({
  * first-frame control of results/SHADOWS-MOTION.md).
  */
 const SHADOW_INPUT_KEYS = new Set(['sh.light', 'sh.hit', 'sh.dirScale', 'sh.noHistory']);
+/**
+ * Every current ShadowDenoiser option, checked against the options type both ways by the compiler (not taken from
+ * resolveShadowOptions(): its result also holds the internal constants of the options removed in phase 3).
+ */
+const SHADOW_OPTION_KEYS = {
+  maxHistory: true, clampSigma: true, clampFloor: true, clampGeometry: true, antiLagGain: true, youngMean: true,
+  planeDistance: true, radiusScale: true, minRadius: true, maxRadius: true, uniformSnap: true, snapHardPx: true,
+  rotationStep: true, stabilize: true, stabilizeBox: true, stabilizeAntiLag: true, spatialPasses: true, noiseBlend: true, noiseCap: true,
+  noiseCapSettled: true, stepTest: true, edgeBox: true, normalThreshold: true, normalTest: true, terminatorAnalytic: true,
+  floorE: true, horizonSnap: true, lightMotion: true, backfacePass: true, translucency: true, translucencyEpsilon: true,
+  translucencyHistory: true, translucencyClampSigma: true, translucencyClampFloor: true, translucencyOwnGate: true,
+  translucencyPath: true, light: true, timestamps: true, f16Rounding: true, antiLagSignificance: true,
+  stabilizeBoxSigma: true, uniformFastPath: true,
+} satisfies Record<keyof ShadowDenoiserOptions, true>;
+/** Throws on a `sh.<name>` that is neither an input switch nor a current option (a typo, or removed in track S phase 3). */
 export function shadowOptions(st: Record<string, string>): ShadowDenoiserOptions {
   const o: Record<string, unknown> = {};
+  const unknown: string[] = [];
   for (const [k, v] of Object.entries(st)) {
-    if (SHADOW_INPUT_KEYS.has(k)) continue;
-    if (k.startsWith('sh.')) o[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+    if (SHADOW_INPUT_KEYS.has(k) || !k.startsWith('sh.')) continue;
+    if (!Object.hasOwn(SHADOW_OPTION_KEYS, k.slice(3))) { unknown.push(k); continue; }
+    o[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+  }
+  if (unknown.length) {
+    throw new Error(`shadows: unknown setting ${unknown.join(', ')} (not a ShadowDenoiser option; removed ones are listed in docs/research/rt-denoiser/tracks/s.md, "Removed in phase 3")`);
   }
   return o as ShadowDenoiserOptions;
 }
@@ -409,24 +454,21 @@ registerDenoiser({
 });
 
 // ---- occlusion (signals ao / so, T5): src/occlusion-entries.ts --------------------------
-registerOcclusionDenoisers({ register: registerDenoiser, perSignal, recurrentOptions, svgfOptions });
+registerOcclusionDenoisers({ register: registerDenoiser, perSignal, recurrentOptions, svgfOptions, svgfOptionKeys: SVGF_OPTION_KEYS });
 
 // ---- CAPTURE-FORMAT v1 signals (sh-diffuse, sh-specular, shadow-rgb): src/v1-entries.ts -------------
 registerV1Denoisers({ register: registerDenoiser, get: (id) => DENOISERS.get(id), svgfOptions, recurrentOptions, shadowOptions, shadowLightOf, svgfPinned: SVGF_PINNED });
 
 // ---- M7: SVGF with the SH payload (owner m7-sh) ----------------------------------------------
+const M7_KEYS = new Set(['m7.sharpen', 'm7.maxRatio', 'm7.fadeR', 'm7.detailPow']);
 function shOptions(st: Record<string, string>, defaults: SpecularSvgfOptions): SpecularSvgfOptions {
-  const o: SpecularSvgfOptions = { ...svgfOptions(st, defaults), payload: 'sh', resolve: 'fused' };
+  const bad = Object.keys(st).filter((k) => k.startsWith('m7.') && !M7_KEYS.has(k));
+  if (bad.length) throw new Error(`svgf-sh: unknown setting ${bad.join(', ')} (have ${[...M7_KEYS].join(', ')}; m7.guard / enc / ratio / lightSharp / detailStride / truncate were removed in phase 3)`);
+  const o: SpecularSvgfOptions = { ...svgfOptions(st, defaults, ['m7.']), payload: 'sh', resolve: 'fused' };
   if (st['m7.sharpen'] !== undefined) o.shSharpen = Number(st['m7.sharpen']);
-  if (st['m7.guard'] !== undefined) o.shGuard = Number(st['m7.guard']);
-  if (st['m7.enc'] !== undefined) o.shEncoding = st['m7.enc'] as SpecularSvgfOptions['shEncoding'];
-  if (st['m7.ratio'] !== undefined) o.shSpecularRatio = st['m7.ratio'] as SpecularSvgfOptions['shSpecularRatio'];
-  if (st['m7.lightSharp'] !== undefined) o.shLightSharpness = Number(st['m7.lightSharp']);
   if (st['m7.maxRatio'] !== undefined) o.shMaxRatio = Number(st['m7.maxRatio']);
   if (st['m7.fadeR'] !== undefined) o.shFadeRoughness = Number(st['m7.fadeR']);
   if (st['m7.detailPow'] !== undefined) o.shDetailNormalPower = Number(st['m7.detailPow']);   // review target 5
-  if (st['m7.detailStride'] !== undefined) o.shDetailNormalStride = Number(st['m7.detailStride']);
-  if (st['m7.truncate'] !== undefined) (o as { shPackTruncate?: boolean }).shPackTruncate = st['m7.truncate'] === '1';
   return o;
 }
 function svgfSh(defaults: SpecularSvgfOptions): DenoiserEntry['create'] {
@@ -470,4 +512,17 @@ registerDenoiser({
 registerDenoiser({
   id: 'svgf-sh-auto', description: "denoiser/realtime A-SVGF (antiLag 'auto'), SH payload (M7)", signals: ['sh-diffuse', 'sh-specular'],
   create: svgfSh({ antiLag: 'auto' }),
+});
+
+// ---- AMD GI-1.0 port (packages/denoiser-ffx Gi1Denoiser), diffuse only (denoiser shoot-out) ----
+registerDenoiser({
+  id: 'gi1', description: "@pmndrs/denoiser-ffx Gi1Denoiser (AMD GI-1.0 port), diffuse; port defaults (historyClamp 'neighbourhood'); settings gi1.historyClamp, gi1.probeSize", signals: ['diffuse'],
+  create: perSignal((device, _s, st) => new Gi1Denoiser(device, {
+    ...(st['gi1.historyClamp'] ? { historyClamp: st['gi1.historyClamp'] as 'neighbourhood' | 'none' } : {}),
+    ...(st['gi1.probeSize'] ? { probeSize: Number(st['gi1.probeSize']) } : {}),
+  }) as never),
+});
+registerDenoiser({
+  id: 'gi1-capsaicin', description: "Gi1Denoiser with Capsaicin's own history (historyClamp 'none')", signals: ['diffuse'],
+  create: perSignal((device) => new Gi1Denoiser(device, { historyClamp: 'none' }) as never),
 });

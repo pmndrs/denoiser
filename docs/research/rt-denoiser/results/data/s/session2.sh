@@ -1,4 +1,5 @@
 #!/bin/zsh
+# Predates the 2026-11-29 shadow option prune (tracks/s.md "Removed in phase 3"), removed settings: sh.antiLagHistory, sh.clampHistoryNoise, sh.debugStabilize; replays now stop with an error on them.
 # Track S phase 1, second GPU-lock hold: (1) capture the static wide-shot control (needs the local path.ts patch),
 # (2) replay it, (3) the 1080p cost bench (test bed, bench.mjs) and the timing-only probes (cost-hacks.py, reverted).
 R=/Users/dex/Developer/Denoiser-track-s

@@ -18,7 +18,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+import { chromePath } from '../../tools/rt-capture/lib/headless.mjs';
+
+const CHROME = chromePath(); // $CHROME, else the platform's default install
 const PORT = Number(process.env.PORT ?? 5220);
 const OUT = process.env.OUT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
 const scenario = process.argv[2] ?? 'shadows';
@@ -82,8 +84,7 @@ async function main() {
   const page = reflPage ? REFL_PAGES[reflPage] : scenario === 'ssr' ? 'index.html' : 'shadows.html';
   const url = `http://127.0.0.1:${PORT}/${page}?manual=1${scenario === 'ssr' && flags.has('--timing') ? '&timing=1' : ''}`;
   const chrome = spawn(CHROME, [
-    '--headless=new', '--no-sandbox', '--use-angle=metal', '--enable-unsafe-webgpu',
-    '--enable-features=Vulkan', '--window-size=1100,900', `--remote-debugging-port=${port}`,
+    '--headless=new', '--no-sandbox', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--enable-features=Vulkan'] : []), '--enable-unsafe-webgpu', '--window-size=1100,900', `--remote-debugging-port=${port}`,
     `--user-data-dir=${path.join(os.tmpdir(), `three-temporal-${Date.now()}`)}`, url,
   ], { stdio: 'ignore' });
   let ws;

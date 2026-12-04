@@ -398,3 +398,209 @@ lag-vs-calm point of F1. F3 adds ~1 day if recurrent stays.
 fixes · `92f42ae` first measurements + draft · this report's commit. Data: `results/data/r/*.json` (one per plan),
 scripts `rb-run.mjs`, `rb-metrics.py`, `rb-plans.py`, `rb-show.py`, `rb-lock.sh` (fair GPU queue). PNG frames were in
 scratch and are deleted.
+
+
+# Phase 2 build (2026-11-29)
+
+_Agent R (implementer, RULES §8; no NRD code, README, fork or port opened), branch `sprint/realtime`, shared checkout.
+Build list from TRACKS.md / issue #42. Every new behaviour is an option whose default leaves the output unchanged; F4 is
+a removal. All GPU runs under `tools/gpu-lock.sh`, NVIDIA RTX 3060 Laptop confirmed in every run.json / scorecard log._
+
+## Summary
+
+| item | result | commit |
+|---|---|---|
+| 1. F2 mirror handling | **landed as two options**, default off: `specularMinAlpha` (R-8 cap with α ≥ the floor; 0.001 = three's sampler) and `specularMirrorHistory` (minimum specular history where the cap is shorter, that extra history clipped to this frame's 3×3). Temporal WGSL unchanged at the defaults (232 variants). Neutral on G2–G5 (no mirror pixels there); not measurable on G1 here | d3e850c, 1e42caf |
+| 2. F4 remove `dropoutGuard` | **removed** (option, its three `tune` fields, review-bench row, README). No caller in den or pt. WGSL of every remaining recurrent temporal / history-fix variant unchanged (60 variants); replays before / after: see byte checks | 4ca50d8 |
+| 3. F1 starting values | `antiLagRobust` specular / SO defaults set to **antiLagTemporalNoise 1, antiLagPersistence 0.5** (were 0 / 0); `antiLagRobust` itself stays off. One scorecard run: specular calm −4…−17 % on G2 / G3 / G4, detail −0.2…−0.4 dB | bb7da05 |
+| 4. `recurrent` | kept as is (only F4 touched it). Recommendation for phase 3: **retire it**, after one G1 check (below) | – |
+
+## Options (new or changed)
+
+| option | default | what it does |
+|---|---|---|
+| `specularMinAlpha` (SVGF, specular only, radiance payload) | 0 | the R-8 history cap uses α = max(r², this). At 0 a roughness-0 pixel keeps 1 frame of history whatever the motion (§4.3: three's GGX sampler clamps α ≥ 0.001, so "roughness 0" is a small lobe, not a mirror). At 0.001 a still mirror can keep ~18 frames (cap = 1 + θ_L(0.001) / 1e-4). Exact no-op wherever r² ≥ the floor. Not applied to the à-trous weights (a mirror keeps its ~0 px spatial radius; tune list) |
+| `specularMirrorHistory` (same) | 1 = off | n = min(n_prev + 1, max(cap, this)); where that exceeds the R-8 cap, the reprojected history is clipped per channel to this frame's 3×3 input mean ± 1σ (`MIRROR_CLIP_GAMMA`; Karis 2014, Salvi 2016); elsewhere nothing changes. Both temporal bodies (surface, and the `reflectionReprojection` / `reflectionHitTest` variant) |
+| `antiLagTemporalNoise` (D's, per signal) | −1 → **1 for specular / SO now** (was 0) | only with `antiLagRobust: true` |
+| `antiLagPersistence` (D's, per signal) | −1 → **0.5 for specular / SO now** (was 0) | only with `antiLagRobust: true`. Half, not D's 1: a moving highlight enters new 3×3 strata every frame, and full persistence would delay every reaction to it by a frame |
+| `dropoutGuard` (recurrent) | – | **removed**, with `tune.dropoutLo / dropoutHi / dropoutParts` |
+
+Bench toggles: review-bench rows `svgf.specularMinAlpha`, `svgf.specularMirrorHistory` (appended); the
+`recurrent.dropoutGuard` row removed (F4 is a removal, as the brief says). The reflection bench (`reflect-bench.html`,
+G1) has a folder "ours: SVGF mirrors" with both F2 options (a change rebuilds the graph). Replay settings:
+`specularMinAlpha=…`, `specularMirrorHistory=…` (`s.` prefix for one signal of a joint replay). The package README
+documents both, and now also `reflectionReprojection` / `reflectionHitTest`, which were missing.
+
+Note for D / the review bench: D's rows `svgf.antiLagTemporalNoise` / `svgf.antiLagPersistence` still label −1 as
+"1 diffuse / AO, 0 specular"; for specular it is now 1 / 0.5 (the registry is append-only, so I left D's rows alone).
+
+## Measurements
+
+### What the captures here can show
+
+No golden capture on this machine has a pixel with r < 0.0316 (α < 0.001): G2, G3, G4, G5 all 0 % (frame-0 roughness
+histograms; glossy 0.03–0.2: G2 31 %, G4 17 %, G3 9 %, G5 0.6 %). synthetic-plane's r < 0.001 pixels are background
+(output and reference 0). So `specularMinAlpha` is a no-op on every capture here; it acts only on G1
+(`reflect-bench.html`, live). The reflect-bench runner (`rb-run.mjs`) is Mac-only (Chrome path, ANGLE Metal, a numpy
+scorer; no numpy here) and the bench loads its model from a three.js checkout that isn't on this machine: **G1 was not
+run** (narrowed scope, rule 7). `specularMirrorHistory` acts on glossy pixels under motion, which G2–G4 have.
+
+### Byte checks (short replays in C:\dev\sprint-work\r, deleted afterwards)
+
+```sh
+tools/gpu-lock.sh "R f2-smoke" timeout 600 docs/research/rt-denoiser/results/data/r/p2-replay.sh 12 golden-G2-occluder \
+  'base=svgf-auto;specular' 'a001=svgf-auto;specular;specularMinAlpha=0.001' \
+  'm8=svgf-auto;specular;specularMirrorHistory=8' 'm8a=svgf-auto;specular;specularMirrorHistory=8&specularMinAlpha=0.001&reflectionReprojection=virtual'
+node docs/research/rt-denoiser/results/data/r/p2-cmp.mjs golden-G2-occluder base a001
+```
+
+- F2 defaults: temporal-pass WGSL text identical to HEAD over 232 variants (kinds × reflection / hit test / fallback /
+  normal test / geometric normal / lamScale, plus the SH temporal pass). The option text adds the floor, the clip and
+  `max(capR, 8)` on the specular signal only.
+- `specularMinAlpha=0.001` on G2 (no α < 0.001 pixels): **12 / 12 frames byte-identical** to the default, as it must be;
+  synthetic-plane 8 / 8 identical. `specularMirrorHistory=8`: 12 / 12 frames differ (the variant compiles and runs, in
+  the surface body and the `reflectionReprojection: 'virtual'` body).
+- F4: recurrent WGSL (temporal pass over kinds × normalCos × relative × virtualHitTest; history fix 'mips' / 'spatial')
+  identical before / after (60 variants). Replay `recurrent` (diffuse + specular), 12 frames of golden-G2-occluder and
+  golden-G5-turntable, 8 of synthetic-plane, before (`recA`, working tree before the F4 edit) and after (`recB`, with
+  it): **64 / 64 output files byte-identical** (G2 24, G5 24, synthetic-plane 16; diffuse and specular), NVIDIA adapter
+  in every run.json.
+  `p2-replay.sh 12 golden-G2-occluder,golden-G5-turntable,synthetic-plane 'recA=recurrent;diffuse,specular'` (then
+  `recB`), `p2-cmp.mjs <capture> recA recB`.
+
+### F2: one scorecard run (specular of the four fast golden captures, 48 frames)
+
+```sh
+tools/gpu-lock.sh "R scorecard F2" timeout 600 node tools/scorecard/run.mjs --fast --captures C:/dev/nrd-reference/captures \
+  --scenes-file docs/research/rt-denoiser/results/data/r/p2-scenes.json --rows-file docs/research/rt-denoiser/results/data/r/p2-rows-f2.json \
+  --rows raw,ours,f2 --tag r-f2 --out C:/dev/sprint-work/r/sc-f2        # 5.6 min
+```
+
+`p2-scenes.json` = the fast golden scenes with the specular signal only (scenes.json scores specular on G2 / G5 only),
+and "ours" = `svgf-auto`, the package defaults (scenes.json's "ours" is the pinned `svgf` id: antiLag off, normalTest
+'center', f16Rounding 'store'; D reported the same). Row f2 = `specularMinAlpha=0.001&specularMirrorHistory=8`. Full
+tables: `results/data/r/p2-scorecard-f2.md`.
+
+| scene (specular) | calm k=8 (smooth · dense · moving), ours → f2 | disocc k=1 | FLIP | PSNR | lag | bias |
+|---|---|---|---|---|---|---|
+| G2 occluder (still camera) | 0.0020 · 0.0093 · 0.0511 → 0.0020 · 0.0093 · 0.0512 | 0.0083 → 0.0086 | 0.0243 → 0.0243 | 45.47 → 45.49 | 3 → 3 | +0.01 → +0.01 |
+| G3 orbit | 0.0006 · 0.0028 · 0.0269 → 0.0006 · 0.0028 · 0.0266 | 0.0010 → 0.0010 | 0.0375 → 0.0375 | 50.19 → 50.18 | 0 → 0 | −0.16 → −0.16 |
+| G4 pan + light on | 0.0130 · 0.0090 · 0.0390 → 0.0130 · 0.0089 · 0.0391 | 0.0035 → 0.0034 | 0.0626 → 0.0629 | 42.85 → 42.81 | light 12 → 12 | +0.31 → +0.13 |
+| G5 turntable | 0.0022 · 0.0094 · 0.0731 → 0.0022 · 0.0093 · 0.0730 | 0.0041 → 0.0041 | 0.0361 → 0.0361 | 49.23 → 49.21 | 16 → 17 | −0.08 → −0.08 |
+
+Reading: **neutral where it can act here** (glossy pixels under motion: within ±1 % on every number; G4 bias +0.31 →
++0.13; G5 start lag +1 frame). That is the clip doing its job: the extra history does not trail. What F2 is for (mirrors
+at r 0 on G1, where SVGF = raw; phase 1 measured the unclamped "cap + 8 frames" patch at table σ 0.47 → 0.43 and Ben
+traced 0.28 → 0.25 = FFX) is **not measured in phase 2**. Cost not measured (no idle GPU tonight; the clip adds 9 loads
+per pixel only where the floor extends the history, the α floor is one `max`).
+
+### F1: one scorecard run (same scenes)
+
+```sh
+tools/gpu-lock.sh "R scorecard F1" timeout 600 node tools/scorecard/run.mjs --fast --captures C:/dev/nrd-reference/captures \
+  --scenes-file docs/research/rt-denoiser/results/data/r/p2-scenes.json --rows-file docs/research/rt-denoiser/results/data/r/p2-rows-f1.json \
+  --rows raw,ours,f1 --tag r-f1 --out C:/dev/sprint-work/r/sc-f1        # 4.6 min
+```
+
+Row f1 = `svgf-auto?antiLagRobust=1` with the new specular defaults (temporal 1, persistence 0.5). Tables:
+`results/data/r/p2-scorecard-f1.md`.
+
+| scene (specular) | calm k=8 (smooth · dense · moving), ours → f1 | disocc k=1 | moving pops k=1 | FLIP | PSNR | lag | bias |
+|---|---|---|---|---|---|---|---|
+| G2 occluder | 0.0020 · 0.0093 · 0.0511 → **0.0017 · 0.0083 · 0.0458** (−15 · −11 · −10 %) | 0.0083 → 0.0069 | 9.5 → 6.4 % | 0.0243 → 0.0244 | 45.47 → 45.31 | 3 → 3 | +0.01 → +0.03 |
+| G3 orbit | 0.0006 · 0.0028 · 0.0269 → **0.0005 · 0.0027 · 0.0258** (−17 · −4 · −4 %) | 0.0010 → 0.0011 | 1.6 → 1.3 % | 0.0375 → 0.0379 (+1 %) | 50.19 → 49.99 | 0 → 0 | −0.16 → −0.15 |
+| G4 pan + light on | 0.0130 · 0.0090 · 0.0390 → **0.0121 · 0.0087 · 0.0350** (−7 · −3 · −10 %) | 0.0035 → 0.0031 | 0.8 → 0.7 % | 0.0626 → 0.0640 (+2 %) | 42.85 → 42.46 | light 12 → **11** | +0.31 → +0.30 |
+| G5 turntable | 0.0022 · 0.0094 · 0.0731 → 0.0023 · 0.0093 · 0.0728 (≈ 0) | 0.0041 → 0.0040 | 2.8 → 2.6 % | 0.0361 → 0.0365 (+1 %) | 49.23 → 49.02 | 16 → 16 | −0.08 → −0.08 |
+
+Reading: specular gets calmer where the anti-lag fired on noise (G2's moving occluder −10…−15 % and a third fewer
+pops; G4 moving −10 %), lag does not get worse (G4's light switch clears a frame sooner), bias is unchanged, but detail
+drops a little everywhere (FLIP +1…+2 %, PSNR −0.2…−0.4 dB): a longer history on noisy GGX is a little softer against
+a 4096-spp reference. G5 (mostly r 0.2–0.5, histories already long) does not move. Phase 1 found the specular anti-lag's
+false triggers to be the main cause of SVGF's short history on rough metal (§4.4: anti-lag off + α 1/32 closed the whole
+crop gap to FFX); these values take only part of that step.
+
+## Tune list (phase 3; no sweeps were run)
+
+| parameter | now | range to try | number it should move (and the price) |
+|---|---|---|---|
+| `antiLagTemporalNoise` (specular / SO) | 1 with robust on | 0.5–2 | G1 crop σ ↓ (target ≤ FFX: 0.47 FSR3, 0.58 no resolver); G2 calm k=8 (−15 % at 1). Price: FLIP / PSNR (G4 −0.4 dB at 1), lag under motion (G1 orbit RMSE: phase 1 SVGF-D 10.4 … SVGF-C 12.1) |
+| `antiLagPersistence` (specular / SO) | 0.5 with robust on | 0–1 | G2 moving pops (9.5 → 6.4 % at 0.5); price: moving highlights and reflected objects trail one frame more at 1 (G1 orbit flicker, `rm-*` paths) |
+| `antiLagNoiseFloor` (specular) | 1 | 1–3 with robust on | G1 body σ (phase 1: 3 = SVGF-D); G4 light lag |
+| `temporalAlpha` α_min for specular (D3) | 0.1 | 1/32–0.05 with robust on | G1 crop σ (phase 1: with anti-lag off, α 1/32 is the whole SVGF gap); price: lag under motion |
+| SO with the specular robust values | 1 / 0.5 (inherited, unmeasured) | 0–1 | SO calm / lag on G3 / G4 (`occlusion-svgf-auto` with `antiLagRobust=1`) |
+| `specularMinAlpha` | 0 (off) | 0.001 (three); 0.0005–0.004 | G1 mirror table σ and Ben traced σ (phase 1 analogue: 0.47 → 0.43, 0.28 → 0.25); no effect on G2–G5 |
+| `specularMirrorHistory` | 1 (off) | 4–8 | G1 Ben hybrid (SSR) table σ (target ≤ FFX 0.59 FSR3 / 1.58 no resolver; phase 1 unclamped floor 0.77); G1 orbit flicker; run the `rm-*` paths first |
+| `MIRROR_CLIP_GAMMA` (constant) | 1 σ | 0.75–2 | as above: wider keeps more history through SSR flips (calmer, more trailing) |
+| F2 floor in the à-trous weights | not applied | α_min in `wSpec`'s radius / the lobe cutoff | G1 mirror table σ (a 0.3–2 px blur on mirrors; FFX has no prefilter on mirrors either) |
+
+## `recurrent`: recommendation for phase 3
+
+**Retire it**, conditional on one G1 run that phase 3 needs anyway: SVGF with F2 (`specularMinAlpha: 0.001`,
+`specularMirrorHistory: 8`) on Ben's hybrid (SSR) table at or below FFX (0.59 with FSR3 1.5×, 1.58 without). If SVGF
+misses that, the one thing worth keeping from recurrent is its confidence-checked virtual history on mirrors, and SVGF
+already has the parts (`reflectionReprojection: 'virtual'` + `reflectionHitTest`): port the confidence there rather
+than keep a second filter.
+
+Evidence:
+- It never won outright: the M2 go / no-go was "no-go, loses to SVGF on every signal" (STOCKTAKE); on G1 (§4.7) SVGF-C
+  is calmer than recurrent on the traced image with and without FSR3 (0.445 vs 0.557; 0.538 vs 1.078) and unbiased,
+  while recurrent's best mirror variant (rec-D) is −4.7 levels on the camera body.
+- Its one lead, mirrors under SSR flips (rec-D 0.369 vs FFX 0.395 on Ben hybrid), came from two changes (a surface
+  history floor of 7 frames and the detector floor at every roughness): a minimum mirror history behind a current-frame
+  check, which is what F2 now gives SVGF (floor + 3×3 clip).
+- Fixing recurrent fully is F3 (C-10 window, detector floor, blur-radius floor) plus a bias fix for C-10 off: about a
+  day more, and it would still be a second filter to tune in phase 3 for every signal.
+- Size: `recurrent.ts` + `shaders/recurrent.ts` ≈ 2,150 lines and ~40 options / tune fields after F4; its memory lead
+  is ~20 B/px (104 vs 124 B/px joint) and its cost lead ~0.25 ms specular at 1080p (phase 1, M5 Pro: 1.47 vs 1.73 ms).
+- Retiring it also retires `OcclusionDenoiser`'s `filter: 'recurrent'` mode (D's file) and the replay ids `recurrent*`;
+  nothing in the pt repo uses them (checked).
+
+## Risks
+
+- **F2 is unmeasured where it matters** (G1 mirrors). The floor is an exact no-op elsewhere, so it can't regress G2–G5;
+  `specularMirrorHistory` is neutral on G2–G4 but has not run on the 12 `rm-*` reflection paths (turning and convex
+  mirrors are where the dropout guard lost 1.5 dB: LESSONS "Dropout guard"). Run them before any default change.
+- The clip box is this frame's raw 3×3: on very noisy glossy input it is wide (keeps trails), on clean mirrors tight
+  (pulls toward the 3×3, a slight blur at reflected edges: LESSONS, recurrent-spec). γ is on the tune list.
+- F1's values change SO too when `antiLagRobust` is on (SO is a specular-kind signal); unmeasured on SO.
+- The dropoutGuard removal drops one measured workbench win with hit-distance-0 fills (the README had it: flicker
+  2.51 → 1.03 on three's SSR without local probes); the G1 bench fills misses with 100, where it did nothing (§4.9). If an
+  app passes 0 for misses and shows SSR mirror flicker, `specularMirrorHistory` is the replacement to try.
+- Shared checkout: c162c3b (D) swept my uncommitted `svgf.ts` hunk once; bdd4860 took it back out. After that I committed
+  each item as soon as it type-checked, after checking `git diff` of every shared file.
+
+## What I need from other tracks
+
+- **Tooling:** a G1 capture or a Windows port of the reflect-bench runner (`rb-run.mjs`: Chrome path / ANGLE backend;
+  `rb-metrics.py` needs numpy), and a three.js examples checkout for the bench model. Also: scenes.json's "ours" maps to
+  the pinned `svgf` id, not the package defaults (`svgf-auto`).
+- **D:** relabel the −1 value of `svgf.antiLagTemporalNoise` / `svgf.antiLagPersistence` in the review registry
+  (specular is now 1 / 0.5).
+- **Phase 3:** the G1 run above decides recurrent; the `rm-*` paths before any F2 default.
+
+## Commits (sprint/realtime, not pushed)
+
+`d3e850c` F2 options, bench rows, README, provenance, R's scripts · `1e42caf` F2 replay settings · `bb7da05` F1 values ·
+`4ca50d8` F4 removal · this report. Data: `results/data/r/p2-*` (replay / compare scripts, scenes and rows files, the two
+scorecard tables). Replay outputs and scorecard work dirs were under `C:\dev\sprint-work\r` and are deleted.
+
+# Phase 3 (2026-11-29, agent P3-DR): what changed for specular
+
+Full report: [tracks/d.md "Phase 3"](d.md). For reflections:
+
+- **New default:** `antiLagRobust` is on where it can run, and specular's per-signal values are temporal 0, persistence
+  **0.15** (R's starting values 1 / 0.5 failed rule 9: −0.28 dB pooled). On G2 / G4 specular is 3–5 % calmer (k=8,
+  every region), FLIP ≤ +1 %, −0.075 dB pooled, lag and bias unchanged. The temporal part alone (0.5, persistence 0)
+  moved nothing measurable; persistence 0.25 / 0.5 cost 0.13 / 0.28 dB. SO (specular-kind) would take the same values
+  when asked, but `OcclusionDenoiser` keeps `antiLagRobust` off by default (SO unmeasured: no SO reference here).
+- **`stabilize` stays off for specular:** much calmer (G2 −23…−37 %) but −0.9…−1.0 dB pooled and FLIP +5…+7 % at every
+  value tried (α 0.2 / 0.3, clip 0.75 / 0.5). It is per signal now: a joint pipeline stabilizes diffuse only and stays
+  one pipeline.
+- **Target status** (TRACKS.md: calm ≤ FFX on G1, bias within 1 level, lag no worse): not measurable here (no G1 capture,
+  no `rm-*` capture on this machine). On the golden captures FFX is still calmer (G2 k=8 moving 0.0271 vs ours
+  0.0496, G4 0.0187 vs 0.0377) while ours keeps far more detail (FLIP 0.024 vs 0.036 on G2, 0.063 vs 0.098 on G4) and
+  bias (G4: +0.31 vs −2.28 levels); see d.md's final table.
+- `specularMinAlpha` / `specularMirrorHistory` unchanged (off, unmeasured on mirrors). The `recurrent` filter is
+  untouched; the retire decision and its G1 check are open (d.md "Open items").
+- Removed options that touched specular: `specularNormalWeight` ('lobe' only), `shSpecularRatio` / `shLightSharpness`
+  (SH specular resolve fixed at 'sg', 2), `antiLagVersion` (v1 gradient passes).

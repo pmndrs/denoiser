@@ -5,23 +5,22 @@
 //   [gradient_create, gradient_atrous_0..G-1]   (antiLag only, 1/3 resolution)
 //   temporal      input + history -> accum[cur] (rgb, n), moments[cur]
 //   variance      accum, moments -> ping (rgb, standard deviation)
-//   atrous_0..K-1 ping <-> pong; iteration 0 also writes hist (feedback);
+//   atrous_0..K-1 ping <-> pong;
 //                 the last writes the output (optionally remodulated)
 import type { PassTimer } from './common';
-import { makeBindGroup, makeLayout, makePipeline, runPass, storageTex, type Res } from './gpu';
+import { beginSharedPass, endSharedPass, makeBindGroup, makeLayout, makePipeline, runPass, storageTex, type Res } from './gpu';
 import type { GuidePass } from './guides';
 import type { PassDef } from './shaders/bindings';
 import {
-  GRADIENT_DOWNSAMPLE, gradientAtrousPass, gradientAtrousPassV2, gradientCreatePass, gradientCreatePassV2, gradientLambdaPass, gradientLambdaPassV2,
-  type GradientVariant,
+  GRADIENT_DOWNSAMPLE, GRADIENT_ITERATIONS, gradientAtrousLambdaPassV2, gradientAtrousPairPassV2, gradientAtrousPassV2,
+  gradientCreatePassV2, gradientLambdaPassV2, type GradientVariant,
 } from './shaders/gradient';
 import { gradientCreatePassSh } from './shaders/sh-gradient';
-import { SH_PACK_NEAREST, SH_PACK_TRUNCATE, type ShEncoding } from './shaders/sh';
 import { withF16Rounding, type F16Rounding } from './f16';
 import { atrousPassSh, P_SH_OFFSET, temporalPassSh, variancePassSh, type ShInputForm, type ShResolve } from './shaders/svgf-sh';
 import {
-  atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_SPEC_NORMAL_POWER, P_VAR_OF_MEAN,
-  PARAMS_SIZE, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
+  atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_VAR_OF_MEAN,
+  PARAMS_SIZE, despikePass, guideSpreadPass, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
 } from './shaders/svgf';
 
 /** SVGF / A-SVGF settings shared by every signal. All optional. */
@@ -33,8 +32,6 @@ export interface SvgfOptions {
    * paper), 0.1 when `antiLag` is on (A-SVGF paper).
    */
   temporalAlpha?: number;
-  /** Minimum blend weight for the luminance moments. Default = temporalAlpha. */
-  momentsAlpha?: number;
   /** History length cap in frames, incl. the current one. Default 64 (A-SVGF code). */
   maxHistory?: number;
   /** History resampling when the 2x2 footprint is valid. Default 'bilinear' (SPEC C-8 for svgf: its history is already the smooth a-trous output; Catmull-Rom measured +0.03-0.07 dB, slightly more flicker). */
@@ -47,12 +44,6 @@ export interface SvgfOptions {
   atrousIterations?: number;
   /** A-trous kernel: SVGF's 5x5 B3 spline or A-SVGF's 3x3 box (sec. 4: negligible loss, much cheaper; on our dev scene equal or better). Default '3x3'. */
   kernel?: '5x5' | '3x3';
-  /**
-   * Feed a-trous iteration 0 back as next frame's color history (SVGF paper's choice).
-   * Default false: on the test bed feedback compounds spatial blur (results/M1.md §4: off
-   * wins on all 7 paths, +0.6…+2.6 dB diffuse, and is cheaper).
-   */
-  feedback?: boolean;
   /** Edge-stopping parameters (SVGF eq. 3-5). Defaults 1, 128, 4. */
   sigmaDepth?: number;
   sigmaNormal?: number;
@@ -66,8 +57,6 @@ export interface SvgfOptions {
   luminanceVariance?: 'sample' | 'mean';
   /** Frames over which variance ramps from the spatial to the temporal estimate. Default 4. */
   varianceRampFrames?: number;
-  /** Spatial variance boost for young history: x (1 + boost (1 - n / rampFrames)). Default 3 (A-SVGF code). */
-  spatialVarianceBoost?: number;
   /**
    * Largest radius of the young-history spatial variance estimate (SVGF: 3 = 7x7 when
    * n < 2, else 5x5). Default (-1): 3, but 1 (3x3) for specular with anti-lag v2, whose
@@ -76,21 +65,8 @@ export interface SvgfOptions {
    */
   spatialVarianceRadius?: number;
   /**
-   * Target 1 candidate (results/T1-recovery.md; our design, default 0 = off): in the young-history spatial
-   * estimate (history < varianceRampFrames), weight each neighbour also by its own history length, capped at
-   * this many frames, so pixels next to valid history (narrow disocclusions) borrow mostly from it. Resets
-   * (every pixel at n = 1) are unaffected. Off = today's estimate, bit-identical.
-   */
-  spatialHistoryWeight?: number;
-  /**
-   * Target 1 candidate (results/T1-recovery.md; our design, default 1 = off): luminance edge-stopping strength
-   * for young pixels in the a-trous passes, ramping linearly to 1 over varianceRampFrames frames of history.
-   * 0 = no luminance weight on a pixel's first frame. 1 = today's filter, bit-identical.
-   */
-  youngLuminanceWeight?: number;
-  /**
    * Target 1 (results/T1-recovery.md, E1b; our design): exponent of the normal
-   * edge-stopping weight (the power form: diffuse, or specularNormalWeight 'power') for a pixel's first frame,
+   * edge-stopping weight (the power form, diffuse-kind signals) for a pixel's first frame,
    * ramping geometrically to sigmaNormal over varianceRampFrames frames. A low value (e.g. 8-16) lets young
    * pixels on curved surfaces average over the full a-trous footprint (with 128 a sphere stops it within a few
    * pixels), while creases (n.n' <= 0) still stop. Removes the post-reset blotches. Default 16 for the radiance
@@ -108,22 +84,15 @@ export interface SvgfOptions {
   antiLag?: 'off' | 'auto' | 'gradient';
   /**
    * 'auto' anti-lag: gradient noise floor in standard deviations. Default (-1 = per signal):
-   * 2 for diffuse (static regions keep long histories), 1 for specular (stays sensitive to
-   * view-dependent drift: +0.11 dB pooled on the test bed); 2 for both with antiLagVersion 1.
+   * 8 for diffuse with payload 'radiance' (since 2026-12-01, Dennis; results/JITTER-NATIVE-BENCH.md "Smaller flashes":
+   * at 2 a single bright sample of a path-traced input read as a light change and a patch flashed; a lamp switch is
+   * not slower at 8, a 16-frame fade lags half a frame more), 2 for diffuse with payload 'sh' and for
+   * OcclusionDenoiser's AO (unmeasured there), 1 for specular (stays sensitive to view-dependent drift: +0.11 dB pooled
+   * on the test bed).
    */
   antiLagNoiseFloor?: number;
-  /**
-   * Anti-lag implementation. 2 (default): gradient samples per stratum from one
-   * reprojection, packed f16 reconstruction, and a noise floor from the composite
-   * reconstruction kernel (v1 underestimated the noise ~4.5x, so static regions never
-   * kept more than ~13 frames of history). 1: the M1 passes (results/M1.md §4), for
-   * comparisons.
-   */
-  antiLagVersion?: 1 | 2;
   /** Anti-lag: neighbourhood (in strata) for the max over lambda. Default 1 (3x3, A-SVGF). */
   antiLagRadius?: number;
-  /** Anti-lag: a-trous iterations of the gradient reconstruction. Default 4 (5 with antiLagVersion 1, as A-SVGF). */
-  gradientIterations?: number;
   /**
    * 'auto' anti-lag (v2) also detects colour changes (review target 3, results/T3-light-changes.md): the stratum's YCoCg
    * chroma change goes through the same reconstruction, and lambda takes the larger of the luminance and chroma terms.
@@ -143,22 +112,45 @@ export interface SvgfOptions {
    */
   antiLagGain?: number;
   /**
+   * Noise-robust anti-lag (track D phase 2, item D2; our design, tracks/d.md §5.2 and "Phase 2 build"). On still views of
+   * heavy-tailed GI (sun through gaps: single samples many times the mean) 'auto' anti-lag fires on noise on 40-70 % of
+   * pixel-frames and keeps histories short. With this on, two per-signal parts (antiLagTemporalNoise, antiLagPersistence)
+   * make the gradient ignore noise spikes. Default per signal (robustOnOf): on for specular where it can run (antiLag
+   * 'auto' v2, payload 'radiance'; persistence 0.15, 3-5 % calmer under a moving occluder and a pan for -0.08 dB pooled,
+   * phase 3), off for diffuse (phase 3 turned it on, 2026-11-29 turned it off again: its temporal noise 0.25 kept the
+   * old light for one more frame after a lamp switch on a 1-spp path-traced capture, lag 10 -> 19 frames; tracks/d.md
+   * "Phase 3 correction"). `true` turns it on for every signal with the phase-3 values below (diffuse: the history's
+   * noise at 0.25, a few % calmer on still and orbiting Sponza). OcclusionDenoiser keeps it off unless asked. Per
+   * signal: in a joint pipeline a signal without it runs the plain anti-lag. +8 B per 3x3 stratum per signal with
+   * persistence.
+   */
+  antiLagRobust?: boolean;
+  /**
+   * antiLagRobust: noise floor from the pixel's temporal luminance variance (its history moments) as well as from this
+   * frame's 9 samples: per-sample variance = max(spatial, this x temporal). 0 = spatial only. Per signal. Default (-1)
+   * since phase 3: 0.25 for diffuse and AO (a few % calmer on G3, nothing elsewhere), 0 for specular and SO (0.5 moved
+   * nothing measurable); was 1 (tracks/d.md "Phase 3").
+   */
+  antiLagTemporalNoise?: number;
+  /**
+   * antiLagRobust: how much a stratum's change must persist: its term becomes min(t, max(t_prev, (1 - this) t)), t_prev
+   * the same stratum's term last frame. 1 = a change counts only from its second frame (one frame later reaction to
+   * real changes), 0 = off. Per signal. Default (-1) since phase 3: 0 for diffuse and AO (0.5 cost 0.6 dB on the G4
+   * light switch), 0.15 for specular and SO (0.25 / 0.5 cost 0.13 / 0.28 dB pooled); was 1 / 0.5 (tracks/d.md "Phase 3").
+   */
+  antiLagPersistence?: number;
+  /**
    * Multiply the result by the demodulation factor (`inputs.demodulation`, or
    * `guides.albedo` for diffuse). Default false: output stays demodulated,
-   * like the input (CAPTURE-FORMAT).
+   * like the input (CAPTURE-FORMAT). With it set, diffuse `stabilize` is off by default, and asking for both throws.
    */
   remodulate?: boolean;
-  /** Per-pass GPU timestamps into `gpuTimings` when supported. Default true. */
-  timestamps?: boolean;
   /**
-   * SPEC §12 item 4 (c) / §10.2: the last à-trous iteration writes into the ping-pong texture it would otherwise hand
-   * on, and that texture is the output (no separate output texture: -8 B/px per signal). Same values; the output is
-   * valid until the next dispatch / configure / dispose, as documented for every output (the recurrent filter's
-   * already lives in its rotating buffers). Default true for payload 'radiance' since results/SVGF-COST.md (Dennis, SPEC
-   * §12 item 4 (c): adopt if it measures clean: byte-identical output, same cost); 'sh' can't alias. OcclusionDenoiser
-   * keeps false. Structural.
+   * Per-pass GPU timestamps into `gpuTimings` when supported (a profiling aid). Default false since track D's D5
+   * (tracks/d.md, Phase 2): without them all of a frame's dispatches share one compute pass, which saves host and
+   * driver work per frame; the output is the same either way. Set true to read per-pass GPU times.
    */
-  outputAliasing?: boolean;
+  timestamps?: boolean;
   /**
    * What is filtered (SPEC v0.3 §8.5, M7). 'radiance' (default): one rgb value per pixel.
    * 'sh': a directional payload, L1 SH of the luma + chroma (YCoCg, 6 channels in one
@@ -183,16 +175,6 @@ export interface SvgfOptions {
    */
   shDetailNormalPower?: number;
   /**
-   * SH, with shDetailNormalPower (review target 5): the detail-normal weight applies only in a-trous iterations whose
-   * stride is at least this many pixels (1, default: every iteration and the young-history variance estimate; 4: the
-   * wide iterations only, where the footprint spans whole bumps).
-   */
-  shDetailNormalStride?: number;
-  /** SH: per-sample encoding (SPEC M7-2). Default 'normal-exact' (exact at the sampling normal); 'textbook' is the cosine-sampled projection with a 0.1 cosine floor. Structural. */
-  shEncoding?: ShEncoding;
-  /** SH: ringing guard k on |b| relative to Y at the guide normal (SPEC M7-8). Default 1. */
-  shGuard?: number;
-  /**
    * SH: sharpening s in [0, 1] of the fused diffuse resolve (SPEC M7-9). Default 1 since review target 5 (bump
    * contrast +0.06…+0.08, FLIP −0.1…−1.9 %, rule 9 passed; results/T5-normal-detail.md); was 0.75 (results/M7.md).
    */
@@ -203,8 +185,6 @@ export interface SvgfOptions {
    * Default 'f16'. Structural.
    */
   shPingPacking?: 'f16' | 'u8';
-  /** @internal Test only: f16 packing rounds toward zero (as rgba16float stores do on Metal), for the plain-vs-SH regression. */
-  shPackTruncate?: boolean;
   /**
    * Rounding of values written to the rgba16float textures (history, à-trous ping-pong, output): 'nearest' rounds to
    * nearest-even before every store (src/f16.ts), 'store' leaves it to the platform (Metal truncates toward zero: every
@@ -260,30 +240,81 @@ export interface SvgfOptions {
    */
   antiLagHistoryScale?: boolean;
   /**
-   * Track D phase-1 experiment (tracks/d.md, our design after Karis 2014 / Salvi 2016): a temporal stabilization pass on
-   * the filtered output (reprojected previous output, variance-clipped to this frame's 3x3, blended with
-   * max(stabilizeAlpha, 1 / n), flushed by the anti-lag lambda). Default false (pipeline unchanged). Payload 'radiance'
-   * without remodulate only. Structural.
+   * Candidate for issue #51 (jitter edges; results/JITTER-NATIVE-BENCH.md): young pixels read a spatially filtered
+   * history. A-trous iteration 0 also writes next frame's colour history: its own output for a pixel with history
+   * length 1, blended linearly to the unfiltered accumulation at this many frames. Settled pixels keep the unfiltered
+   * history (the paper's full feedback compounds blur: results/M1.md section 4). The anti-lag still compares against
+   * the unfiltered accumulation. Per signal, payload 'radiance' only; costs one rgba16float texture. Default 0 (off).
+   */
+  youngHistoryFeedback?: number;
+  /**
+   * Candidate for issue #51 (jitter edges; our design, results/JITTER-NATIVE-BENCH.md): the history test knows about
+   * sub-pixel jitter. A history tap that is not on this pixel's surface is kept when a 3x3 neighbour of the pixel shows
+   * that surface this frame, so an edge pixel whose sample moved to the other surface keeps its history (a blend of
+   * both surfaces, as the pixel area holds) instead of restarting. Under motion edges can bleed by up to a pixel.
+   * Payload 'radiance' only. Default false.
+   */
+  jitterHistory?: boolean;
+  /**
+   * Limit on single-sample spikes of the input (our design; results/JITTER-NATIVE-BENCH.md, "Flashes"): a sample whose
+   * luminance exceeds the local mean by more than this many standard deviations is scaled down to that limit before the
+   * anti-lag gradient and the temporal pass read it. Mean and deviation are the larger of what the history has seen at that
+   * spot and this frame's 5x5 neighbourhood. Without it one rare bright path at 1 spp flashes a whole surface for a frame
+   * or two. Lower = calmer, and darker where light arrives in rare bright samples. Try 8. Per signal, payload 'radiance'
+   * only; one pass and one rgba16float texture per clamped signal (+0.3 ms at 1080p on an RTX 3060 Laptop). Default
+   * (-1 = per signal, since 2026-12-01, Dennis): 16 for diffuse with payload 'radiance' (clampOf), 0 (off) for specular,
+   * the SH payload and OcclusionDenoiser. 0 = off.
+   */
+  fireflyClamp?: number;
+  /**
+   * For input traced with a per-frame camera jitter (issue #51, our design; results/JITTER-NATIVE-BENCH.md). Where the
+   * guides disagree inside a pixel's 3x3 neighbourhood (a silhouette, or geometry finer than a pixel) they change surface
+   * every frame under jitter, the history test restarts the pixel every frame and the output boils over whole regions of
+   * detailed geometry. With this on, such pixels keep their history without the plane / normal test, the anti-lag
+   * response is scaled down there (a jitter switch is not a lighting change) and the blend floors (temporalAlpha,
+   * stabilizeAlpha) are scaled by `jitterGuidesAlpha`, so they average over the jitter cycle. Pixels on one surface are
+   * untouched. Cost: under slow motion history can bleed across a silhouette by about a pixel (it fades out by
+   * `jitterGuidesMotion` pixels per frame), and lighting changes arrive later on detailed geometry. Payload 'radiance' only. Default false.
+   */
+  jitterGuides?: boolean;
+  /** jitterGuides: factor on the blend floors where the guides disagree (1 = unchanged). Default 0.3. */
+  jitterGuidesAlpha?: number;
+  /**
+   * jitterGuides: image motion (pixels per frame) at which the history and blend changes are fully off again; they fade
+   * from a third of it. A moving silhouette's disocclusion cannot be told from a jitter switch at the pixels next to it,
+   * so under faster motion the plain test is the safer one. Default 1.
+   */
+  jitterGuidesMotion?: number;
+  /** jitterGuides: the a-trous normal exponent (sigmaNormal) where the guides disagree, diffuse signals; 0 leaves it. Default 32. */
+  jitterGuidesNormal?: number;
+  /**
+   * Output stabilization (track D, items D1 / D6; our design after Karis 2014 and Salvi 2016, tracks/d.md §5.1): one more
+   * pass after the a-trous filter re-accumulates the filtered output over time. The previous stabilized output is
+   * reprojected (same plane / normal test as the history), clipped to this frame's 3x3 neighbourhood (mean +-
+   * stabilizeClip standard deviations, YCoCg) and blended with weight max(stabilizeAlpha, 1 / n), raised toward 1 by
+   * the anti-lag lambda. The filter's own history never sees the stabilized image (no feedback loop).
+   * Default (phase 3, tracks/d.md "Phase 3"): on for diffuse with payload 'radiance' and without remodulate (calmer still
+   * and moving views, better FLIP / PSNR on the golden G3 captures, light-switch lag 6 -> 4 frames on G4); off for
+   * specular and for OcclusionDenoiser (AO / SO), where it cost 0.6-1.5 dB of detail at every value tried. Per signal:
+   * a joint diffuse + specular pipeline stabilizes only the signals that have it on. Needs payload 'radiance' without
+   * remodulate. +16 B/px per stabilized signal.
    */
   stabilize?: boolean;
-  /** stabilize: blend floor of the current filtered frame. Default 0.1. Per signal. */
+  /** stabilize: blend floor of the current filtered frame (1 / the longest window). Default 0.15 (phase 3; was 0.1). Per signal. */
   stabilizeAlpha?: number;
-  /** stabilize: clip half-width in standard deviations of the 3x3 neighbourhood (YCoCg). Default 1. Per signal. */
+  /** stabilize: clip half-width in standard deviations of the 3x3 neighbourhood (YCoCg). Default 0.75 (phase 3; was 1). Per signal. */
   stabilizeClip?: number;
-  /** stabilize: history length cap (frames). Default 32. Per signal. */
-  stabilizeMaxHistory?: number;
+  /**
+   * stabilize with anti-lag: the stabilizer's blend uses min(1, this x lambda) instead of lambda, so a small light change
+   * (lambda 0.1-0.3) flushes the stabilized history faster. Default 1 (as phase 1 measured). Per signal.
+   */
+  stabilizeAntiLagGain?: number;
 }
 
 /** Specular SH resolve settings (SPEC M7-10, all tune guesses). */
 export interface SpecularShOptions {
-  /**
-   * Detail / guide ratio of the fused specular resolve: 'sg' (SPEC M7-10: ambient + one SG
-   * light from the payload, responses of SG-approximated GGX lobes) or 'l1' (the payload
-   * itself at the two lobes' dominant directions). Default 'sg'.
-   */
-  shSpecularRatio?: 'sg' | 'l1';
-  /** Sharpness of the SG light extracted from the payload ('sg'). Default 2 (SPEC: 8; 2 was best of 2 / 8 / 32 on both test scenes). */
-  shLightSharpness?: number;
+  // the detail / guide ratio is SPEC M7-10's 'sg' form (ambient + one SG light of sharpness 2 from the payload); the
+  // 'l1' form and the sharpness were options until phase 3 (results/M7.md §5: 'sg' at 2 best of 2 / 8 / 32, 'l1' lower)
   /** Clamp of the detail / guide lobe-response ratio. Default 4. */
   shMaxRatio?: number;
   /** Roughness below which the ratio fades to 1 (fully faded at half of it). Default 0.2. */
@@ -300,11 +331,6 @@ export interface SpecularSvgfOptions extends SvgfOptions, SpecularShOptions {
   specularHistoryCurve?: number;
   /** Energy fraction E defining the GGX lobe half-angle theta_L (SPEC R-1). Default 0.75. */
   lobeFraction?: number;
-  /**
-   * Specular normal edge-stop: 'lobe' (reject beyond the GGX lobe half-angle,
-   * roughness-aware) or 'power' (SVGF's max(0, n.n')^sigmaNormal). Default 'lobe'.
-   */
-  specularNormalWeight?: 'lobe' | 'power';
   /** Scales the roughness-dependent kernel radius (RTG ch. 32 eq. 15); 0 disables it. Default 1. */
   radiusScale?: number;
   /**
@@ -329,12 +355,38 @@ export interface SpecularSvgfOptions extends SvgfOptions, SpecularShOptions {
    * specular moments become rgba32float: hit distance and spread in .b / .a).
    */
   reflectionHitTest?: boolean;
+  /**
+   * Smallest GGX alpha (= roughness squared) the specular history cap assumes (track R, F2). three's GGX sampler never
+   * traces a perfect mirror (alpha >= 0.001), but the roughness guide still says 0, and at 0 the cap keeps 1 frame of
+   * history: mirrors are not denoised at all. 0.001 matches three. Default 0 (unchanged). Radiance payload only.
+   */
+  specularMinAlpha?: number;
+  /**
+   * Minimum specular history in frames where the motion cap is shorter (track R, F2; e.g. 8). The extra history is
+   * clipped to this frame's 3x3 neighbourhood, so a slid reflection or an SSR hit / miss flip doesn't linger.
+   * Default 1 (off). Radiance payload only.
+   */
+  specularMirrorHistory?: number;
 }
 
-export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve'> & {
+export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve' | 'stabilize' | 'antiLagRobust'> & {
   /** 'auto' = the signal's default (shResolveOf). */
   resolve: 'none' | 'fused' | 'auto';
+  /** 'auto' = the signal's default (stabilizeOf). */
+  stabilize: boolean | 'auto';
+  /** 'auto' = the signal's default (robustOnOf). */
+  antiLagRobust: boolean | 'auto';
+  /**
+   * @internal SPEC §12 item 4 (c) / §10.2: the last à-trous iteration writes into the ping-pong texture it would otherwise
+   * hand on, and that texture is the output (-8 B/px per signal; same values and cost, results/SVGF-COST.md). On for the
+   * radiance payload ('sh' can't alias); OcclusionDenoiser keeps it off. Was the public option `outputAliasing` until
+   * phase 3. Structural.
+   */
+  outputAliasing: boolean;
 };
+
+/** @internal resolveOptions' input: the public options plus the internal output aliasing switch (OcclusionDenoiser). */
+export type SvgfOptionsInternal = SpecularSvgfOptions & { outputAliasing?: boolean };
 
 /**
  * Largest a-trous stride with a workgroup-shared tile (AtrousVariant.tile; results/SVGF-COST.md): (8 + 2 stride)^2
@@ -342,81 +394,120 @@ export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>
  * texels as the taps do.
  */
 const ATROUS_TILE_MAX_STRIDE = 4;
+/**
+ * stabilize: history length cap in frames. The blend weight is max(stabilizeAlpha, 1 / n), so the cap binds only when
+ * stabilizeAlpha < 1/32 (the option stabilizeMaxHistory was removed in phase 3: at the default 0.15 it never acted).
+ */
+const STABILIZE_MAX_HISTORY = 32;
 /** Tile stride of a-trous iteration `it` (0: no tile). */
 const atrousTile = (o: ResolvedOptions, it: number) => (o.kernel === '3x3' && 1 << it <= ATROUS_TILE_MAX_STRIDE ? 1 << it : 0);
 
-export function resolveOptions(o: SpecularSvgfOptions = {}): ResolvedOptions {
+export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
   if (o.filter && o.filter !== 'svgf') throw new Error(`denoiser-realtime: unknown filter '${o.filter}'`);
   const antiLag = o.antiLag ?? 'auto';
-  const antiLagVersion = o.antiLagVersion ?? 2;
   const temporalAlpha = o.temporalAlpha ?? (antiLag === 'off' ? 0.2 : 0.1);
   return {
     temporalAlpha,
-    momentsAlpha: o.momentsAlpha ?? temporalAlpha,
     maxHistory: o.maxHistory ?? 64,
     historyFilter: o.historyFilter ?? 'bilinear',
     planeDistance: o.planeDistance ?? 0.01,
     normalThreshold: o.normalThreshold ?? 0.95,
     atrousIterations: Math.max(1, Math.round(o.atrousIterations ?? 5)),
     kernel: o.kernel ?? '3x3',
-    feedback: o.feedback ?? false,
     sigmaDepth: o.sigmaDepth ?? 1,
     sigmaNormal: o.sigmaNormal ?? 128,
     sigmaLuminance: o.sigmaLuminance ?? 4,
     luminanceVariance: o.luminanceVariance ?? 'sample',
     varianceRampFrames: o.varianceRampFrames ?? 4,
-    spatialVarianceBoost: o.spatialVarianceBoost ?? 3,
     spatialVarianceRadius: o.spatialVarianceRadius === undefined ? -1 : Math.max(0, Math.round(o.spatialVarianceRadius)),
-    spatialHistoryWeight: Math.max(0, o.spatialHistoryWeight ?? 0),
-    youngLuminanceWeight: Math.max(0, o.youngLuminanceWeight ?? 1),
     youngNormalPower: Math.max(0, o.youngNormalPower ?? 16), // 16: Dennis q18 (a) (radiance), T5 (SH payload); OcclusionDenoiser pins 0
     antiLag,
     antiLagNoiseFloor: o.antiLagNoiseFloor ?? -1,
-    antiLagVersion,
     antiLagRadius: o.antiLagRadius ?? 1,
-    gradientIterations: o.gradientIterations ?? (antiLagVersion === 1 ? 5 : 4),
     // q26 (a): on where it can run ('auto' v2, radiance payload; it throws elsewhere)
-    antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && antiLagVersion === 2 && o.payload !== 'sh'),
+    antiLagChroma: o.antiLagChroma ?? (antiLag === 'auto' && o.payload !== 'sh'),
     antiLagGain: Math.max(0, o.antiLagGain ?? 1),
+    antiLagRobust: o.antiLagRobust ?? 'auto',   // per signal (robustOnOf), values per signal (robustOf)
+    antiLagTemporalNoise: o.antiLagTemporalNoise === undefined || o.antiLagTemporalNoise < 0 ? -1 : o.antiLagTemporalNoise,
+    antiLagPersistence: o.antiLagPersistence === undefined || o.antiLagPersistence < 0 ? -1 : Math.min(1, o.antiLagPersistence),
     remodulate: o.remodulate ?? false,
-    timestamps: o.timestamps ?? true,
-    outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // default since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
+    timestamps: o.timestamps ?? false,   // D5: opt-in (was true)
+    outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
     payload: o.payload ?? 'radiance',
     resolve: o.resolve ?? 'auto',
-    shSpecularRatio: o.shSpecularRatio ?? 'sg',
-    shLightSharpness: o.shLightSharpness ?? 2,
     shMaxRatio: o.shMaxRatio ?? 4,
     shFadeRoughness: o.shFadeRoughness ?? 0.2,
-    shEncoding: o.shEncoding ?? 'normal-exact',
-    shGuard: o.shGuard ?? 1,
     shDetailNormalPower: Math.max(0, o.shDetailNormalPower ?? 0),
-    shDetailNormalStride: Math.max(1, o.shDetailNormalStride ?? 1),
     shSharpen: o.shSharpen ?? 1, // T5 (results/T5-normal-detail.md): 1 passed rule 9 (was 0.75)
-    shPackTruncate: o.shPackTruncate ?? false,
     f16Rounding: o.f16Rounding ?? (o.payload === 'sh' ? 'store' : 'nearest'), // q25 (a); SH unmeasured
     shPingPacking: o.shPingPacking ?? 'f16',
     specularHistoryScale: o.specularHistoryScale ?? 1,
     specularHistoryCurve: o.specularHistoryCurve ?? 0.5,
     lobeFraction: o.lobeFraction ?? 0.75,
     radiusScale: o.radiusScale ?? 1,
-    specularNormalWeight: o.specularNormalWeight ?? 'lobe',
     reflectionReprojection: o.reflectionReprojection ?? 'surface',
     reflectionHitTest: o.reflectionHitTest ?? false,
+    specularMinAlpha: Math.max(0, o.specularMinAlpha ?? 0),
+    specularMirrorHistory: Math.max(1, o.specularMirrorHistory ?? 1),
     historyFallback: o.historyFallback ?? '3x3',
     normalTest: o.normalTest ?? (o.payload === 'sh' ? 'center' : 'soft'), // q31 (a); SH supports 'center' only
     normalSoftThreshold: o.normalSoftThreshold ?? 0.5,
     normalSoftHistory: o.normalSoftHistory === undefined || o.normalSoftHistory < 0 ? -1 : Math.max(1, o.normalSoftHistory),
     historyNormal: o.historyNormal ?? 'normal',
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
-    stabilize: o.stabilize ?? false,
-    stabilizeAlpha: o.stabilizeAlpha ?? 0.1,
-    stabilizeClip: o.stabilizeClip ?? 1,
-    stabilizeMaxHistory: o.stabilizeMaxHistory ?? 32,
+    youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
+    fireflyClamp: o.fireflyClamp ?? -1,   // -1 = per signal (clampOf)
+    jitterHistory: o.jitterHistory ?? false,
+    jitterGuides: o.jitterGuides ?? false,
+    jitterGuidesAlpha: Math.min(1, Math.max(0.01, o.jitterGuidesAlpha ?? 0.3)),
+    jitterGuidesNormal: Math.max(0, o.jitterGuidesNormal ?? 32),
+    jitterGuidesMotion: Math.max(0.01, o.jitterGuidesMotion ?? 1),
+    stabilize: o.stabilize ?? 'auto',
+    stabilizeAlpha: o.stabilizeAlpha ?? 0.15,
+    stabilizeClip: o.stabilizeClip ?? 0.75,
+    stabilizeAntiLagGain: Math.max(0, o.stabilizeAntiLagGain ?? 1),
   };
 }
 
 /** The specular reflection-tracking variant of the temporal pass is on (reflectionReprojection / reflectionHitTest). */
+/**
+ * antiLagRobust per-signal values (-1 = the kind's default), phase 3 (tracks/d.md "Phase 3"): diffuse-kind signals
+ * (diffuse, AO) temporal 0.25 (G3 orbit / hold a few % calmer, G4 / G5 unchanged) and persistence 0 (0.5 cost 0.6 dB
+ * on the G4 light switch); specular-kind ones (specular, SO) temporal 0 (0.5 moved nothing) and persistence 0.15 (a
+ * moving highlight enters new strata every frame, so only a light persistence: calmer under a moving occluder and a pan
+ * for -0.08 dB pooled; 0.25 / 0.5 cost 0.13 / 0.28 dB). Phase 2's starting values were 1 / 1 (diffuse) and 1 / 0.5
+ * (specular). A signal with both at 0 runs the plain anti-lag (no robust code at all when every signal is at 0 / 0).
+ * Used only where antiLagRobust is on for that signal (robustOnOf).
+ */
+/** Effective `fireflyClamp` of a signal: the option, else 16 for diffuse with payload 'radiance', 0 (off) otherwise. */
+export const clampOf = (kind: SignalKind, o: ResolvedOptions) => (o.fireflyClamp >= 0 ? o.fireflyClamp : kind === 'diffuse' && o.payload !== 'sh' ? 16 : 0);
+export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
+  temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 0.25,
+  persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0.15 : 0,
+});
+
+/**
+ * Effective `antiLagRobust` of a signal: the option, else on for specular where it can run (antiLag 'auto', payload
+ * 'radiance'; phase 3) and off for diffuse (on in phase 3, off again since 2026-11-29: lag after a lamp switch on the
+ * path-traced Sponza capture 10 -> 19 frames; tracks/d.md "Phase 3 correction"). OcclusionDenoiser passes false
+ * unless asked.
+ */
+export function robustOnOf(kind: SignalKind, o: ResolvedOptions): boolean {
+  return o.antiLagRobust === 'auto' ? kind === 'specular' && o.antiLag === 'auto' && o.payload !== 'sh' : o.antiLagRobust;
+}
+
+/** Track R F2: the mirror variant of the temporal pass is on (specularMinAlpha / specularMirrorHistory). */
+export const mirrorOn = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.specularMinAlpha > 0 || o.specularMirrorHistory > 1);
+
 export const reflVariant = (kind: SignalKind, o: ResolvedOptions) => kind === 'specular' && (o.reflectionReprojection !== 'surface' || o.reflectionHitTest);
+
+/**
+ * Effective `stabilize` of a signal: the option, else (phase 3 default) on for diffuse with payload 'radiance' and
+ * without remodulate, off for specular. OcclusionDenoiser passes false for AO / SO unless asked.
+ */
+export function stabilizeOf(kind: SignalKind, o: ResolvedOptions): boolean {
+  return o.stabilize === 'auto' ? kind === 'diffuse' && o.payload === 'radiance' && !o.remodulate : o.stabilize;
+}
 
 /** Effective SH resolve of a signal: the option, else 'none' for diffuse and 'fused' for specular (SPEC M7-11). */
 export function shResolveOf(kind: SignalKind, o: ResolvedOptions): ShResolve {
@@ -452,10 +543,15 @@ class SignalState {
   params: GPUBuffer;
   accum: GPUTexture[] = [];
   moments: GPUTexture[] = [];
-  hist?: GPUTexture;
   ping: GPUTexture[] = [];
-  grad: GPUTexture[] = [];   // g0a, g1a, g0b, g1b, lambda
+  grad: GPUTexture[] = [];   // ga, gb, lambda[, ca, cb]
+  /** antiLagRobust persistence: per-stratum raw terms, ping-pong (this frame writes robT[cur]) */
+  robT: GPUTexture[] = [];
   out?: GPUTexture;
+  /** youngHistoryFeedback: next frame's colour history (written by a-trous iteration 0, read by temporal) */
+  feed?: GPUTexture;
+  /** fireflyClamp: this frame's input with its spikes clamped (read by the gradient and temporal passes instead of the input) */
+  spike?: GPUTexture;
   /** stabilize: stabilized output ping-pong (current = stab[cur]) */
   stab: GPUTexture[] = [];
   /** the texture returned for the last frame (out, or stab[cur] with stabilize) */
@@ -466,19 +562,21 @@ class SignalState {
   }
 
   destroyTargets() {
-    for (const t of [...this.accum, ...this.moments, ...this.ping, ...this.grad, ...this.stab]) t.destroy();
+    for (const t of [...this.accum, ...this.moments, ...this.ping, ...this.grad, ...this.stab, ...this.robT]) t.destroy();
+    this.robT = [];
+    this.feed?.destroy(); this.feed = undefined;
+    this.spike?.destroy(); this.spike = undefined;
     this.stab = []; this.final = undefined;
-    this.hist?.destroy();
     if (!this.ping.includes(this.out!)) this.out?.destroy();   // outputAliasing: out is a ping-pong texture
     this.accum = []; this.moments = []; this.ping = []; this.grad = [];
-    this.hist = this.out = undefined;
+    this.out = undefined;
   }
 }
 
 /** Options that change the pass structure: signals in one pipeline must agree on these. */
 export function structuralKey(o: ResolvedOptions) {
-  const k: (string | number | boolean)[] = [o.atrousIterations, o.kernel, o.feedback, o.antiLag, o.gradientIterations, o.antiLagVersion];
-  if (o.payload !== 'radiance') k.push(o.payload, o.shEncoding, o.shPackTruncate, o.shPingPacking);
+  const k: (string | number | boolean)[] = [o.atrousIterations, o.kernel, o.antiLag];
+  if (o.payload !== 'radiance') k.push(o.payload, o.shPingPacking);
   if (o.f16Rounding !== 'store') k.push(o.f16Rounding);
   if (o.historyFallback !== '3x3') k.push(`fb-${o.historyFallback}`);
   if (o.antiLagChroma) k.push('alc');
@@ -486,14 +584,17 @@ export function structuralKey(o: ResolvedOptions) {
   if (o.normalTest !== 'center') k.push(`nt-${o.normalTest}`);
   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
-  if (o.stabilize) k.push('stab');
+  if (o.jitterHistory) k.push('jh');
+  if (o.jitterGuides) k.push('jg', o.jitterGuidesAlpha, o.jitterGuidesNormal, o.jitterGuidesMotion);
+  // antiLagRobust is per signal (not structural since 2026-11-29): a signal without it runs the plain anti-lag code
+  // inside the robust variant, so the default joint pipeline (diffuse off, specular on) stays one pipeline
   return k.join('|');
 }
 
 /**
  * SVGF / A-SVGF for one or two signals. With two signals every pass handles both
  * per thread (SPEC §4.1): geometry, reprojection and taps are loaded once.
- * Structural options (iterations, kernel, feedback, antiLag mode) come from the
+ * Structural options (iterations, kernel, antiLag mode) come from the
  * first signal; numeric ones are per signal. Geometry tolerances (plane
  * distance, normal threshold) of the first signal are shared.
  */
@@ -514,26 +615,38 @@ export class SvgfPipeline {
   private sh: boolean;
   /** Per-8x8-tile young flags (variance pass -> young a-trous variants), r32uint at 1/8 resolution. */
   private youngTiles = false;
+  /** youngHistoryFeedback is on for some signal (a-trous iteration 0 runs its 'f' variant) */
+  private feeds = false;
   private youngTex?: GPUTexture;
   /** review target 3 'auto' anti-lag variant (antiLagChroma / antiLagGain), undefined at the defaults */
   private gradVariant?: GradientVariant;
   /** historyNormal 'geometric': packed geometric normals, ping-pong (current = gn[cur]) */
   private gn: GPUTexture[] = [];
+  /** jitterGuides: this frame's guide spread (guideSpreadPass) */
+  private spread?: GPUTexture;
+  /** D4: the anti-lag reconstruction's iterations 0 + 1 run as one pass ('gatrous2') */
+  private fusePair = false;
+  /** D4: its last iteration and the lambda max run as one pass ('gatrouslam') */
+  private fuseLambda = false;
+  /** stabilize per signal (stabilizeOf); the pass runs when any is on */
+  private stab: boolean[];
+  /** antiLagRobust with persistence on some signal: the lambda pass reads / writes SignalState.robT */
+  private persist = false;
 
   constructor(private device: GPUDevice, signals: { kind: SignalKind; opts: ResolvedOptions }[], private label: string) {
     const d = device;
     this.sigs = signals.map((s) => new SignalState(d, s.kind, s.opts, signals.length > 1 ? `${label} ${s.kind}` : label));
+    this.stab = signals.map((s) => stabilizeOf(s.kind, s.opts));
     this.opts = signals[0].opts;
     const o = this.opts;
     const kinds = signals.map((s) => s.kind);
-    for (let i = 0; i < Math.max(o.atrousIterations, o.gradientIterations); i++) {
+    for (let i = 0; i < Math.max(o.atrousIterations, GRADIENT_ITERATIONS); i++) {
       const b = d.createBuffer({ label: `${label} iter ${i}`, size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       d.queue.writeBuffer(b, 0, new Int32Array([1 << i, i, 0, 0]));
       this.iterParams.push(b);
     }
     const make = (name: string, def0: PassDef) => {
-      const def1 = o.shPackTruncate ? { ...def0, code: def0.code.replace(SH_PACK_NEAREST, SH_PACK_TRUNCATE) } : def0;
-      const def = o.f16Rounding !== 'store' ? { ...def1, code: withF16Rounding(def1.code, o.f16Rounding) } : def1;
+      const def = o.f16Rounding !== 'store' ? { ...def0, code: withF16Rounding(def0.code, o.f16Rounding) } : def0;
       this.defs[name] = def;
       this.layouts[name] = makeLayout(d, `${label} ${name}`, def.entries.map((e) => e.kind));
       this.pipes[name] = makePipeline(d, `${label} ${name}`, def.code, this.layouts[name]);
@@ -542,16 +655,26 @@ export class SvgfPipeline {
     this.kinds = kinds;
     this.sh = o.payload === 'sh';
     // antiLagGain is per signal (not structural): each signal's value is baked into the shared lambda pass
-    this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1)
-      ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain) } : undefined;
+    const robOn = signals.map((s) => robustOnOf(s.kind, s.opts));
+    const rob0 = robOn.some(Boolean) ? signals.map((s, i) => (robOn[i] ? robustOf(s.kind, s.opts) : { temporal: 0, persist: 0 })) : undefined;
+    const rob = rob0?.some((r) => r.temporal > 0 || r.persist > 0) ? rob0 : undefined;   // all 0 / 0: the plain anti-lag
+    this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1) || rob
+      ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain),
+        ...(rob ? { robust: { temporal: rob.map((r) => r.temporal), persist: rob.map((r) => r.persist) } } : {}) } : undefined;
+    this.persist = !!rob?.some((r) => r.persist > 0);
+    if (robOn.some(Boolean) && o.antiLag !== 'auto') throw new Error(`${label}: antiLagRobust needs antiLag 'auto'`);
     if (this.gradVariant && this.sh) throw new Error(`${label}: antiLagChroma / antiLagGain need payload 'radiance'`);
     if (o.outputAliasing && this.sh) throw new Error(`${label}: outputAliasing needs payload 'radiance'`);
     const box = o.kernel === '3x3';
     if (this.sh) {
-      if (o.antiLag !== 'off' && o.antiLagVersion === 1) throw new Error(`${label}: payload 'sh' needs antiLagVersion 2`);
       if (signals.some((s) => reflVariant(s.kind, s.opts))) throw new Error(`${label}: reflectionReprojection / reflectionHitTest need payload 'radiance'`);
+      if (signals.some((s) => mirrorOn(s.kind, s.opts))) throw new Error(`${label}: specularMinAlpha / specularMirrorHistory need payload 'radiance'`);
       if (o.historyFallback !== '3x3' || o.normalTest !== 'center') throw new Error(`${label}: historyFallback / normalTest need payload 'radiance'`);
       if (o.historyNormal !== 'normal' || signals.some((s) => s.opts.antiLagHistoryScale)) throw new Error(`${label}: historyNormal / antiLagHistoryScale need payload 'radiance'`);
+      if (o.jitterHistory) throw new Error(`${label}: jitterHistory needs payload 'radiance'`);
+      if (o.jitterGuides) throw new Error(`${label}: jitterGuides needs payload 'radiance'`);
+      if (signals.some((s) => s.opts.youngHistoryFeedback > 0)) throw new Error(`${label}: youngHistoryFeedback needs payload 'radiance'`);
+      if (signals.some((s) => s.opts.fireflyClamp > 0)) throw new Error(`${label}: fireflyClamp needs payload 'radiance'`);
       for (const s of signals) {
         if (s.opts.remodulate && shResolveOf(s.kind, s.opts) !== 'fused') throw new Error(`${label}: remodulate with payload 'sh' needs resolve 'fused' (otherwise remodulate after your resolve)`);
       }
@@ -562,11 +685,8 @@ export class SvgfPipeline {
       const xv = yn.some(Boolean) || dn.some(Boolean) ? { ...(yn.some(Boolean) ? { youngN: yn } : {}), ...(dn.some(Boolean) ? { detail: dn } : {}) } : undefined;
       make('variance', dn.some(Boolean) ? variancePassSh(kinds, p64, { detail: dn }) : variancePassSh(kinds, p64));
       const res = signals.map((s) => shResolveOf(s.kind, s.opts));
-      for (const writeHist of [false, true]) {
-        for (const last of [false, true]) {
-          if (writeHist && !o.feedback) continue;
-          make(`atrous_${+writeHist}${+last}`, xv ? atrousPassSh(kinds, { writeHist, last, box }, res, p64, xv) : atrousPassSh(kinds, { writeHist, last, box }, res, p64));
-        }
+      for (const last of [false, true]) {
+        make(`atrous_${+last}`, xv ? atrousPassSh(kinds, { last, box }, res, p64, xv) : atrousPassSh(kinds, { last, box }, res, p64));
       }
     } else {
       const rr = signals.map((s) => (s.kind === 'specular' ? s.opts.reflectionReprojection : 'surface'));
@@ -575,47 +695,65 @@ export class SvgfPipeline {
       const fb = { ...(o.historyFallback !== '3x3' ? { fallback: o.historyFallback } : {}), ...(o.normalTest !== 'center' ? { normalTest: o.normalTest } : {}),
         ...(o.normalTest === 'soft' ? { soft: { tol: o.normalSoftThreshold, frames: signals.map((s) => (s.opts.normalSoftHistory >= 1 ? s.opts.normalSoftHistory : s.kind === 'specular' ? 1 : 3)) } } : {}),
         ...(o.historyNormal === 'geometric' ? { geoNormal: true } : {}),
-        ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}) };
+        ...(o.jitterHistory ? { jitter: true } : {}),
+        ...(o.jitterGuides ? { guides: { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion } } : {}),
+        ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}),
+        // track R F2 (specularMinAlpha / specularMirrorHistory), specular signals only
+        ...(signals.some((s) => mirrorOn(s.kind, s.opts)) ? { mirror: {
+          minAlpha: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMinAlpha : 0)),
+          minHistory: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMirrorHistory : 1)) } } : {}) };
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
+      if (o.jitterGuides) make('gspread', guideSpreadPass(kinds));
+      if (signals.some((s) => clampOf(s.kind, s.opts) > 0)) make('despike', despikePass(kinds, signals.map((s) => clampOf(s.kind, s.opts))));
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
-      const hw = signals.map((s) => s.opts.spatialHistoryWeight > 0);
       // young-pixel variants only where they can change the result (the specular lobe cutoff ignores youngNormalPower)
-      const yl = signals.map((s) => s.opts.youngLuminanceWeight !== 1);
-      const yn = signals.map((s) => s.opts.youngNormalPower > 0 && (s.kind === 'diffuse' || s.opts.specularNormalWeight === 'power'));
-      const yf = signals.map((_, i) => yl[i] || yn[i]);
+      const yn = signals.map((s) => s.opts.youngNormalPower > 0 && s.kind === 'diffuse');
+      const yf = yn;
       // the tiled variance pass flags 8x8 tiles holding a young pixel; the a-trous variants skip the history load elsewhere
-      this.youngTiles = !hw.some(Boolean) && yf.some(Boolean);
-      make('variance', hw.some(Boolean) ? variancePass(kinds, { historyWeight: hw })
-        : variancePass(kinds, { tile: true, ...(this.youngTiles ? { youngFlag: yf } : {}) }));
-      const av = { ...(yl.some(Boolean) ? { youngLum: yl } : {}), ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
+      this.youngTiles = yf.some(Boolean);
+      make('variance', variancePass(kinds, { tile: true, ...(this.youngTiles ? { youngFlag: yf } : {}) }));
+      this.feeds = signals.some((s) => s.opts.youngHistoryFeedback > 0);
+      const av = { ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
         ...(this.youngTiles ? { youngTile: true } : {}),
+        ...(o.jitterGuides && o.jitterGuidesNormal > 0 ? { guides: signals.map((s) => (s.kind === 'diffuse' ? o.jitterGuidesNormal : 0)) } : {}),
         // joint: one depth weight per tap when the signals share sigmaDepth (results/SVGF-COST.md)
         ...(signals.length > 1 && signals.every((s) => s.opts.sigmaDepth === signals[0].opts.sigmaDepth) ? { sharedDepth: true } : {}) };
       for (let it = 0; it < o.atrousIterations; it++) {
-        const writeHist = it === 0 && o.feedback, last = it === o.atrousIterations - 1, t = atrousTile(o, it);
-        const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}`;
-        if (!this.pipes[key]) make(key, atrousPass(kinds, { writeHist, last, box, ...av, ...(t ? { tile: t } : {}) }));
+        const last = it === o.atrousIterations - 1, t = atrousTile(o, it);
+        const feed = it === 0 && this.feeds;
+        const key = `atrous_${+last}${t ? `t${t}` : ''}${feed ? 'f' : ''}`;
+        if (!this.pipes[key]) make(key, atrousPass(kinds, { last, box, ...av, ...(t ? { tile: t } : {}), ...(feed ? { feed: signals.map((s) => s.opts.youngHistoryFeedback) } : {}) }));
       }
     }
     if (o.antiLag !== 'off' && !this.sh) {
-      const v1 = o.antiLagVersion === 1;
       if (this.gradVariant) {
-        // review target 3 options (antiLagChroma / antiLagGain): v2 'auto' only
-        if (v1 || o.antiLag !== 'auto') throw new Error(`${label}: antiLagChroma / antiLagGain need antiLag 'auto' with antiLagVersion 2`);
+        // review target 3 options (antiLagChroma / antiLagGain): 'auto' only
+        if (o.antiLag !== 'auto') throw new Error(`${label}: antiLagChroma / antiLagGain / antiLagRobust need antiLag 'auto'`);
         make('gcreate', gradientCreatePassV2(kinds.length, false, this.gradVariant));
         make('gatrous', gradientAtrousPassV2(kinds.length, this.gradVariant));
         make('glambda', gradientLambdaPassV2(kinds.length, this.gradVariant));
       } else {
-        make('gcreate', (v1 ? gradientCreatePass : gradientCreatePassV2)(kinds.length, o.antiLag === 'gradient'));
-        make('gatrous', (v1 ? gradientAtrousPass : gradientAtrousPassV2)(kinds.length));
-        make('glambda', (v1 ? gradientLambdaPass : gradientLambdaPassV2)(kinds.length));
+        make('gcreate', gradientCreatePassV2(kinds.length, o.antiLag === 'gradient'));
+        make('gatrous', gradientAtrousPassV2(kinds.length));
+        make('glambda', gradientLambdaPassV2(kinds.length));
+      }
+      // D4 fusions: iterations 0 + 1 when at least one iteration is left for the lambda fusion; the last
+      // iteration + lambda when every signal's lambda max has radius 1 (the fused tile holds one stratum of border)
+      {
+        const G = GRADIENT_ITERATIONS;
+        // (antiLagRobust persistence keeps the separate lambda pass, which carries it)
+        this.fuseLambda = G >= 1 && signals.every((s) => s.opts.antiLagRadius === 1) && !this.persist;
+        this.fusePair = G >= (this.fuseLambda ? 3 : 2);
+        if (this.fusePair) make('gatrous2', gradientAtrousPairPassV2(kinds.length, this.gradVariant));
+        if (this.fuseLambda) make('gatrouslam', gradientAtrousLambdaPassV2(kinds.length, this.gradVariant));
       }
     }
-    if (o.stabilize) {
-      if (this.sh || signals.some((s) => s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
+    if (this.stabilizes) {
+      if (this.sh || signals.some((s, i) => this.stab[i] && s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
       make('stabilize', stabilizePass(kinds, { alpha: signals.map((s) => s.opts.stabilizeAlpha), clip: signals.map((s) => s.opts.stabilizeClip),
-        maxHistory: signals.map((s) => s.opts.stabilizeMaxHistory) }));
+        maxHistory: signals.map(() => STABILIZE_MAX_HISTORY), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain),
+        ...(this.stab.every(Boolean) ? {} : { on: this.stab }), ...(o.jitterGuides ? { guides: { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion } } : {}) }));
     }
     if (o.antiLag !== 'off' && this.sh) {
       make('gatrous', gradientAtrousPassV2(kinds.length));
@@ -628,8 +766,8 @@ export class SvgfPipeline {
     const key = `${base}_${forms.join('_')}`;
     if (!this.pipes[key]) {
       const o = this.opts;
-      this.make(key, base === 'temporal' ? temporalPassSh(this.kinds, forms, o.shEncoding)
-        : gradientCreatePassSh(this.kinds, o.antiLag === 'gradient', forms, o.shEncoding));
+      this.make(key, base === 'temporal' ? temporalPassSh(this.kinds, forms)
+        : gradientCreatePassSh(this.kinds, o.antiLag === 'gradient', forms));
     }
     return key;
   }
@@ -644,6 +782,10 @@ export class SvgfPipeline {
     this.gn = this.opts.historyNormal === 'geometric' && !this.sh ? [0, 1].map((k) => d.createTexture({
       label: `${this.label} geometric normal ${k}`, size: [width, height], format: 'r32uint', usage: storageTex(),
     })) : [];
+    this.spread?.destroy();
+    this.spread = this.opts.jitterGuides && !this.sh ? d.createTexture({
+      label: `${this.label} guide spread`, size: [width, height], format: 'r32float', usage: storageTex(),
+    }) : undefined;
     this.youngTex?.destroy();
     this.youngTex = this.youngTiles ? d.createTexture({
       label: `${this.label} young tiles`, size: [Math.ceil(width / 8), Math.ceil(height / 8)], format: 'r32uint', usage: storageTex(),
@@ -659,7 +801,6 @@ export class SvgfPipeline {
       // reflectionReprojection: the moments also carry the frame's hit distance (.b) for the virtual tap test
       const mf: GPUTextureFormat = reflVariant(s.kind, s.opts) && !this.sh ? 'rgba32float' : 'rg32float';
       s.moments = [tex('moments0', mf), tex('moments1', mf)];
-      if (this.opts.feedback) s.hist = tex('history', cf);
       const pf: GPUTextureFormat = this.sh && this.opts.shPingPacking === 'u8' ? 'rg32uint' : cf;
       if (this.opts.outputAliasing) {
         // the last of K iterations writes ping[K % 2] (iteration it reads ping[it % 2])
@@ -670,15 +811,16 @@ export class SvgfPipeline {
         s.out = tex('output', this.sh && shResolveOf(s.kind, s.opts) !== 'fused' ? 'rgba32uint' : 'rgba16float', width, height, GPUTextureUsage.COPY_SRC);
       }
       if (this.opts.antiLag !== 'off') {
-        // v1: (g0, g1) rgba32float ping-pong; v2: one packed rgba32uint ping-pong
-        s.grad = this.opts.antiLagVersion === 1
-          ? ['g0a', 'g1a', 'g0b', 'g1b'].map((n) => tex(n, 'rgba32float', this.gw, this.gh))
-          : ['ga', 'gb'].map((n) => tex(n, 'rgba32uint', this.gw, this.gh));
+        // one packed rgba32uint ping-pong
+        s.grad = ['ga', 'gb'].map((n) => tex(n, 'rgba32uint', this.gw, this.gh));
         s.grad.push(tex('lambda', 'r32float', this.gw, this.gh));
         // antiLagChroma: chroma gradients, rg32uint ping-pong after lambda (grad[3], grad[4])
         if (this.gradVariant?.chroma) s.grad.push(tex('ca', 'rg32uint', this.gw, this.gh), tex('cb', 'rg32uint', this.gw, this.gh));
+        if (this.persist) s.robT = [tex('robust t0', 'r32float', this.gw, this.gh), tex('robust t1', 'r32float', this.gw, this.gh)];
       }
-      if (this.opts.stabilize) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
+      if (s.opts.youngHistoryFeedback > 0 && !this.sh) s.feed = tex('feed', 'rgba16float');
+      if (clampOf(s.kind, s.opts) > 0 && !this.sh) s.spike = tex('despiked input', 'rgba16float');
+      if (this.stab[this.sigs.indexOf(s)]) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
       this.writeParams(s);
     }
     this.cur = 0;
@@ -689,29 +831,33 @@ export class SvgfPipeline {
     const f = new Float32Array(PARAMS_SIZE / 4);
     const u = new Uint32Array(f.buffer);
     const i32 = new Int32Array(f.buffer);
-    f[0] = o.temporalAlpha; f[1] = o.momentsAlpha; f[2] = o.maxHistory; f[3] = o.planeDistance;
+    f[0] = o.temporalAlpha; f[1] = o.temporalAlpha;   // moments alpha = temporalAlpha (the option momentsAlpha was removed in phase 3)
+    f[2] = o.maxHistory; f[3] = o.planeDistance;
     f[4] = o.normalThreshold; f[5] = o.sigmaDepth; f[6] = o.sigmaNormal; f[7] = o.sigmaLuminance;
-    f[8] = o.varianceRampFrames; f[9] = o.spatialVarianceBoost;
+    f[8] = o.varianceRampFrames; f[9] = 3;   // young-history variance boost (A-SVGF code; the option spatialVarianceBoost was removed in phase 3)
     f[10] = o.specularHistoryScale; f[11] = o.specularHistoryCurve;
     f[12] = o.lobeFraction; f[14] = o.radiusScale;
-    f[13] = o.antiLagNoiseFloor >= 0 ? o.antiLagNoiseFloor : this.opts.antiLagVersion === 1 || s.kind === 'diffuse' ? 2 : 1;
+    f[13] = o.antiLagNoiseFloor >= 0 ? o.antiLagNoiseFloor : s.kind === 'diffuse' ? (o.payload === 'sh' ? 2 : 8) : 1;
     u[15] = (o.historyFilter === 'catmull-rom' ? P_CATMULL : 0) | (this.opts.antiLag !== 'off' ? P_ANTILAG : 0)
       | (o.remodulate ? P_REMODULATE : 0) | (this.opts.antiLag === 'gradient' ? P_GRADIENT_INPUT : 0)
-      | (this.opts.kernel === '3x3' ? P_KERNEL_BOX3 : 0) | (o.luminanceVariance === 'mean' ? P_VAR_OF_MEAN : 0)
-      | (o.specularNormalWeight === 'power' ? P_SPEC_NORMAL_POWER : 0);
+      | (this.opts.kernel === '3x3' ? P_KERNEL_BOX3 : 0) | (o.luminanceVariance === 'mean' ? P_VAR_OF_MEAN : 0);
     i32[16] = o.antiLagRadius; i32[17] = GRADIENT_DOWNSAMPLE; i32[18] = this.gw; i32[19] = this.gh;
-    f[21] = o.spatialHistoryWeight;   // Params.pad0 (bitcast in the variance pass when spatialHistoryWeight > 0)
-    if (o.youngLuminanceWeight !== 1 || o.youngNormalPower > 0) { f[22] = o.youngLuminanceWeight; f[23] = o.youngNormalPower; }   // pad1, pad2 (a-trous)
+    if (o.youngNormalPower > 0) f[23] = o.youngNormalPower;   // pad2 (a-trous)
     i32[20] = o.spatialVarianceRadius >= 0 ? o.spatialVarianceRadius
-      : this.opts.antiLag !== 'off' && this.opts.antiLagVersion !== 1 && s.kind === 'specular' ? 1 : 3;
+      : this.opts.antiLag !== 'off' && s.kind === 'specular' ? 1 : 3;
     if (this.sh) {
-      f[P_SH_OFFSET] = o.shGuard; f[P_SH_OFFSET + 1] = o.shSharpen;
-      f[P_SH_OFFSET + 3] = o.shSpecularRatio === 'l1' ? 0 : Math.max(o.shLightSharpness, 1e-3); f[P_SH_OFFSET + 4] = o.shMaxRatio; f[P_SH_OFFSET + 5] = o.shFadeRoughness;
+      f[P_SH_OFFSET] = 1;   // ringing guard k (SPEC M7-8; the option shGuard was removed in phase 3: k >= 1 identical, 0.5 lost)
+      f[P_SH_OFFSET + 1] = o.shSharpen;
+      f[P_SH_OFFSET + 3] = 2;   // SG light sharpness ('sg' ratio; shSpecularRatio / shLightSharpness removed in phase 3: 2 best of 2 / 8 / 32, 'l1' lost)
+      f[P_SH_OFFSET + 4] = o.shMaxRatio; f[P_SH_OFFSET + 5] = o.shFadeRoughness;
       // review target 5: youngNormalPower (Params.shPad) and shDetailNormalPower (shDetailPow), read only by the variants
-      f[P_SH_OFFSET + 6] = o.youngNormalPower; f[P_SH_OFFSET + 7] = o.shDetailNormalPower; f[P_SH_OFFSET + 8] = o.shDetailNormalStride;
+      f[P_SH_OFFSET + 6] = o.youngNormalPower; f[P_SH_OFFSET + 7] = o.shDetailNormalPower; f[P_SH_OFFSET + 8] = 1;   // detail weight in every iteration (shDetailNormalStride removed in phase 3)
     }
     this.device.queue.writeBuffer(s.params, 0, f);
   }
+
+  /** The stabilize pass runs (some signal has `stabilize` on). */
+  get stabilizes(): boolean { return this.stab.some(Boolean); }
 
   /** Outputs of the last frame, one per signal. */
   get outputs(): (GPUTexture | undefined)[] { return this.sigs.map((s) => s.final ?? s.out); }
@@ -720,8 +866,8 @@ export class SvgfPipeline {
   debugTexture(name: 'accum' | 'gradient', signal = 0): GPUTexture | undefined {
     const s = this.sigs[signal];
     if (name === 'accum') return s.accum[this.cur ^ 1];
-    // lambda: grad[4] in v1 (g0a, g1a, g0b, g1b, lambda), grad[2] in v2 (ga, gb, lambda[, ca, cb with antiLagChroma])
-    return s.grad[this.opts.antiLagVersion === 1 ? 4 : 2];
+    // lambda: grad[2] (ga, gb, lambda[, ca, cb with antiLagChroma])
+    return s.grad[2];
   }
 
   private group(name: string, res: Record<string, Res>): GPUBindGroup {
@@ -735,16 +881,24 @@ export class SvgfPipeline {
   /** Records the passes for all signals (frames in signal order). */
   encode(enc: GPUCommandEncoder, timer: PassTimer | undefined, gp: GuidePass, frames: SignalFrame[],
     motion: GPUTexture, motionZ: GPUTexture | undefined, prefix: string, shGuides?: ShGuides) {
-    const o = this.opts;
     this.sigs.forEach((s, i) => {
       if (s.opts.remodulate && !frames[i].demodulation) {
         throw new Error(`${s.label}: remodulate needs inputs.demodulation${s.kind === 'diffuse' ? ' (or guides.albedo)' : ''}`);
       }
     });
-    if (this.sh) {
-      this.encodeSh(enc, timer, gp, frames, motion, motionZ, prefix, shGuides);
-      return;
+    // D5: without timestamps every dispatch of this pipeline joins one compute pass (unless the caller has one open)
+    const own = beginSharedPass(enc, !!timer, this.label);
+    try {
+      if (this.sh) this.encodeSh(enc, timer, gp, frames, motion, motionZ, prefix, shGuides);
+      else this.encodeRadiance(enc, timer, gp, frames, motion, motionZ, prefix, shGuides);
+    } finally {
+      if (own) endSharedPass(enc);
     }
+  }
+
+  private encodeRadiance(enc: GPUCommandEncoder, timer: PassTimer | undefined, gp: GuidePass, frames: SignalFrame[],
+    motion: GPUTexture, motionZ: GPUTexture | undefined, prefix: string, shGuides?: ShGuides) {
+    const o = this.opts;
     const W = this.width, H = this.height;
     const gx = Math.ceil(W / 8), gy = Math.ceil(H / 8);
     const name = (n: string) => prefix + n;
@@ -768,50 +922,55 @@ export class SvgfPipeline {
     };
 
     const gradResult: GPUTexture[] = this.sigs.map(() => gp.dummy32);
-    if (o.antiLag !== 'off' && o.antiLagVersion === 1) {
-      runPass(enc, timer, name('gradient_create'), this.pipes.gcreate, this.group('gcreate', per((s, f) => ({
-        input: f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG0: s.grad[0], outG1: s.grad[1],
-      }))), Math.ceil(W / 9), Math.ceil(H / 9));
-      let a = 0;
-      for (let it = 0; it < o.gradientIterations; it++) {
-        const res = per((s) => ({ inG0: s.grad[a], inG1: s.grad[a + 1], outG0: s.grad[a ^ 2], outG1: s.grad[(a ^ 2) + 1] }));
-        res.It = this.iterParams[it];
-        runPass(enc, timer, name(`gradient_atrous_${it}`), this.pipes.gatrous, this.group('gatrous', res),
-          Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
-        a ^= 2;
-      }
-      runPass(enc, timer, name('gradient_lambda'), this.pipes.glambda, this.group('glambda', per((s) => ({
-        inG0: s.grad[a], outL: s.grad[4],
-      }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
-      this.sigs.forEach((s, i) => { gradResult[i] = s.grad[4]; });
-    } else if (o.antiLag !== 'off') {
-      // v2: thread per stratum, packed rgba32uint ping-pong (grad[0], grad[1]), lambda grad[2]
+    // fireflyClamp: the clamped copy of the input, read by everything below in place of the input
+    if (this.pipes.despike) {
+      runPass(enc, timer, name('despike'), this.pipes.despike, this.group('despike', per((s, f): Record<string, Res> => (s.spike ? { input: f.radiance, accumPrev: s.accum[c ^ 1], momentsPrev: s.moments[c ^ 1], dst: s.spike } : {}))), gx, gy);
+    }
+    if (o.antiLag !== 'off') {
+      // thread per stratum, packed rgba32uint ping-pong (grad[0], grad[1]), lambda grad[2]
       const ch = !!this.gradVariant?.chroma;
       runPass(enc, timer, name('gradient_create'), this.pipes.gcreate, this.group('gcreate', per((s, f) => ({
-        input: f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
-        ...(ch ? { outC: s.grad[3] } : {}),
+        input: s.spike ?? f.radiance, accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
+        ...(ch ? { outC: s.grad[3] } : {}), ...(this.gradVariant?.robust ? { momentsPrev: s.moments[c ^ 1] } : {}),
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
-      for (let it = 0; it < o.gradientIterations; it++) {
+      const G = GRADIENT_ITERATIONS;
+      const sx = Math.ceil(this.gw / 8), sy = Math.ceil(this.gh / 8);
+      for (let it = 0; it < (this.fuseLambda ? G - 1 : G); it++) {
+        // D4: iterations 0 and 1 in one pass (gatrous2 reads iteration 0's stride and doubles it)
+        const pair = it === 0 && this.fusePair;
         const res = per((s) => ({ inG: s.grad[a], outG: s.grad[a ^ 1], ...(ch ? { inC: s.grad[3 + a], outC: s.grad[3 + (a ^ 1)] } : {}) }));
         res.It = this.iterParams[it];
-        runPass(enc, timer, name(`gradient_atrous_${it}`), this.pipes.gatrous, this.group('gatrous', res),
-          Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
+        const key = pair ? 'gatrous2' : 'gatrous';
+        runPass(enc, timer, name(pair ? 'gradient_atrous_0_1' : `gradient_atrous_${it}`), this.pipes[key], this.group(key, res), sx, sy);
         a ^= 1;
+        if (pair) it++;
       }
-      runPass(enc, timer, name('gradient_lambda'), this.pipes.glambda, this.group('glambda', per((s) => ({
-        inG: s.grad[a], outL: s.grad[2], ...(ch ? { inC: s.grad[3 + a] } : {}),
-      }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
+      if (this.fuseLambda) {
+        const res = per((s) => ({ inG: s.grad[a], outL: s.grad[2], ...(ch ? { inC: s.grad[3 + a] } : {}) }));
+        res.It = this.iterParams[G - 1];
+        runPass(enc, timer, name(`gradient_atrous_${G - 1}_lambda`), this.pipes.gatrouslam, this.group('gatrouslam', res), sx, sy);
+      } else {
+        runPass(enc, timer, name('gradient_lambda'), this.pipes.glambda, this.group('glambda', per((s) => ({
+          inG: s.grad[a], outL: s.grad[2], ...(ch ? { inC: s.grad[3 + a] } : {}),
+          ...(s.robT.length ? { prevT: s.robT[c ^ 1], outT: s.robT[c] } : {}),
+        }))), sx, sy);
+      }
       this.sigs.forEach((s, i) => { gradResult[i] = s.grad[2]; });
     }
 
+    // jitterGuides: the guide spread once, for the temporal, a-trous and stabilize passes
+    if (this.spread) {
+      runPass(enc, timer, name('guide_spread'), this.pipes.gspread, this.group('gspread', { ...per(() => ({})), spreadOut: this.spread }), gx, gy);
+      shared.spreadTex = this.spread;
+    }
     if (this.gn.length) {
       if (!shGuides?.geometricNormal) throw new Error(`${this.label}: historyNormal 'geometric' needs guides.geometricNormal`);
       runPass(enc, timer, name('geometric_normal'), this.pipes.gnpack, this.group('gnpack', { F: gp.frame, gnIn: shGuides.geometricNormal, gnOut: this.gn[c] }), gx, gy);
       Object.assign(shared, { gnCur: this.gn[c], gnPrev: this.gn[c ^ 1] });
     }
     runPass(enc, timer, name('temporal'), this.pipes.temporal, this.group('temporal', per((s, f, i) => ({
-      input: f.radiance, colorHist: o.feedback ? s.hist! : s.accum[c ^ 1],
+      input: s.spike ?? f.radiance, colorHist: s.feed ?? s.accum[c ^ 1],
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
       ...(reflVariant(s.kind, s.opts) ? { hit: needHit(s, f) } : {}),
     }))), gx, gy);
@@ -823,22 +982,23 @@ export class SvgfPipeline {
     let src = 0;
     for (let it = 0; it < K; it++) {
       const last = it === K - 1;
-      const writeHist = it === 0 && o.feedback;
       const t = atrousTile(o, it);
-      const key = `atrous_${+writeHist}${+last}${t ? `t${t}` : ''}`;
+      const feed = it === 0 && this.feeds;
+      const key = `atrous_${+last}${t ? `t${t}` : ''}${feed ? 'f' : ''}`;
       const res = per((s, f) => ({
         src: s.ping[src], accumCur: s.accum[c], demod: f.demodulation ?? gp.dummy,
-        dst: last ? s.out! : s.ping[src ^ 1], ...(writeHist ? { hist: s.hist! } : {}),
+        dst: last ? s.out! : s.ping[src ^ 1],
+        ...(feed && s.feed ? { feed: s.feed } : {}),
       }));
       res.I = this.iterParams[it];
       runPass(enc, timer, name(`atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);
       src ^= 1;
     }
-    if (o.stabilize) {
-      runPass(enc, timer, name('stabilize'), this.pipes.stabilize, this.group('stabilize', per((s, _f, i) => ({
+    if (this.stabilizes) {
+      runPass(enc, timer, name('stabilize'), this.pipes.stabilize, this.group('stabilize', per((s, _f, i) => (this.stab[i] ? {
         cur: s.out!, hist: s.stab[c ^ 1], grad: gradResult[i], dst: s.stab[c],
-      }))), gx, gy);
-      this.sigs.forEach((s) => { s.final = s.stab[c]; });
+      } : {}) as Record<string, Res>)), gx, gy);
+      this.sigs.forEach((s, i) => { if (this.stab[i]) s.final = s.stab[c]; });
     }
   }
 
@@ -878,7 +1038,7 @@ export class SvgfPipeline {
         ...load(f), accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
-      for (let it = 0; it < o.gradientIterations; it++) {
+      for (let it = 0; it < GRADIENT_ITERATIONS; it++) {
         const res = per((s) => ({ inG: s.grad[a], outG: s.grad[a ^ 1] }));
         res.It = this.iterParams[it];
         runPass(enc, timer, name(`gradient_atrous_${it}`), this.pipes.gatrous, this.group('gatrous', res),
@@ -893,7 +1053,7 @@ export class SvgfPipeline {
 
     const tkey = this.shPipe('temporal', forms);
     runPass(enc, timer, name('temporal'), this.pipes[tkey], this.group(tkey, per((s, f, i) => ({
-      ...load(f), colorHist: o.feedback ? s.hist! : s.accum[c ^ 1],
+      ...load(f), colorHist: s.accum[c ^ 1],
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
     }))), gx, gy);
     runPass(enc, timer, name('variance'), this.pipes.variance, this.group('variance', per((s) => ({
@@ -904,11 +1064,10 @@ export class SvgfPipeline {
     let src = 0;
     for (let it = 0; it < K; it++) {
       const last = it === K - 1;
-      const writeHist = it === 0 && o.feedback;
-      const key = `atrous_${+writeHist}${+last}`;
+      const key = `atrous_${+last}`;
       const res = per((s, f) => ({
         src: s.ping[src], accumCur: s.accum[c], demod: f.demodulation ?? gp.dummy,
-        dst: last ? s.out! : s.ping[src ^ 1], ...(writeHist ? { hist: s.hist! } : {}),
+        dst: last ? s.out! : s.ping[src ^ 1],
       }));
       res.I = this.iterParams[it];
       runPass(enc, timer, name(`atrous_${it}`), this.pipes[key], this.group(key, res), gx, gy);
@@ -924,5 +1083,6 @@ export class SvgfPipeline {
     for (const b of this.iterParams) b.destroy();
     this.youngTex?.destroy();
     for (const t of this.gn) t.destroy();
+    this.spread?.destroy();
   }
 }

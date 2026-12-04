@@ -1,0 +1,39 @@
+{
+ "base": {
+  "kind": "ours",
+  "label": "package defaults at HEAD (svgf-auto, occlusion-svgf-auto)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto",
+   "specular": "svgf-auto",
+   "ao": "occlusion-svgf-auto"
+  }
+ },
+ "C": {
+  "kind": "ours",
+  "label": "diffuse stabilize a0.15 c0.75 + robust (0.5, 1); specular robust (0.5, 0.5), no stabilize",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0.5&d.antiLagPersistence=1&s.antiLagTemporalNoise=0.5&s.antiLagPersistence=0.5",
+   "specular": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0.5&d.antiLagPersistence=1&s.antiLagTemporalNoise=0.5&s.antiLagPersistence=0.5"
+  }
+ },
+ "D": {
+  "kind": "ours",
+  "label": "diffuse stabilize a0.15 c0.75 + robust (0.25, 0.5); specular robust (0.5, 0)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0.25&d.antiLagPersistence=0.5&s.antiLagTemporalNoise=0.5&s.antiLagPersistence=0",
+   "specular": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.15&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0.25&d.antiLagPersistence=0.5&s.antiLagTemporalNoise=0.5&s.antiLagPersistence=0"
+  }
+ },
+ "E": {
+  "kind": "ours",
+  "label": "diffuse stabilize a0.2 c0.75, no robust (0, 0); specular robust (0.25, 0.5)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.2&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0&d.antiLagPersistence=0&s.antiLagTemporalNoise=0.25&s.antiLagPersistence=0.5",
+   "specular": "svgf-auto?d.stabilize=1&d.stabilizeAlpha=0.2&d.stabilizeClip=0.75&antiLagRobust=1&d.antiLagTemporalNoise=0&d.antiLagPersistence=0&s.antiLagTemporalNoise=0.25&s.antiLagPersistence=0.5"
+  }
+ }
+}

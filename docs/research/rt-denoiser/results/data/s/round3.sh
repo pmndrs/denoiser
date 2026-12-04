@@ -1,4 +1,5 @@
 #!/bin/zsh
+# Predates the 2026-11-29 shadow option prune (tracks/s.md "Removed in phase 3"), removed settings: sh.clampHistoryNoise; replays now stop with an error on them.
 # Track S phase 1, round 3: clampHistoryNoise (the clamp window counts the history's own standard error), alone and with
 # the stabilizer box, on the same five captures as round 2.
 D=/Users/dex/Developer/Denoiser-track-s/docs/research/rt-denoiser/results/data/s

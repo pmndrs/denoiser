@@ -1,0 +1,180 @@
+diff --git a/examples/three-temporal/src/review/options.ts b/examples/three-temporal/src/review/options.ts
+index d45d7af..d44fde3 100644
+--- a/examples/three-temporal/src/review/options.ts
++++ b/examples/three-temporal/src/review/options.ts
+@@ -494,6 +494,15 @@ export const OPTIONS: ReviewOption[] = [
+     look: 'Smooth reflections under camera motion: a few frames of history even where the reflection slides, clipped to the current frame; watch for trails behind reflected edges and for less flicker on SSR mirrors.',
+     where: { scene: 'corner', path: 'orbit', signal: 'specular' },
+   },
++
++  // ---- jittered input (issue #51, results/JITTER-EDGE-HISTORY-2.md) -------------------------------------------------
++  {
++    id: 'svgf.antiLagSurfaceTest', filter: 'svgf', key: 'antiLagSurfaceTest', targets: ['gi'],
++    radianceOnly: true, requires: { 'svgf.antiLag': ['auto'] },
++    values: [false, true], default: false, status: 'opt-in',
++    look: 'Only with a renderer that jitters every frame (temporal upscaler after the denoiser): edges should keep their history on a still camera instead of a band of fresh noise around every silhouette; check that a light change still clears.',
++    where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse', note: 'the test bed does not jitter: expect little change here' },
++  },
+ ];
+ 
+ export const DECISIONS: Decision[] = [
+diff --git a/packages/denoiser-realtime/src/shaders/gradient.ts b/packages/denoiser-realtime/src/shaders/gradient.ts
+index 147dcfd..07d006c 100644
+--- a/packages/denoiser-realtime/src/shaders/gradient.ts
++++ b/packages/denoiser-realtime/src/shaders/gradient.ts
+@@ -72,7 +72,7 @@ fn cocg(c: vec3f) -> vec2f { return vec2f(0.5 * (c.r - c.b), 0.25 * (2.0 * c.g -
+  * - gain: lambda = min(1, gain x the v2 lambda) (S2 Eq. 14 is gain 1): a relative change of 1 / gain drops the history.
+  *   One value per signal of the pass (baked into the code, so signals with different gains still share a pipeline).
+  */
+-export interface GradientVariant { chroma?: boolean; gain?: number[]; robust?: RobustAntiLag }
++export interface GradientVariant { chroma?: boolean; gain?: number[]; robust?: RobustAntiLag; surface?: boolean }
+ 
+ /**
+  * D2 noise-robust anti-lag (option `antiLagRobust`, track D phase 2, tracks/d.md §5.2; our design). Per signal, baked
+@@ -87,6 +87,18 @@ export interface GradientVariant { chroma?: boolean; gain?: number[]; robust?: R
+  */
+ export interface RobustAntiLag { temporal: number[]; persist: number[] }
+ 
++/*
++ * GradientVariant.surface (option `antiLagSurfaceTest`, issue #51; our design, results/JITTER-EDGE-HISTORY-2.md): the 'auto'
++ * gradient of a stratum compares only the pixels whose sample shows the same surface as their own history. Each of the 9
++ * pixels is reprojected through its own motion and tested against the previous texel it lands in (the plane / normal test
++ * of the history, tapValid); the stratum's current mean and history mean are taken over the pixels that pass, the history
++ * read point-wise at that texel. Without it the current mean of all 9 pixels is compared with the history around the
++ * centre, so under a per-frame camera jitter a silhouette whose coverage of the stratum changes (samples landing on the
++ * other surface) reads as a shading change, and the 3 x 3-strata max spreads it ~4 px around every edge. The noise floor
++ * keeps the variance of all 9 samples, divided by the number of pixels that pass. Strata where none passes get no
++ * gradient (their pixels reset or take the 3 x 3 fallback in the temporal pass anyway).
++ */
++
+ /**
+  * v2 gradient samples (our design): one thread per 3x3 stratum and ONE reprojection,
+  * at the stratum centre. The history mean over the stratum is the mean of the 9
+@@ -119,6 +131,45 @@ export function gradientCreatePassV2(count: number, fromInput: boolean, gv: Grad
+     if (RT(i)) b.add(`momentsPrev${i}`, 'texture_2d<f32>', 'f');
+   });
+   const taps = [...Array(9).keys()].map((k) => [k % 3, Math.floor(k / 3)]);
++  // GradientVariant.surface (antiLagSurfaceTest): per-pixel surface test, sums over the pixels that pass
++  const S = !!gv.surface && !fromInput;
++  const SURF_GATHER = !S ? '' : /* wgsl */ `
++  // antiLagSurfaceTest: only pixels whose sample shows the surface of their own history count
++  ${I.map((i) => `var cL${i} = 0.0; var hL${i} = 0.0;${C ? ` var cC${i} = vec2f(0.0); var hC${i} = vec3f(0.0);` : ''}${RT(i) ? ` var hV${i} = 0.0;` : ''}`).join(' ')}
++  var cntH = 0.0;
++  if (!hasFlag(FRAME_RESET)) {
++    for (var k = 0; k < 9; k++) {
++      let q = p0 + vec2i(k % 3, k / 3);
++      if (!inside(q)) { continue; }
++      let gq = geoTap(geoCur, q);
++      if (gq.z <= 0.0) { continue; }
++      let uvq = uvOf(q);
++      let mvq = textureLoad(motionTex, q, 0).xy;
++      let prevUVq = uvq - vec2f(mvq.x, -mvq.y) * 0.5;
++      let worldq = (F.viewInv * vec4f(unprojectZ(F.projInv, ndcOf(uvq), -gq.z), 1.0)).xyz;
++      let t = vec2i(floor(prevUVq * F.dims));
++      if (!tapValid(t, gq, expectedPrev(q, gq, prevUVq, worldq), P0.planeTol, P0.normalTol)) { continue; }
++      cntH += 1.0;
++      ${I.map((i) => `{
++        let c = max(textureLoad(input${i}, q, 0).rgb, vec3f(0.0));
++        let hc = textureLoad(accumPrev${i}, t, 0).rgb;
++        cL${i} += luma(c); hL${i} += luma(hc);${C ? `
++        cC${i} += cocg(c); hC${i} += hc;` : ''}${RT(i) ? `
++        let mt = textureLoad(momentsPrev${i}, t, 0).rg; hV${i} += max(0.0, mt.y - mt.x * mt.x);` : ''}
++      }`).join('\n      ')}
++    }
++  }`;
++  const surfG0 = (i: number) => /* wgsl */ `
++    if (cntH > 0.0) {
++      let mI = cL${i} / cntH;
++      let mhI = hL${i} / cntH;${RT(i) ? `
++      let vr = max(v, ${(gv.robust!.temporal[i]).toFixed(6)} * hV${i} / cntH);` : `
++      let vr = v;`}${C ? `
++      let mc = sC${i} / cnt;
++      gc = vec4f(cC${i} / cntH - cocg(hC${i} / cntH), sqrt(max(sC2${i} / cnt - mc * mc, vec2f(0.0)) / cntH));${RT(i) ? `
++      gc = vec4f(gc.xy, gc.zw * sqrt(min(vr / max(v, 1e-20), 16.0)));` : ''}` : ''}
++      g0 = vec4f(mI - mhI, max(mI, mhI), vr / cntH, 1.0);
++    }`;
+   const code = /* wgsl */ `
+ ${FRAME_WGSL}
+ ${PARAMS_STRUCT}
+@@ -154,7 +205,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
+   var g = geoTap(geoCur, pAny);
+   g.grad = unpack2x16float(textureLoad(geoGrad, pAny, 0).r);
+   let dz = max(abs(g.grad.x), abs(g.grad.y));
+-  ${fromInput ? '' : /* wgsl */ `
++  ${fromInput ? '' : S ? SURF_GATHER : /* wgsl */ `
+   // history mean over the stratum (needs the centre, all 9 pixels on surfaces)
+   var hasHist = false;
+   var uA = vec2f(0.0); var uB = vec2f(0.0); var wA = vec2f(0.0); var wB = vec2f(0.0);   // per axis: tap uv, weight${I.some(RT) ? `
+@@ -184,7 +235,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
+     let gi = textureLoad(gradInput${i}, s, 0);   // (l_prev, l_curr, valid)
+     if (gi.z > 0.0 && !hasFlag(FRAME_RESET)) {
+       g0 = vec4f(gi.y - gi.x, max(gi.x, gi.y), 0.0, 1.0);
+-    }` : /* wgsl */ `
++    }` : S ? surfG0(i) : /* wgsl */ `
+     if (hasHist) {${C ? /* wgsl */ `
+       let ch = (textureSampleLevel(accumPrev${i}, smp, vec2f(uA.x, uA.y), 0.0).rgb * wA.x * wA.y
+               + textureSampleLevel(accumPrev${i}, smp, vec2f(uB.x, uA.y), 0.0).rgb * wB.x * wA.y
+diff --git a/packages/denoiser-realtime/src/svgf.ts b/packages/denoiser-realtime/src/svgf.ts
+index 13131ad..7edd8a3 100644
+--- a/packages/denoiser-realtime/src/svgf.ts
++++ b/packages/denoiser-realtime/src/svgf.ts
+@@ -133,6 +133,14 @@ export interface SvgfOptions {
+    * light switch), 0.15 for specular and SO (0.25 / 0.5 cost 0.13 / 0.28 dB pooled); was 1 / 0.5 (tracks/d.md "Phase 3").
+    */
+   antiLagPersistence?: number;
++  /**
++   * 'auto' anti-lag under a per-frame camera jitter (issue #51, results/JITTER-EDGE-HISTORY-2.md; our design): a stratum's
++   * gradient compares only the pixels whose sample shows the same surface as their own history (each pixel reprojected
++   * and tested like the history), so a silhouette whose coverage of the stratum changes with the jitter no longer reads
++   * as a shading change. Default false. Needs antiLag 'auto' and payload 'radiance'; shared by the signals of a pipeline
++   * (first signal's value). Structural.
++   */
++  antiLagSurfaceTest?: boolean;
+   /**
+    * Multiply the result by the demodulation factor (`inputs.demodulation`, or
+    * `guides.albedo` for diffuse). Default false: output stays demodulated,
+@@ -374,6 +382,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
+     antiLagRobust: o.antiLagRobust ?? (antiLag === 'auto' && o.payload !== 'sh'),   // phase 3: per-signal values below
+     antiLagTemporalNoise: o.antiLagTemporalNoise === undefined || o.antiLagTemporalNoise < 0 ? -1 : o.antiLagTemporalNoise,
+     antiLagPersistence: o.antiLagPersistence === undefined || o.antiLagPersistence < 0 ? -1 : Math.min(1, o.antiLagPersistence),
++    antiLagSurfaceTest: o.antiLagSurfaceTest ?? false,
+     remodulate: o.remodulate ?? false,
+     timestamps: o.timestamps ?? false,   // D5: opt-in (was true)
+     outputAliasing: o.outputAliasing ?? o.payload !== 'sh', // since SVGF-COST (Dennis §12 item 4 (c): "if it measures clean")
+@@ -503,6 +512,7 @@ export function structuralKey(o: ResolvedOptions) {
+   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
+   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
+   if (o.antiLagRobust) k.push('rob');
++  if (o.antiLagSurfaceTest) k.push('ast');
+   return k.join('|');
+ }
+ 
+@@ -568,11 +578,13 @@ export class SvgfPipeline {
+     // antiLagGain is per signal (not structural): each signal's value is baked into the shared lambda pass
+     const rob0 = o.antiLagRobust ? signals.map((s) => robustOf(s.kind, s.opts)) : undefined;
+     const rob = rob0?.some((r) => r.temporal > 0 || r.persist > 0) ? rob0 : undefined;   // all 0 / 0: the plain anti-lag
+-    this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1) || rob
++    this.gradVariant = o.antiLagChroma || signals.some((s) => s.opts.antiLagGain !== 1) || rob || o.antiLagSurfaceTest
+       ? { chroma: o.antiLagChroma, gain: signals.map((s) => s.opts.antiLagGain),
+-        ...(rob ? { robust: { temporal: rob.map((r) => r.temporal), persist: rob.map((r) => r.persist) } } : {}) } : undefined;
++        ...(rob ? { robust: { temporal: rob.map((r) => r.temporal), persist: rob.map((r) => r.persist) } } : {}),
++        ...(o.antiLagSurfaceTest ? { surface: true } : {}) } : undefined;
+     this.persist = !!rob?.some((r) => r.persist > 0);
+     if (o.antiLagRobust && o.antiLag !== 'auto') throw new Error(`${label}: antiLagRobust needs antiLag 'auto'`);
++    if (o.antiLagSurfaceTest && o.antiLag !== 'auto') throw new Error(`${label}: antiLagSurfaceTest needs antiLag 'auto'`);
+     if (this.gradVariant && this.sh) throw new Error(`${label}: antiLagChroma / antiLagGain need payload 'radiance'`);
+     if (o.outputAliasing && this.sh) throw new Error(`${label}: outputAliasing needs payload 'radiance'`);
+     const box = o.kernel === '3x3';
+diff --git a/tools/rt-capture/src/denoisers.ts b/tools/rt-capture/src/denoisers.ts
+index b6a7920..0719abf 100644
+--- a/tools/rt-capture/src/denoisers.ts
++++ b/tools/rt-capture/src/denoisers.ts
+@@ -191,6 +191,8 @@ export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOp
+   if (st.antiLagHistoryScale !== undefined) o.antiLagHistoryScale = !['0', 'false', 'off'].includes(st.antiLagHistoryScale);
+   if (st.stabilize !== undefined) o.stabilize = !['0', 'false', 'off'].includes(st.stabilize);
+   if (st.antiLagRobust !== undefined) o.antiLagRobust = !['0', 'false', 'off'].includes(st.antiLagRobust);
++  // issue #51 (results/JITTER-EDGE-HISTORY-2.md): per-pixel surface test in the 'auto' gradient
++  if (st.antiLagSurfaceTest !== undefined) o.antiLagSurfaceTest = !['0', 'false', 'off'].includes(st.antiLagSurfaceTest);
+   // timestamps: the package default is off since track D's D5; replays keep per-pass GPU times unless `timestamps=0`
+   o.timestamps = st.timestamps !== undefined ? !['0', 'false', 'off'].includes(st.timestamps) : (o.timestamps ?? true);
+   return o as SpecularSvgfOptions;

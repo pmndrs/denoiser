@@ -1,0 +1,105 @@
+{
+ "_about": "FINAL (2026-11-29): diffuse antiLagRobust default off; rows a (before phase 3), b (phase 3), c (final). Committed with tracks/d.md "Phase 3 correction".",
+ "captureTimingScene": "synthetic-plane-1080p",
+ "native": {
+  "diffuse": [
+   "nrd-reblur",
+   "nrd-relax"
+  ],
+  "specular": [
+   "nrd-reblur",
+   "nrd-relax"
+  ],
+  "visibility": [
+   "nrd-sigma"
+  ],
+  "ao": [
+   "nrd-reblur-occlusion"
+  ]
+ },
+ "cost": [],
+ "nativeCost": {
+  "ours:gi": "nrd-reblur"
+ },
+ "rows": {
+  "raw": {
+   "kind": "baseline",
+   "label": "raw 1-ray input"
+  }
+ },
+ "scenes": [
+  {
+   "id": "G3-orbit",
+   "golden": "G3",
+   "status": "golden capture, 4096 spp: Sponza orbit",
+   "title": "G3 Sponza orbit: diffuse + AO",
+   "capture": "golden-G3-orbit",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "diffuse"
+   ],
+   "gates": []
+  },
+  {
+   "id": "G4-pan-light-on",
+   "golden": "G4",
+   "status": "golden capture, 4096 spp: Bistro pan, lantern switches on at frame 32",
+   "title": "G4 Bistro pan + light on: diffuse + specular",
+   "capture": "golden-G4-pan-light-on",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "diffuse",
+    "specular"
+   ],
+   "gates": []
+  },
+  {
+   "id": "G5-turntable",
+   "golden": "G5",
+   "status": "golden capture, 4096 spp: turntable, thin and glossy detail",
+   "title": "G5 turntable: diffuse + specular",
+   "capture": "golden-G5-turntable",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "diffuse",
+    "specular"
+   ],
+   "gates": []
+  },
+  {
+   "id": "G4-pan-lamp-switch",
+   "golden": "G4",
+   "status": "golden capture, 4096 spp: lantern A off, lamp B on at frame 32",
+   "title": "G4 Bistro pan, lamp switch: diffuse + specular",
+   "capture": "golden-G4-pan-lamp-switch",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "diffuse",
+    "specular"
+   ],
+   "gates": []
+  },
+  {
+   "id": "pt-sponza-lamps-switch",
+   "title": "pt Sponza lamps, lamps off at frame 24",
+   "capture": "pt-sponza-lamps-switch",
+   "capturesDir": "C:/dev/pt-shootout/captures",
+   "tonemap": "aces",
+   "native": null,
+   "signals": [
+    "diffuse"
+   ],
+   "status": "path traced 1 spp, maxDepth 2, pt capture",
+   "gates": [],
+   "fast": true
+  }
+ ]
+}

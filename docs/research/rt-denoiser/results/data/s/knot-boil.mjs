@@ -3,7 +3,7 @@
 // denoiser output, next to the clean reference's own boil (docs/research/rt-denoiser/tracks/s.md).
 //
 //   node docs/research/rt-denoiser/results/data/s/knot-boil.mjs <capture> <denoiser,...> [--json out.json] [--from 8]
-//        [--rect x,y,w,h] [--dynK 8] [--dynDelta 0.06]
+//        [--rect x,y,w,h] [--dynK 8] [--dynDelta 0.06] [--frames N]
 //
 // History: per frame, every pixel's history tap is the max-weight valid tap of its bilinear reprojection footprint
 // (capture motion; viewz within 2 %, as shadow-regions.mjs / compare.mjs), chained back over frames. Static camera:
@@ -34,7 +34,7 @@ import zlib from 'node:zlib';
 import { OUTPUTS_DIR, frameDir, invert, isScored, readBuffer, readF32, readManifest, resolveCapture, xform } from '../../../../../../tools/rt-capture/lib/capture.mjs';
 
 const args = process.argv.slice(2);
-const VALUE_OPTS = new Set(['json', 'from', 'rect', 'dynK', 'dynDelta', 'outputs', 'interp', 'debug', 'popmap', 'popThr']);
+const VALUE_OPTS = new Set(['json', 'frames', 'from', 'rect', 'dynK', 'dynDelta', 'outputs', 'interp', 'debug', 'popmap', 'popThr']);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; };
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && VALUE_OPTS.has(args[i - 1].slice(2))));
 const capDir = resolveCapture(pos[0]);
@@ -43,7 +43,7 @@ const dens = pos[1].split(',');
 const outRoot = path.join(path.resolve(opt('outputs', OUTPUTS_DIR)), capName);
 const FROM = Number(opt('from', 8)), DYN_K = Number(opt('dynK', 8)), DYN_D = Number(opt('dynDelta', 0.06));
 const m = readManifest(capDir);
-const W = m.width, H = m.height, N = W * H, F = m.frames.length;
+const W = m.width, H = m.height, N = W * H, F = Math.min(m.frames.length, Number(opt('frames', m.frames.length)));   // --frames N: only the first N (short replays)
 const rectArg = opt('rect', capName.includes('knot-static') || capName.includes('knot-still') ? '380,170,200,190' : '');
 const RECT = rectArg ? rectArg.split(',').map(Number) : null;
 const hasMz = m.buffers.some((b) => b.name === 'motion_z');

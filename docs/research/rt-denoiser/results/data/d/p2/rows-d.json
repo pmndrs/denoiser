@@ -1,0 +1,8 @@
+{
+  "auto": { "kind": "ours", "label": "ours, package defaults (svgf-auto, occlusion-svgf-auto)", "base": "ours",
+    "denoiser": { "diffuse": "svgf-auto", "specular": "svgf-auto", "visibility": "shadows", "ao": "occlusion-svgf-auto" } },
+  "robust": { "kind": "ours", "label": "package defaults + antiLagRobust (D2)", "base": "ours",
+    "denoiser": { "diffuse": "svgf-auto?antiLagRobust=1", "specular": "svgf-auto?antiLagRobust=1", "visibility": "shadows", "ao": "occlusion-svgf-auto?antiLagRobust=1" } },
+  "stab": { "kind": "ours", "label": "package defaults + stabilize (D1 / D6)", "base": "ours",
+    "denoiser": { "diffuse": "svgf-auto?stabilize=1", "specular": "svgf-auto?stabilize=1", "visibility": "shadows", "ao": "occlusion-svgf-auto?stabilize=1" } }
+}

@@ -2,6 +2,7 @@
 // Any other query parameter is passed to the denoiser as a setting (and lands in run.json).
 // (src/run.ts; the test bed's ?mode=replay runs the same code.)
 // No capture: lists captures and denoisers. Result in window.__rtc for run-headless.mjs.
+// ?mode=upscale&capture=<name>&input=<what>&output=<folder>: the jitter bench's upscale stage (src/upscale.ts).
 // ?mode=rewrite&capture=<name>[&as=<new name>]: uploads the capture to GPU textures and
 // writes it back through CaptureWriter (default <name>-rewrite): a writer/readback self-test
 // (compare the two folders byte for byte).
@@ -10,6 +11,7 @@ import { registerOidnDenoisers } from './oidn-entries';
 import { CaptureTextures, loadManifest } from './replay';
 import { replayFromQuery } from './run';
 import { CaptureWriter } from './writer';
+import { upscaleFromQuery } from './upscale';
 import { CaptureClient } from './format';
 
 // Offline (async, replay-only) entries: OIDN 2 single-frame baseline (src/oidn-entries.ts).
@@ -72,6 +74,11 @@ async function main() {
   if (q.get('mode') === 'rewrite') {
     out.results = await rewrite(device, capture, q.get('as') ?? `${capture}-rewrite`);
     log(JSON.stringify(out.results));
+    out.ready = true;
+    return;
+  }
+  if (q.get('mode') === 'upscale') {
+    out.results = await upscaleFromQuery(device, q, { log, onFrame: (i) => { out.frame = i; } });
     out.ready = true;
     return;
   }

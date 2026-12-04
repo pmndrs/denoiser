@@ -1,3 +1,4 @@
+# Predates the 2026-11-29 SVGF option prune (tracks/d.md "Removed in phase 3"), removed settings: feedback (review-bench SVGF setting); the svgf-feedback runs no longer reproduce.
 """Plans for rb-run.mjs (track R phase 1). python3 rb-plans.py <name> <out.json>; names below.
 Every run renders the same still pose (or orbit) from a rebuilt graph; `still` = 60 warm-up + 16 grabbed frames."""
 import json

@@ -1,4 +1,5 @@
 #!/bin/zsh
+# Predates the 2026-11-29 SVGF option prune (tracks/d.md "Removed in phase 3"), removed settings: feedback; replays now stop with an error on it.
 # Track D experiment batch 1 (tracks/d.md "Causes"): one change at a time against the shipped joint default (svgf-auto),
 # diffuse scored; AO arms against occlusion-svgf-auto. Settings go through the registry (svgfOptions; d. = diffuse only).
 D=${0:A:h}

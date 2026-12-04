@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rtCapture } from './src/vite-plugin';
@@ -12,12 +12,16 @@ import { rtCapture } from './src/vite-plugin';
 //                          vite.config.ts: `git archive <commit> packages/denoiser-realtime/src | tar -x -C <d>`,
 //                          then <d>/packages/denoiser-realtime/src), so results don't move while
 //                          another agent edits the package (Vite serves src/ live)
+//   RT_UPSCALER_DIR=<dir>  the @pmndrs/upscaler package folder (>= 0.6, dist/core.js) for ?mode=upscale
 //   RT_NO_HMR=1            no HMR: a file edit then never reloads a running headless page
 // `/tzas/*` serves the OIDN weights (packages/denoiser/tzas) for the offline `oidn` entries.
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const tzas = path.join(root, 'packages/denoiser/tzas');
 const realtime = process.env.RT_REALTIME_SRC;
 const alias: { find: string | RegExp; replacement: string }[] = [];
+// @pmndrs/upscaler >= 0.6 (its engine-free core) for ?mode=upscale: RT_UPSCALER_DIR, else this repo's own install if it has one.
+const upscalerDir = [process.env.RT_UPSCALER_DIR, path.join(root, 'node_modules/@pmndrs/upscaler')].find((d) => d && existsSync(path.join(d, 'dist/core.js')));
+const upscaler = upscalerDir ? realpathSync(upscalerDir).replace(/\\/g, '/') : null;
 if (realtime) alias.push({ find: /^(\.\.\/)+packages\/denoiser-realtime\/src\/index$/, replacement: `${realtime}/index.ts` });
 
 export default defineConfig({
@@ -34,8 +38,9 @@ export default defineConfig({
     },
   }],
   server: {
-    fs: { allow: ['../..', ...(realtime ? [realtime] : [])] },
+    fs: { allow: ['../..', ...(realtime ? [realtime] : []), ...(upscaler ? [upscaler] : [])] },
     ...(process.env.RT_NO_HMR ? { hmr: false } : {}),
   },
   resolve: { alias },
+  define: { __RT_UPSCALER_CORE__: JSON.stringify(upscaler ? `/@fs/${upscaler.replace(/^\//, '')}/dist/core.js` : null) },
 });

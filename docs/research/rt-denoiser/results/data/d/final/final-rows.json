@@ -1,0 +1,29 @@
+{
+ "a": {
+  "kind": "ours",
+  "label": "(a) defaults before phase 3",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?stabilize=false&antiLagRobust=false",
+   "specular": "svgf-auto?stabilize=false&antiLagRobust=false"
+  }
+ },
+ "b": {
+  "kind": "ours",
+  "label": "(b) phase-3 defaults (diffuse stabilize + antiLagRobust on)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?d.stabilize=true&antiLagRobust=true",
+   "specular": "svgf-auto?d.stabilize=true&antiLagRobust=true"
+  }
+ },
+ "c": {
+  "kind": "ours",
+  "label": "(c) final defaults (diffuse antiLagRobust off)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto",
+   "specular": "svgf-auto"
+  }
+ }
+}

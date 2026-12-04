@@ -75,7 +75,7 @@ Additions to `@pmndrs/denoiser-core/temporal.ts` (additive): `FrameGuides.viewZ`
 - `'auto'`: temporal gradients estimated from the signal itself (per 3×3
   stratum: current mean luminance vs the reprojected accumulated history, with
   the noise of the current mean subtracted as a k·σ floor). No renderer work.
-- **v2** (`antiLagVersion: 2`, default since 2026-10-25; results/M1.md §12): the noise
+- **v2** (since 2026-10-25; results/M1.md §12): the noise
   floor uses the variance of the *reconstructed* gradient (local var δ × ΣK² of the
   composite à-trous kernel, tracked through the iterations). v1 propagated var as if
   every tap were independent, so σ came out ~4.5× too small, λ was > 0 on ~90 % of
@@ -85,8 +85,8 @@ Additions to `@pmndrs/denoiser-core/temporal.ts` (additive): `FrameGuides.viewZ`
   reprojection per stratum (history mean from 4 bilinear taps), packed f16 state, 4
   reconstruction iterations, and a 3×3 young-history variance for specular. Same
   quality as v1 (diffuse 39.12 vs 39.13, specular 35.04 vs 34.96 dB pooled, 7 paths)
-  for +0.25 ms over `'off'` on the joint denoiser (v1: +1.7 ms). `antiLagVersion: 1`
-  restores the M1 passes for comparisons.
+  for +0.25 ms over `'off'` on the joint denoiser (v1: +1.7 ms). v1 (the old `antiLagVersion: 1`) was removed in
+  phase 3 (2026-11-29): it never won a comparison.
 - `'gradient'`: A-SVGF proper. The renderer supplies `inputs.gradient`, one texel
   per 3×3 stratum (`ceil(W/3) × ceil(H/3)`, rgba32float/rgba16float):
   r = luminance of the forward-projected sample as shaded last frame,
@@ -96,20 +96,19 @@ Additions to `@pmndrs/denoiser-core/temporal.ts` (additive): `FrameGuides.viewZ`
 ## Options (SVGF)
 
 All optional; defaults in brackets. Shared: `temporalAlpha` [0.2; 0.1 with
-anti-lag], `momentsAlpha` [= temporalAlpha], `maxHistory` [64],
+anti-lag], `maxHistory` [64],
 `historyFilter` ['bilinear' | 'catmull-rom'], `planeDistance` [0.01],
 `normalThreshold` [0.95], `atrousIterations` [5], `kernel` ['3x3' | '5x5'],
-`feedback` [false; the paper's true compounds blur, results/M1.md §4], `sigmaDepth/Normal/Luminance` [1, 128, 4],
-`varianceRampFrames` [4], `spatialVarianceBoost` [3], `spatialVarianceRadius` [3; 1 for
+`sigmaDepth/Normal/Luminance` [1, 128, 4],
+`varianceRampFrames` [4], `spatialVarianceRadius` [3; 1 for
 specular with anti-lag v2], `luminanceVariance`
-['sample' | 'mean'], `antiLag` ['auto' | 'off' | 'gradient'], `antiLagVersion` [2 | 1],
-`antiLagNoiseFloor` [diffuse 2, specular 1; v1: 2], `antiLagRadius` [1], `gradientIterations` [4; v1: 5],
+['sample' | 'mean'], `antiLag` ['auto' | 'off' | 'gradient'],
+`antiLagNoiseFloor` [diffuse 8 (2 with the SH payload and for `OcclusionDenoiser`), specular 1], `antiLagRadius` [1],
 `youngNormalPower` [16 since 2026-10-26 (Dennis q18 (a); the SH payload since review target 5); 0 for
 `OcclusionDenoiser`: the normal edge-stop exponent of a pixel's first frame, ramping to `sigmaNormal` over
 `varianceRampFrames`; removes the blotches on curved surfaces in the first frames after a reset, +5 % cost on the RTX
 bench; 0 = the previous behaviour; SPEC §4.4; payload 'sh' honours an explicit value since review target 5 (before, it
-was ignored there; results/T5-normal-detail.md)], `spatialHistoryWeight` [0; measured null], `youngLuminanceWeight`
-[1 = off; measured a loss], `f16Rounding` ['nearest' since 2026-10-27 (Dennis q25 (a)); 'store' for payload 'sh':
+was ignored there; results/T5-normal-detail.md)], `f16Rounding` ['nearest' since 2026-10-27 (Dennis q25 (a)); 'store' for payload 'sh':
 `'nearest'` rounds to nearest-even before every rgba16float store; `'store'` leaves it to the platform, and Metal
 truncates toward zero, so every history sat 0.2–0.7 % dark. Gains: diffuse +0.07 dB, AO +0.19 (at 4096 spp +0.22 /
 +0.42), FLIP −4 / −17 %, no cost; loss: none measured; look: SVGF outputs 0.2–0.5 % brighter on Metal, contacts that
@@ -125,12 +124,44 @@ same leak A-SVGF's luminance gradient already shows on a brightness change (its 
 §2). false = A-SVGF's luminance-only gradient; results/T3-light-changes.md],
 `antiLagGain` [1, per signal; λ = min(1, gain × the A-SVGF ratio): faster reaction, more boil on still views, fails
 rule 9 at 2 and 1.5],
-`remodulate` [false], `timestamps` [true], `outputAliasing` [true for the radiance payload since 2026-10-27 (false for 'sh' and OcclusionDenoiser); the last à-trous iteration writes into the
-ping-pong texture that then serves as the output, −8 B/px per signal (140 → 124 B/px for the joint A-SVGF default),
-same values and cost, output valid until the next dispatch as for every output; radiance payload only;
-results/SVGF-COST.md]. Specular only:
+`remodulate` [false], `timestamps` [false since track D's phase 2: set true to read per-pass GPU ms]. The last à-trous
+iteration writes straight into a ping-pong texture that serves as the output (−8 B/px per signal, results/SVGF-COST.md;
+the option `outputAliasing` was removed in phase 3, it is always on for the radiance payload). Specular only:
 `specularHistoryScale` [1], `specularHistoryCurve` [0.5], `lobeFraction`
-[0.75], `specularNormalWeight` ['lobe' | 'power'], `radiusScale` [1].
+[0.75], `radiusScale` [1].
+Reflections that move (specular only, need `inputs.hitDistance`, 0 = miss; opt-in, they failed the real-scene check
+under motion): `reflectionReprojection` ['surface' | 'virtual' | 'dual'] picks where the history is fetched: where the
+surface was ('surface'), where the reflected image was ('virtual', less smear on mirrors, can duplicate images), or a
+blend of both on smooth surfaces ('dual'); `reflectionHitTest` [false] drops history whose reflected depth changed
+(shorter trails behind moving reflected objects, noisier reflection edges; +8 B/px).
+Mirrors (specular only, radiance payload, opt-in; track R): `specularMinAlpha` [0] treats roughness below
+√`specularMinAlpha` as that roughness in the history cap. At 0 a roughness-0 pixel keeps 1 frame of history, so mirrors
+pass through unfiltered; 0.001 matches three's GGX sampler, which never traces a perfect mirror anyway. No change on
+surfaces rougher than that. `specularMirrorHistory` [1 = off] keeps at least this many frames (e.g. 8) where camera
+motion would cut the history shorter, and clips that extra history to the current frame's 3×3 so slid reflections and
+screen-space hit / miss flips don't linger.
+Spike clamp: `fireflyClamp` [16 for diffuse; off (0) for specular, the SH payload and `OcclusionDenoiser`]: an input
+sample more than this many standard deviations above what its spot normally sees is scaled down before anything reads
+it. Without it one rare bright path at 1 spp flashes a whole surface for a frame or two. It removes a little light where
+a scene is lit by rare bright samples (about 15 % on a Sponza lit by 64 small lamps, 1 to 2 % elsewhere); raise it or set
+0 if that matters more than the flashes. One pass and one rgba16float texture per clamped signal, about +0.3 ms at 1080p.
+
+Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
+`OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the
+à-trous filter averages the finished picture over time (reprojected, clipped to this frame's 3×3 neighbourhood).
+Still and moving views of diffuse light boil 15–50 % less on the golden Sponza captures, FLIP and PSNR get a little
+better there, and the Bistro light switch settles in 4 frames instead of 6; the turntable loses 0.3 dB (a little
+smoothing on the moving object). Specular and AO lose 0.6–1.5 dB of detail with it at every setting tried, so they keep
+it off (turn it on per signal if you prefer calm). `stabilizeAlpha` [0.15], `stabilizeClip` [0.75 σ],
+`stabilizeAntiLagGain` [1]. +16 B/px per stabilized signal, one full-resolution pass.
+`antiLagRobust` [on for specular, off for diffuse and in `OcclusionDenoiser`]: anti-lag that ignores noise spikes.
+Per signal, `antiLagTemporalNoise` [diffuse 0.25, specular 0] adds the history's own noise to the threshold, and
+`antiLagPersistence` [diffuse 0, specular 0.15] makes a change count fully only if it was there last frame too. On
+specular it is 3–5 % calmer under a moving occluder or a pan for −0.08 dB. On diffuse (`antiLagRobust: true`) it is a few %
+calmer on still and orbiting views, but on a 1-spp path-traced scene it kept the old light one frame longer after a lamp
+switch and took 19 frames to settle instead of 10, so diffuse leaves it off (it was on for a few hours in phase 3;
+tracks/d.md "Phase 3 correction"). More persistence is calmer still (diffuse at 0.5: still Sponza −45 % boil) but costs
+detail and light-switch accuracy (Bistro −0.6 dB), so it is yours to turn up.
 History tests (review target 6, results `T6-boundaries.md`): `historyFallback` ['3x3' |
 'off' | 'strict'] (the SVGF paper's 3×3 fallback when the 2×2 footprint fails; 'off' wins on the test bed but loses
 on Bistro / Sponza AO; measured, not adopted), `normalTest` ['soft' since 2026-10-27 (Dennis q31 (a)) | 'center' |
@@ -174,15 +205,18 @@ hard test left AO boiling at 2.6× the reference's own level and diffuse at 2.1�
 |---|---|---|
 | (each pass below handles one or both signals per thread) | | |
 | `prepass` (shared) | depth / viewZ, normal, roughness → tap geometry (linear depth f32, oct normal 12+12 b, roughness 8 b) and depth slope (2×f16) | rg32uint ×2 (ping-pong), r32uint |
-| `gradient_create`, `gradient_atrous_0..3`, `gradient_lambda` (anti-lag only) | input, history → per 3×3 stratum (δ, Δ, σ δ, 1 + kernel variance), (mean l, σ l, z, ∣∇z∣) as 8 × f16 → λ max-filtered over 3×3 strata | rgba32uint ×2 + r32float at 1/3 res (v1: rgba32float ×4, 5 iterations) |
+| `gradient_create`, `gradient_atrous_0..3`, `gradient_lambda` (anti-lag only) | input, history → per 3×3 stratum (δ, Δ, σ δ, 1 + kernel variance), (mean l, σ l, z, ∣∇z∣) as 8 × f16 → λ max-filtered over 3×3 strata | rgba32uint ×2 + r32float at 1/3 res |
 | `temporal` | input + reprojected history → integrated color + history length n; luminance moments | rgba16float ×2 (rgb, n), rg32float ×2 |
 | `variance` | → color + **standard deviation** (bilateral spatial estimate blended in while n < 4) | rgba16float |
-| `atrous_0..K-1` | edge-avoiding à-trous ping-pong; iteration 0 also writes the feedback history; the last writes the output | rgba16float ×2, + history (rgba16float), output (rgba16float) |
+| `atrous_0..K-1` | edge-avoiding à-trous ping-pong; the last writes the output | rgba16float ×2, output (rgba16float) |
+| `stabilize` (on for diffuse by default; off with `remodulate` or payload 'sh') | filtered output + the previous stabilized output, reprojected and clipped to this frame's 3×3 mean ± 0.75 σ (YCoCg), blended with max(0.15, 1 / n) raised by the anti-lag λ → the output | rgba16float ×2 per stabilized signal (+16 B/px) |
 
-Internal memory per signal: 56 B/px including the output (+8 with feedback),
-plus 20 B/px shared geometry: ≈ 148 B/px for diffuse + specular with feedback
+Internal memory per signal: 56 B/px including the output,
+plus 20 B/px shared geometry: ≈ 132 B/px for diffuse + specular
 (SPEC §10.2 estimates 112 without outputs; SVGF is the baseline, not the
-memory-target filter). Anti-lag adds 4 B/px per signal (v1: ~7.6).
+memory-target filter). Anti-lag adds 4 B/px per signal. The phase-3 defaults add more: +16 B/px for diffuse
+`stabilize` (two rgba16float) and about +0.9 B/px for the specular persistence history (two r32float at 1/3 × 1/3 resolution), so
+≈ 149 B/px for diffuse + specular at the defaults, plus the anti-lag 4 B/px per signal. `stabilize: false` and `antiLagRobust: false` give 132 back.
 
 ## Results (dev page, synthetic scene, 1920×1080, Apple M5 Pro, Chrome)
 
@@ -196,7 +230,7 @@ flicker = mean |e_t − e_{t−1}| (e = output − truth).
 | noisy input | 14.04 dB | — | 15.87 dB | — |
 | spatial only (history reset every frame) | 40.13 | 0.0089 | 41.00 | 0.0080 |
 | **SVGF (defaults: `feedback: false`)** | 41.55 | 0.0021 | 45.64 | 0.0018 |
-| SVGF, `feedback: true` (paper; old default) | 40.48 | 0.0020 | 43.56 | 0.0017 |
+| SVGF, `feedback: true` (paper; old default; the option was removed in phase 3) | 40.48 | 0.0020 | 43.56 | 0.0017 |
 | SVGF, `feedback: true, kernel: '5x5'` | 40.32 | 0.0021 | | |
 | **A-SVGF (`antiLag: 'auto'`, quality option)** | **42.52** | **0.0018** | **46.39** | **0.0015** |
 | A-SVGF, `feedback: true` | 41.62 | 0.0017 | 44.52 | 0.0013 |
@@ -299,21 +333,8 @@ gi.dispatch({ radiance: diffuseDemod, hitDistance /* optional, world units, 0 = 
   a moving object's floor contact; 0 / 'center' = the previous plane test only) and `virtualHitTest` [true] (drops
   virtual-motion history whose hit distance disagrees: removes the duplicate images on clean mirrors). The occlusion
   pipeline keeps 0 / 'center' / false (not measured there).
-  **Opt-in (2026-10-28, not yet A/B'd under rule 9): `dropoutGuard` [false]**, specular only. The low-roughness rules
-  treat a mirror as clean input: the anti-lag detector and the history-fix window centre on the pixel, the detector
-  floor goes to 0, and the virtual hit test and virtual confidence use a hit-distance tolerance of about 0.05, while
-  a perfect mirror's only history is the virtual one. Screen-space tracing breaks that where a pixel flips between an
-  SSR hit and a far fill (probe or environment) from frame to frame: those rules then discard the history every frame
-  and the flicker passes straight through. With `dropoutGuard`, a pixel that keeps flipping between a hit and a miss
-  (a per-pixel running count of flips) inside a 3×3 that holds both is handled as a rough surface in those four places
-  only (never in the kernels' weights or radii); everywhere else it computes exactly as before. **Pass fills as hit
-  distance 0** (the miss convention): a "far" value such as 100 reads as a hit and the guard never fires. Workbench,
-  still camera, mirror scene without local probes: flicker 2.51 → 1.03 (three's tracer 4.06 → 1.36; the FFX port
-  0.72 / 1.19); roughness 0.25: 0.72 → 0.54. On the 12 ray-traced reflection paths it leaves the tracked reflection
-  unchanged and gains up to 2.5 dB at reflected sky edges, but loses 1.5 dB on a turning mirror and on a convex one
-  (results `DROPOUT-GUARD.md`). Experimental. Tuning: `tune.dropoutLo` / `dropoutHi` [0.1 / 0.3], the smoothstep on
-  the flip rate; `tune.dropoutParts` [15] is an ablation mask (1 detector, 2 virtual hit test, 4 virtual confidence,
-  8 history fix).
+  The opt-in `dropoutGuard` (SSR hit / miss flicker on mirrors) was removed on 2026-11-29: it made no measurable
+  difference on the reflection bench (results `DROPOUT-GUARD.md` keeps its history).
   **Opt-in: a plain per-tap normal test** (`normalThreshold: 0.8, normalTest: 'center'`; Dennis q28 (b), 2026-10-27:
   stays an option). What it does: every history tap whose normal is more than ~37° from the pixel's is dropped, with no
   relaxation to the neighbourhood, so dense or normal-mapped geometry resets more often and the `'spatial'` history fix
@@ -482,32 +503,33 @@ const out = shadows.dispatch(
 - Renderer contract (SPEC SH-7, not enforced): unjittered shadow-ray origins; blue-noise light
   samples (golden-ratio animation for a scalar, R2 for 2-D samples). The temporal clamp relies
   on blue-noise samples (its window is about 2 standard errors of the 5×5 mean).
-- Options (defaults): `maxHistory` [15], `historyScale` [1] (history cap ≈ W_px²), `minHistory`
-  [1], `clampSigma` [0.4], `clampFloor` [0.05], `clampGeometry` [true] (normal-tested 5×5 window), `clampMinTaps` [3], `clampEdgePx` [2], `antiLagGain` [64] (old name `antiLag` still accepted, deprecated), `antiLagHistory` [0],
-  `stabilize` [0.25] (0 = off: no pass, 40 B/px), `stabilizeBox` [0.05 @1080p], `stabilizeAntiLag` [64], `stabilizeYoung` [0], `rotationStep` [0 since 2026-10-27, q23; was 0.618: the kernel's rotation then changes every frame],
-  `uniformSnap` ['change'], `snapHardPx` [2] ('change' also snaps uniform windows where the own penumbra is under 2 px:
-  crisp hard edges on a moving camera), `backfacePass` [true] (surfaces with the whole light below their horizon keep
-  their input: stay black), `noiseCap` [0] / `noiseCapSettled` [false] (cap the H18 noise radius at k × the
-  occluder-sized radius: sharper near-hard shadows, but more boil in wide penumbrae), `stepTest` [true since 2026-10-27,
-  q23] (no noise-sized kernel where the raw 5×5 is a clean step: crisper hard edges and contacts, wide penumbrae
-  unchanged), `edgeBox` [true since 2026-10-27, q23] (hard edges: history clamped to the 3×3 raw min / max, no trailing
-  behind moving hard shadows), `terminatorAnalytic` [true since 2026-10-27, q24] (occluder-free terminators get the
-  analytic above-horizon fraction of the light instead of a 16 px kernel) — results/SHADOWS-MOTION.md, `horizonSnap`
-  [true since 2026-10-27, q24] (whole light below the horizon and a 0 sample: the history is 0, so a surface turning
-  away from a moving light doesn't keep its lit history; pairs with `terminatorAnalytic`; both **need the exact light**,
-  see below), `floorE` [0.05 since 2026-10-27, q29] (the 1-px `minRadius` floor scaled by the noise estimate E, down to
-  half where E is 0: with `stepTest`, contacts and sub-pixel penumbrae are no longer blurred; 0 = the fixed 1-px floor),
-  `lightMotion` [0; opt-in, see below] — results/SHADOWS-FOLLOWUPS.md, `normalThreshold` [0] / `normalTest`
-  ['center'] (a history normal test as on the recurrent filter: passes rule 9 but gains only +0.004…+0.010 dB for
-  +5.8 % cost, results/T6-boundaries.md), `catmullRom` [true], `planeDistance` [0.01], `radiusScale` [0.75],
-  `historyShrink` [0.5], `minRadius` [1 px], `maxRadius` [48 px @1080p], `maxScaleHistory` [7],
-  `noiseRadius` [32 px @1080p], `noiseBlend` [0.5], `noiseYoung` [0], `youngMean` [0.75],
-  `youngFrames` [8], `youngTaper` [0.25], `youngRadius` [2], `youngMinPx` [1], `mergeMin` [true], `terminatorRadius`
-  [16 px @1080p], `geometryTolerance` [0.02], `normalAngle` [30°], `normalWeight` [true],
-  `pass1Phase` [0.382], `spatialPasses` [2], `tileSkip` [true], `anisotropy` [false],
-  `anisotropyMax` [4], `freshBoost` [0], `timestamps` [true]; `uniformSnap` takes `true` (snap
-  wherever the 5×5 samples agree: best FLIP), `'change'` (default: only after a change) or `false` (+0.18 dB pooled on v2). Every one is documented in `src/shadow.ts`; M4.md has
-  the measurements behind them.
+- Options (defaults). Core: `maxHistory` [15], `clampSigma` [0.4], `clampFloor` [0.05], `clampGeometry` [true]
+  (normal-tested 5×5 window), `antiLagGain` [64], `planeDistance` [0.01], `radiusScale` [0.75], `minRadius` [1 px],
+  `maxRadius` [48 px @1080p], `noiseBlend` [0.5], `youngMean` [0.75] (0 saves ~0.025 ms), `spatialPasses` [2],
+  `stabilize` [0.25] (0 = off: no pass, 40 B/px), `stabilizeBox` [0.05 @1080p], `stabilizeAntiLag` [64] (higher
+  drops the stabilizer's history sooner after a change, e.g. a light switched on), `uniformFastPath` [true],
+  `timestamps` [true], `f16Rounding` ['store'], `light`.
+- Look (Dennis's decisions): `uniformSnap` ['change'; `true` snaps wherever the 5×5 samples agree, best FLIP; `false`
+  never, +0.18 dB pooled on v2], `snapHardPx` [2] (crisp hard edges on a moving camera), `backfacePass` [true]
+  (surfaces facing away from the light stay black), `rotationStep` [0; 0.618 turns the kernel every frame], `stepTest`
+  [true] and `edgeBox` [true] (crisper hard edges and contacts, no trail behind moving hard shadows),
+  `terminatorAnalytic` [true] and `horizonSnap` [true] (**need the exact light**, see below), `floorE` [0.05] (sharp
+  contacts).
+- Opt-in: `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, above), `lightMotion` [0] (moving
+  lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
+  `normalThreshold` [0] / `normalTest` ['center'] (history normal test; passes rule 9 but gains only +0.01 dB for
+  +5.8 % cost). Translucency options: below.
+- Everything else is fixed inside (phase 3 removed 29 options that lost every measurement or never moved a number:
+  `docs/research/rt-denoiser/tracks/s.md`, "Removed in phase 3"). Every option is documented in `src/shadow.ts`.
+  Replays and the example pages reject (or warn about) a `sh.<name>` setting that isn't one of these options.
+
+### Calmer penumbrae (opt-in) and the fast path (2026-11-29)
+
+- `uniformFastPath` is on by default: it skips work in fully lit or fully shadowed tiles and gives the same image bit
+  for bit (checked on NVIDIA; a Metal check is still owed). `false` turns it off.
+- `{ antiLagSignificance: 3, stabilizeBoxSigma: 1 }` is the candidate for calmer soft shadows: on the moving-occluder
+  capture it is calmer than FFX (fewer single-pixel pops) and sharper than today's default (+0.55 dB, FLIP −8 %), but
+  it loses 0.27 dB on a panning capture, so it is not the default yet. Try it on your scene.
 
 ### Shadow defaults since 2026-10-27, and the exact-light requirement
 
@@ -673,10 +695,10 @@ const rgb = gi.dispatch(
   `shResolveSpecular(p, nDetail, nGuide, view, roughness, lightSharp, rhoMax, fadeR)`), e.g.
   to light any BSDF with the payload.
 - **Options.** `shSharpen` (1 since review target 5, was 0.75; diffuse resolve: blend toward ambient + one extracted light; SPEC said 0),
-  `shGuard` (1, ringing guard on |b|), `shEncoding` ('normal-exact' | 'textbook'); specular:
-  `shSpecularRatio` ('sg' | 'l1'), `shLightSharpness` (2), `shMaxRatio` (4), `shFadeRoughness` (0.2);
-  `shPingPacking` ('f16' | 'u8'); `shDetailNormalPower` (0 = off; opt-in, Dennis q27 (b), 2026-10-27; below) and
-  `shDetailNormalStride` (1: apply it only in à-trous iterations with at least this stride; measured worse).
+  specular: `shMaxRatio` (4), `shFadeRoughness` (0.2); `shPingPacking` ('f16' | 'u8'); `shDetailNormalPower` (0 = off;
+  opt-in, Dennis q27 (b), 2026-10-27; below). Removed in phase 3 (they lost every comparison, results/M7.md, T5):
+  `shGuard` (now fixed at 1), `shEncoding` ('normal-exact' only), `shSpecularRatio` ('sg' only), `shLightSharpness` (2),
+  `shDetailNormalStride` (1).
 - **Opt-in: `shDetailNormalPower`** (review target 5, results `T5-normal-detail.md` §3, §5). What it does: an extra spatial
   weight max(0, n_d·n_d')^p on the **detail** normals in the variance and à-trous passes, so a pixel's payload is
   averaged mostly with payloads sampled around similar hemispheres (extrapolating an L1 payload to a far-off normal is

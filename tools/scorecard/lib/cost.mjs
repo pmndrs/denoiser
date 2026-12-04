@@ -27,7 +27,7 @@ function readTimings(file) {
  * costRows: [{ id, denoiser, signals, label }]; capture: the 1080p capture name; returns { [id]: {...} }.
  * The caller holds the GPU lock and has waited for a quiet GPU.
  */
-export function measureCost({ costRows, capture, base, captureDir, rounds = 3, log = console.log }) {
+export function measureCost({ costRows, capture, base, captureDir, rounds = 3, noTimestampRuns = true, log = console.log }) {
   const man = readManifest(path.join(captureDir, 'captures', capture));
   const have = new Set(man.buffers.map((b) => b.name));
   const out = {};
@@ -46,7 +46,7 @@ export function measureCost({ costRows, capture, base, captureDir, rounds = 3, l
     // wall time with timestamp queries off (they add writes per frame): honoured only where the registry entry passes `timestamps=0` on
     // (D's finding: Mac wall - GPU ~ 0.6 ms); a run that still reports GPU passes means the setting was ignored
     const nts = [];
-    for (let k = 0; k < rounds; k++) {
+    for (let k = 0; noTimestampRuns && k < rounds; k++) {
       const name = `cost-${row.id}-nts${k}`;
       const [res] = replayQueries([`mode=replay&capture=${capture}&denoiser=${row.denoiser}&signals=${row.signals.join(',')}&output=${name}&timestamps=0`], { base, captureDir, log });
       const dir = path.join(captureDir, 'outputs', capture, name);

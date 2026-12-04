@@ -1,4 +1,5 @@
 #!/bin/zsh
+# Predates the 2026-11-29 shadow option prune (tracks/s.md "Removed in phase 3"), removed settings: sh.antiLagHistory, sh.clampHistoryNoise; replays now stop with an error on them.
 # Track S phase 1, rounds 2 + 3 in one GPU-lock hold: anti-lag / clamp / stabilizer candidates and clampHistoryNoise, on
 # the drift / orbit / static knot captures and the lag-side captures (sponza-move, bistro-move); plus a default rerun
 # (s-def2) for the byte check against the pre-edit s-def.
