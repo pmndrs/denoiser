@@ -4,13 +4,10 @@ name: Deploy examples + docs to GitHub Pages
 #   /            -> the demo site (tools/build-site.mjs -> _site/)
 #   /docs/       -> the pmndrs docs system's static export of docs/site/*.mdx
 #
-# The docs half runs ghcr.io/pmndrs/docs directly instead of the reusable
-# workflow (pmndrs/docs/.github/workflows/build.yml@v3): that workflow mounts
-# `./$MDX` at /app/docs but resolves $MDX inside the container, which only
-# agrees when the mdx tree is literally `docs/` at repo root. Ours lives at
-# docs/site/, so we run the same image with the mount and container path
-# aligned (-v ./docs/site:/app/docs + MDX=docs). Same builder, same env
-# contract, our layout.
+# The docs half is built by the pmndrs docs CLI (`@pmndrs/docs`, v4): it takes the
+# mdx folder and the output folder as arguments, so our docs/site/ layout needs no
+# workaround. (Until 2026-12 this ran the ghcr.io/pmndrs/docs:3 image, which is no
+# longer published.)
 #
 # NOTE: Pages must be enabled once by a repo admin — Settings -> Pages ->
 # Source: "GitHub Actions".
@@ -64,35 +61,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build docs (pmndrs docs image)
-        run: |
-          set -ex
-          docker run --rm --init \
-            -v "./docs/site":/app/docs \
-            -e MDX \
-            -e NEXT_PUBLIC_LIBNAME \
-            -e BASE_PATH \
-            -e DIST_DIR \
-            -e OUTPUT \
-            -e HOME_REDIRECT \
-            -e MDX_BASEURL \
-            -e SOURCECODE_BASEURL \
-            -e EDIT_BASEURL \
-            -e NEXT_PUBLIC_URL \
-            -e GITHUB \
-            -e DISCORD \
-            -e CONTRIBUTORS_PAT \
-            ghcr.io/pmndrs/docs:3 pnpm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build docs (pmndrs docs CLI)
+        run: npx -y @pmndrs/docs@4 build docs/site docs-out --format website
         env:
-          # Container-relative: the mdx tree is mounted AT /app/docs.
-          MDX: 'docs'
           NEXT_PUBLIC_LIBNAME: 'Denoiser'
           BASE_PATH: '/denoiser/docs'
-          # Container path: /app/docs/out/denoiser/docs (= host docs/site/out/...)
-          DIST_DIR: 'docs/out/denoiser/docs'
-          OUTPUT: 'export'
           HOME_REDIRECT: '/getting-started/introduction'
-          # Host-truth paths for images / edit links (the real repo location).
+          # Images and edit links point at the real repo location.
           MDX_BASEURL: 'https://github.com/${{ github.repository }}/raw/${{ github.ref_name }}/docs/site'
           SOURCECODE_BASEURL: 'https://github.com/${{ github.repository }}/tree/${{ github.ref_name }}'
           EDIT_BASEURL: 'https://github.com/${{ github.repository }}/edit/${{ github.ref_name }}/docs/site'
@@ -103,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: docs-site
-          path: docs/site/out/denoiser/docs
+          path: docs-out
 
   bundle-deploy:
     name: merge + deploy
