@@ -31,6 +31,9 @@ jobs:
       # fetches that ref fresh from GitHub each run (no local cache hit for it).
       - name: Install
         run: yarn install --immutable
+      # ESLint over packages/*/src (eslint.config.mjs).
+      - name: Lint
+        run: yarn lint
       # The shipping package + the workspace packages it bundles (core, ort), and
       # the experimental kernels runtime. Each `build` runs `tsc` (typecheck) then
       # rollup; --topological-dev orders core -> ort -> denoiser (the preset lists
