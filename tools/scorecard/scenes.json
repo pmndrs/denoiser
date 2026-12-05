@@ -148,16 +148,16 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
         {
-          "name": "calm k=8: smooth boil <= FFX",
+          "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.static.boil",
+          "metric": "calm.static.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -288,16 +288,16 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
         {
-          "name": "calm k=8: smooth boil <= FFX",
+          "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.static.boil",
+          "metric": "calm.static.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -344,16 +344,16 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
         {
-          "name": "calm k=8: smooth boil <= FFX",
+          "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.static.boil",
+          "metric": "calm.static.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -414,9 +414,9 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -470,9 +470,9 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },

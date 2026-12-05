@@ -54,6 +54,8 @@ const f = (x, k = 3) => (fin(x) ? x.toFixed(k) : '–');
 const boilCell = (r) => (r && fin(r.boil) ? r.boil.toFixed(4) : '–');
 const tailOne = (r) => (r && fin(r.p99) ? `${r.p99.toFixed(3)}/${(100 * r.popFrac).toFixed(1)}%` : '–');
 const tailCell = (c) => ['static', 'dense', 'moving'].map((k) => tailOne(c?.[k])).join(' · ');
+const errCell = (r) => (r && fin(r.errBoil) ? r.errBoil.toFixed(4) : '–');
+const errTri = (c) => ['static', 'dense', 'moving'].map((r) => errCell(c?.[r])).join(' · ');
 const tri = (c, k) => ['static', 'dense', 'moving'].map((r) => boilCell(k === 1 ? c?.k1?.[r] ?? c?.[r] : c?.strided?.[k]?.[r])).join(' · ');
 const sigK = (c) => (c?.sigmaK ? [1, 8].map((k) => (c.sigmaK[k] ? c.sigmaK[k].sigma.toFixed(4) : '–')).join(' / ') + (c.sigma ? ` / ${c.sigma.sigma.toFixed(4)}` : '') : '–');
 const lagCell = (lags) => (lags?.length ? lags.map((l) => `${l.kind} ${l.lag === null || l.lag === undefined ? '–' : l.lag}`).join(', ') : '–');
@@ -61,6 +63,8 @@ const sigmaCell = (c) => (c?.calm?.sigma ? c.calm.sigma.sigma.toFixed(4) : '–'
 
 export const COLUMNS = [
   ['row', 'row'],
+  ['error boil static', (r) => errCell(r.calm?.static)],
+  ['error boil moving', (r) => errCell(r.calm?.moving)],
   ['boil static', (r) => boilCell(r.calm?.static)],
   ['boil dense', (r) => boilCell(r.calm?.dense)],
   ['boil moving', (r) => boilCell(r.calm?.moving)],
@@ -77,7 +81,7 @@ function rowCells(row, signal, results) {
   const c = costFor(row, signal, results);
   return [
     row.label + (row.missing ? ' (no outputs)' : ''),
-    tri(row.calm, 8), tri(row.calm, 1), boilCell(row.calm?.disocc), tailCell(row.calm), sigK(row),
+    errTri(row.calm), errCell(row.calm?.all), tri(row.calm, 8), tri(row.calm, 1), boilCell(row.calm?.disocc), tailCell(row.calm), sigK(row),
     f(row.detail?.flip, 4), f(row.detail?.psnrPooled, 2), lagCell(row.lag),
     fin(row.bias?.levels) ? (row.bias.levels >= 0 ? '+' : '') + row.bias.levels.toFixed(2) : '–',
     c ? (f(c.gpuMs, 3) + (c.foreign ? ' †' : '')) : '–', c ? (f(c.wallMs, 2) + (c.foreign ? ' †' : '')) : '–',
@@ -86,14 +90,14 @@ function rowCells(row, signal, results) {
 function refCells(ref) {
   const t = (k) => ['static', 'dense', 'moving'].map((r) => { const v = k === 1 ? ref.regions?.[r]?.boil : ref.strided?.[k]?.[r]; return fin(v) ? v.toFixed(4) : '–'; }).join(' · ');
   const sg = ref.sigmaK ? [1, 8].map((k) => (fin(ref.sigmaK[k]) ? ref.sigmaK[k].toFixed(4) : '–')).join(' / ') + (fin(ref.sigma) ? ` / ${ref.sigma.toFixed(4)}` : '') : '–';
-  return ['reference floor (its own noise)', t(8), t(1), fin(ref.regions?.disocc?.boil) ? ref.regions.disocc.boil.toFixed(4) : '–', '', sg, '0', '∞', '–', '0', '–', '–'];
+  return ['reference floor (its own noise)', '0 · 0 · 0', '0', t(8), t(1), fin(ref.regions?.disocc?.boil) ? ref.regions.disocc.boil.toFixed(4) : '–', '', sg, '0', '∞', '–', '0', '–', '–'];
 }
-const HEAD = ['row', 'CALM k=8 boil (smooth · dense · moving)', 'boil k=1 (smooth · dense · moving)', 'disoccluded k=1', 'tail p99 / pop % at k=1 (smooth · dense · moving)', 'still σ k=1 / k=8 / all frames', 'FLIP ↓', 'PSNR dB ↑', 'lag (frames) ↓', 'bias (8-bit levels)', 'GPU ms 1080p', 'wall ms 1080p'];
+const HEAD = ['row', 'CALM error boil (smooth · dense · moving)', 'error boil, all', 'boil k=8 (smooth · dense · moving)', 'boil k=1 (smooth · dense · moving)', 'disoccluded k=1', 'tail p99 / pop % at k=1 (smooth · dense · moving)', 'still σ k=1 / k=8 / all frames', 'FLIP ↓', 'PSNR dB ↑', 'lag (frames) ↓', 'bias (8-bit levels)', 'GPU ms 1080p', 'wall ms 1080p'];
 
 export function toMarkdown(R) {
   const L = [];
   L.push('# Scorecard (latest)', '', `_Generated ${R.generated} by \`node tools/scorecard/run.mjs\` (repo ${R.repoCommit}, packages ${R.packageCommit}). GPU: ${R.gpu ?? 'n/a'}. Details: [tools/scorecard/README.md](../../../../tools/scorecard/README.md)._`, '');
-  L.push('Five numbers per scene and signal (TRACKS.md): **calm** = motion-compensated boil per region at stride 8 (headline) and stride 1, with the reference\'s own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture\'s reference (PSNR secondary); **lag** = frames until the error is within 10 % of its settled level after the event; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this machine.', '');
+  L.push('Five numbers per scene and signal (TRACKS.md): **calm** = error boil per region (headline: the motion-compensated second difference of output − reference, stride 1; chosen by Dennis\'s blind A/B calibration, #43, 2026-12-05), then motion-compensated boil at stride 8 and stride 1, with the reference\'s own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture\'s reference (PSNR secondary); **lag** = frames until the error is within 10 % of its settled level after the event; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this machine.', '');
   if (R.cost) {
     L.push(`## Cost at 1080p (${R.cost.measuredAt})`, '', `${R.cost.protocol}. Capture \`${R.cost.capture}\`.`, '', '| row | GPU ms | wall ms | wall ms, timestamps off | rounds (GPU ms) | passes (ms) |', '|---|---|---|---|---|---|');
     for (const [id, c] of Object.entries(R.cost.rows)) L.push(c.skipped ? `| ${id} | – | – | skipped: ${c.skipped} | |` : `| ${c.label} | ${c.gpuMs.toFixed(3)} | ${c.wallMs.toFixed(2)} | ${c.wallNoTimestampsMs == null ? 'n/a (registry ignores timestamps=0)' : c.wallNoTimestampsMs.toFixed(2)} | ${c.gpuRounds.join(' / ')} | ${Object.entries(c.passes).map(([p, v]) => `${p} ${v.toFixed(3)}`).join(', ')} |`);

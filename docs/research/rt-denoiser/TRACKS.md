@@ -92,7 +92,11 @@ sweep without Dennis's OK.
 
 ## The five numbers (definitions the scorecard implements)
 
-1. **Calm:** motion-compensated boil (TASKS rule 9 definition, LESSONS "boil"), per region
+1. **Calm (headline since 2026-12-05): error boil**, the motion-compensated second difference of
+   output − reference (`errBoil`, stride 1), per region. Dennis's blind A/B calibration (#43, 40 pairs) agreed
+   with it on 8 of 10 calm pairs; boil at stride 8 got 6, stride 1 got 4, so neither gates anything now. Gates
+   against native rows use `legacyBoil` (also 8 of 10; native rows have no `errBoil`). Secondary columns:
+   motion-compensated boil (TASKS rule 9 definition, LESSONS "boil"), per region
    (static, moving / dynamic, disoccluded), relative to the clean reference's own boil.
    **Measured 8 frames apart** (reprojection chained over the 8 hops), with stride 1 as a
    secondary column: temporal filters correlate neighbouring frames, so consecutive-frame boil
