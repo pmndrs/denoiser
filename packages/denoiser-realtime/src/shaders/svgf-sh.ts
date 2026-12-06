@@ -15,7 +15,7 @@ import { Bindings, type PassDef } from './bindings';
 import { FRAME_WGSL, REPROJECT_WGSL } from './common';
 import { SH_CORE_WGSL, SH_PACK64_WGSL, SH_RESOLVE_CORE_WGSL, shEncodeWgsl } from './sh';
 import {
-  antilagWgsl, B3, baseBindings, capWgsl, f32s, header, PARAMS_STRUCT, weightsWgsl, type AtrousVariant, type SignalKind,
+  antilagWgsl, B3, baseBindings, capWgsl, DESPIKE_MAX_CUT, f32s, header, PARAMS_STRUCT, weightsWgsl, type AtrousVariant, type SignalKind,
 } from './svgf';
 
 /** How a signal's sample arrives: 'raw' = radiance + direction (encoded on load), 'enc' = an encoded payload texture. */
@@ -258,6 +258,94 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
 ${kinds.map((_, i) => perSignal(i)).join('\n')}
+}
+`;
+  return { code, entries: b.entries };
+}
+
+// ---- input spike clamp (option `fireflyClamp`) -----------------------------------
+
+/**
+ * The spike clamp of shaders/svgf.ts `despikePass` for the directional payload (issue #54; our design). Same limit:
+ * mean + k[i] standard deviations, the larger of the temporal estimate (accumulated moments at the reprojected position)
+ * and the spatial one (this frame's 5x5 without the centre). The scalar is the one every SH pass uses (SPEC M7-5): the
+ * luminance of the payload evaluated at the filter's direction of the CENTRE pixel, which is what the moments hold.
+ * A sample over the limit has all six coefficients scaled by limit / luminance, so its direction and colour are kept.
+ * Output: the clamped sample as an encoded payload (rgba32uint), whatever the input form; the gradient and temporal
+ * passes then read it as form 'enc' (a 'raw' input is encoded once here instead of once in each of them).
+ * Not covered: a sample that is dark at the filter's direction but bright elsewhere passes unclamped.
+ */
+export function despikePassSh(kinds: SignalKind[], k: number[], forms: ShInputForm[]): PassDef {
+  const b = new Bindings();
+  b.uniform('F', 'Frame');
+  b.add('geoCur', 'texture_2d<u32>', 'i');
+  b.add('motionTex', 'texture_2d<f32>', 'f');
+  const I = kinds.map((_, i) => i).filter((i) => (k[i] ?? 0) > 0);
+  let detailBound = false;
+  I.forEach((i) => {
+    shLoaderBindings(b, forms[i], i, forms[i] === 'raw' && !detailBound);
+    if (forms[i] === 'raw') detailBound = true;
+    b.add(`accumPrev${i}`, 'texture_2d<u32>', 'i');
+    b.add(`momentsPrev${i}`, 'texture_2d<f32>', 'f');
+    b.add(`dst${i}`, 'texture_storage_2d<rgba32uint, write>', 'rgba32uint');
+  });
+  const code = /* wgsl */ `
+${FRAME_WGSL}
+${b.wgsl}
+${SH_CORE_WGSL}
+${shEncodeWgsl()}
+${VIEW_DIR_WGSL}
+${I.map((i) => shDirWgsl(kinds[i], i) + shLoaderWgsl(forms[i], i)).join('\n')}
+fn lumOk(l: f32) -> f32 { return select(0.0, l, l == l && l < 3.0e38); }
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let p = vec2i(gid.xy);
+  if (!inside(p)) { return; }
+  let g = geoTap(geoCur, p);
+  let sky = g.z <= 0.0;
+  let vC = ${hasSpec(I.map((i) => kinds[i])) ? 'viewDirAt(p, max(g.z, 1e-3))' : 'vec3f(0.0, 0.0, 1.0)'};
+  let mv = textureLoad(motionTex, p, 0).xy;   // NDC delta, current - previous, +y up
+  let q = vec2i(floor((uvOf(p) - vec2f(mv.x, -mv.y) * 0.5) * F.dims));
+  let useHist = !hasFlag(FRAME_RESET) && inside(q);
+  ${I.map((i) => /* wgsl */ `
+  {
+    let cur = loadCur${i}(p, vC, g.rough);
+    if (sky) {
+      textureStore(dst${i}, p, shPack(SH(cur.y, vec4f(cur.c.xy, 0.0, 0.0))));
+    } else {
+      let dC = shDir${i}(g.n, vC, g.rough);
+      let l = lumOk(shLum(cur, dC));
+      var s1 = 0.0;
+      var s2 = 0.0;
+      for (var dy = -2; dy <= 2; dy++) {
+        for (var dx = -2; dx <= 2; dx++) {
+          if (dx == 0 && dy == 0) { continue; }
+          let v = lumOk(shLum(loadCur${i}(clampPix(p + vec2i(dx, dy)), vC, g.rough), dC));
+          s1 += v;
+          s2 += v * v;
+        }
+      }
+      s1 /= 24.0;
+      var lim = s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0));
+      if (useHist) {
+        var m = vec2f(0.0);
+        var hn = 0.0;
+        for (var dy = -1; dy <= 1; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            let t = clampPix(q + vec2i(dx, dy));
+            if (shUnpack(textureLoad(accumPrev${i}, t, 0)).c.z >= 4.0) { m += textureLoad(momentsPrev${i}, t, 0).rg; hn += 1.0; }
+          }
+        }
+        if (hn > 0.0) {
+          m /= hn;
+          lim = max(lim, m.x + ${k[i]!.toFixed(6)} * sqrt(max(m.y - m.x * m.x, 0.0)));
+        }
+      }
+      lim = max(lim, l / ${DESPIKE_MAX_CUT.toFixed(1)});
+      let sc = select(1.0, lim / l, l > lim);
+      textureStore(dst${i}, p, shPack(SH(cur.y * sc, vec4f(cur.c.xy * sc, 0.0, 0.0))));
+    }
+  }`).join('')}
 }
 `;
   return { code, entries: b.entries };

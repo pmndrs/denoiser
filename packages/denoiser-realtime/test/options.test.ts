@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { clampOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
 import { resolveShadowOptions } from '../src/shadow';
+import { despikePassSh } from '../src/shaders/svgf-sh';
 import { resolveRecurrent } from '../src/recurrent';
 import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../src/denoisers';
 
@@ -55,6 +56,17 @@ test('per-signal defaults: firefly clamp', () => {
   assert.equal(clampOf('diffuse', resolveOptions({ payload: 'sh' })), 0);
   assert.equal(clampOf('diffuse', resolveOptions({ fireflyClamp: 0 })), 0);
   assert.equal(clampOf('specular', resolveOptions({ fireflyClamp: 8 })), 8);
+});
+
+test('firefly clamp for the SH payload: one pass, bindings only for the clamped signals', () => {
+  const both = despikePassSh(['diffuse', 'specular'], [16, 0], ['raw', 'enc']);
+  const names = both.entries.map((e) => e.name);
+  for (const n of ['input0', 'dir0', 'detailN', 'accumPrev0', 'momentsPrev0', 'dst0']) assert.ok(names.includes(n), n);
+  assert.ok(!names.some((n) => n.endsWith('1')), 'the unclamped signal gets no bindings');
+  assert.match(both.code, /16\.000000 \* sqrt/);
+  const enc = despikePassSh(['diffuse'], [8], ['enc']);
+  assert.ok(enc.entries.some((e) => e.name === 'shIn0'));
+  assert.ok(!enc.entries.some((e) => e.name === 'detailN'));
 });
 
 test('per-signal defaults: robust anti-lag', () => {
