@@ -44,6 +44,12 @@ jobs:
       # `packages/denoiser-react` (still on the old v1 API, pending port/drop
       # per STATUS.md). The two path tracer demos typecheck on three r187 +
       # three-gpu-pathtracer 0.0.28 (which ships its own .d.ts).
+      # Unit tests of the real-time denoisers' pure parts (option defaults, the option combinations that throw); no GPU.
+      # The byte-identical replay check (tools/rt-capture/replay-check.mjs) needs WebGPU and stays a local step.
+      - name: Test (denoiser-realtime)
+        run: |
+          yarn workspace @pmndrs/denoiser-realtime test
+          (cd packages/denoiser-realtime && ../../node_modules/.bin/tsc --noEmit -p test/tsconfig.json)
       - name: Typecheck workspaces
         run: |
           set -e
