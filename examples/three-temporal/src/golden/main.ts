@@ -42,7 +42,9 @@ async function main() {
   const W = Number(q.get('w') ?? (res === '1080p' ? 1920 : 960)), H = Number(q.get('h') ?? (res === '1080p' ? 1080 : 540));
   const seed = Number(q.get('seed') ?? 1);
   const signals = (q.get('signals') ? q.get('signals')!.split(',') : SIGNALS) as Signal[];
-  const frames = pathInfo.frames;
+  // pathFrames=N runs the path past its registered length (poses and events are functions of the frame number, so
+  // frames 0..registered-1 are unchanged): the 128-frame captures the calm clips need (>= 4 s loops)
+  const frames = Math.max(1, Math.round(Number(q.get('pathFrames') ?? pathInfo.frames)) || pathInfo.frames);
 
   const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
   canvas.width = W; canvas.height = H;

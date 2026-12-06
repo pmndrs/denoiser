@@ -11,7 +11,7 @@ node tools/scorecard/run.mjs                   # all scenes (cost reused from th
 node tools/scorecard/run.mjs --scenes G2-knot-static,corner-orbit
 node tools/scorecard/run.mjs --cost            # also time every row at 1080p (rule 11: GPU lock + idle GPU)
 node tools/scorecard/run.mjs --cost-only       # only the 1080p cost; keeps the scene tables
-node tools/scorecard/run.mjs --report-only     # rebuild latest.md / index.html from latest.json
+node tools/scorecard/run.mjs --report-only     # rebuild lag, gates, latest.md / index.html from latest.json (no GPU)
 ```
 
 ## Fast run (what to use while working)
@@ -88,9 +88,9 @@ test bed's Vite server on the port and stops it at the end.
 
 | number | definition (all in `lib/metrics.mjs`) |
 |---|---|
-| calm | **boil** = RMS of the second temporal difference x_t − 2x_(t−1) + x_(t−2) along the reprojected history, / √6, on tonemapped values (Reinhard per channel for rgb, clamp for visibility / AO), per region and relative to the clean reference's own boil in the same pixels. Regions, per pixel and frame, only ≥ 8 frames after a reset: **moving** = the reference changed by > 0.05 along its history within 4 frames, **disoccluded** = history age 2–6 frames, **static** = the rest. Plus **still σ**: per-pixel temporal σ of luma over the settled frames, where the camera is static, on pixels whose reference σ < 0.01. `legacyBoil` is score-captures.mjs's smooth-mask boil, kept so imported native rows compare. `errBoil` (second difference of out − ref) is in the JSON. |
+| calm | **Headline: error boil** (`errBoil`) = the boil below, taken on out − reference, per region. It is the calm number the gates use: in the blind A/B (#43) it agreed with Dennis on 8 of 10 pairs, stride 8 on 6, stride 1 on 4. **boil** = RMS of the second temporal difference x_t − 2x_(t−1) + x_(t−2) along the reprojected history, / √6, on tonemapped values (Reinhard per channel for rgb, clamp for visibility / AO), per region and relative to the clean reference's own boil in the same pixels. Regions, per pixel and frame, only ≥ 8 frames after a reset: **moving** = the reference changed by > 0.05 along its history within 4 frames, **disoccluded** = history age 2–6 frames, **static** = the rest. Plus **still σ**: per-pixel temporal σ of luma over the settled frames, where the camera is static, on pixels whose reference σ < 0.01. `legacyBoil` is score-captures.mjs's smooth-mask boil, kept so imported native rows compare. |
 | detail | FLIP (`examples/realtime-denoiser/src/flip.ts`, image spans 46.4°, every 4th frame) against the capture's `<signal>_ref`; PSNR pooled as secondary. |
-| lag | per event (start, `reset` frames, light intensity / colour changes found in the manifest): frames until the per-frame RMSE (tonemapped) is back within 10 % of its settled level (mean of the last quarter of the window to the next event). 0 = no visible warm-up. |
+| lag | per event (start, `reset` frames, light intensity / colour changes found in the manifest), from the per-frame RMSE (tonemapped), all in `lib/lag.mjs`. **lag** = frames until a row is within 10 % of the **common bar**: the best settled level among the denoised rows of the table (settled = mean of the last quarter of the window to the next event). "never" = the row settles above the bar. **excess** (in brackets) = sum over the window of max(0, error / bar − 1): frames' worth of extra error; the lag gates use it because it always has a value. `own` in the JSON is the first definition (within 10 % of the row's own settled level); it agreed with Dennis on 4 of 10 A/B pairs, the common bar on 7 of 10, so it no longer gates. Lags within 2 frames are a tie. |
 | bias | mean over scored pixels of display luma(out) − display luma(ref), 8-bit levels, display = tonemap then sRGB OETF ×255 (Reinhard unless the scene says `tonemap: "aces"`, as the golden scenes do). |
 | cost | per-pass GPU ms (timestamp queries) and wall ms (dispatch → queue idle) at 1920×1080 on a synthetic capture, 50 ms warm-up before each dispatch, first frame dropped, median of 3 rounds, GPU lock held and no other headless Chrome running. |
 
@@ -103,10 +103,28 @@ comparable). For region boil, σ and bias the native *outputs* are needed: put t
 ## Adding a scene (golden scenes from T0-scenes)
 
 Add an entry to `scenes.json` (`capture`, optional `tonemap: "aces"` for the golden scenes' display transform, optional `capturesDir`, `native` result folder name, `signals`, `gates`).
-Gate metrics are paths into a row (`calm.moving.boil`, `detail.flip`, `lag.0.lag`, `bias.levels`, `cost.gpuMs` with
+Gate metrics are paths into a row (`calm.moving.errBoil`, `detail.flip`, `lag.0.excess`, `bias.levels`, `cost.gpuMs` with
 `"cost": "<cost row id>"`); `vs` is `ffx`, `native` (best native) or a number.
 
 ## Calibration (T1)
+
+`calibration/capture-long.mjs` writes a golden capture longer than the path's 64 frames (`--frames=128`) for calm clips of
+4 s or more; see its header. About 8 GB per 128 frames, and 2048 spp to stay under 10 minutes on the RTX 3060 laptop.
+
+The refresh set (#41) is built from the golden captures with `sources-golden.json`:
+
+```sh
+export SCORECARD_LONG_CAPTURES=<dir>/captures W=<work dir> SRC=tools/scorecard/calibration/sources-golden.json
+# one capture's replays per GPU job (10-minute cap), then scoring, pair picking and sheets with no GPU
+for c in golden-G2-occluder-128 golden-G5-turntable-128 golden-G3-orbit golden-G4-pan-light-on golden-G4-hold-light-on; do
+  tools/gpu-lock.sh "<id> cal replay" timeout 600 node tools/scorecard/calibration/make-pairs.mjs --sources $SRC --work $W --replay-only --only-capture $c
+done
+node tools/scorecard/calibration/make-pairs.mjs --sources $SRC --work $W --skip-replay
+```
+
+Lag pairs are taken after a capture's last event (the G4 light switch; the cold start where there is none) and scored against
+the bar the two options share. "Timing" pairs have settled levels within 10 % and lags 3 or more frames apart; the key says
+which pairs are which (`lagKind`) and holds each option's error series. Sheets need `cwebp` or ImageMagick.
 
 `calibration/make-pairs.mjs` builds the blind A/B set for the review bench, `calibration/analyze.mjs` scores Dennis's
 answers. See the header of each file. In the bench (`yarn workspace three-temporal review`, then

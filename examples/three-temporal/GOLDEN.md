@@ -152,6 +152,9 @@ in CAPTURE-FORMAT v0 (v1 for G5: `normal_geom`), 33 floats per pixel, `reference
 (`specular_ref`), visibility and AO (`ao_ref`), frame 0 a reset, per-frame `lights` (G4's lantern power changes at frame 32). Validate with `node tools/rt-capture/validate.mjs <name>`. Default capture size is `half` (68 MB/frame at
 960x540, 275 MB/frame at 1080p).
 
+`pathFrames=N` (driver: `--pathFrames=N`) runs a path past its registered length; frames inside the registered length are
+unchanged. For 128-frame captures: `tools/scorecard/calibration/capture-long.mjs`. Checked on G2 occluder and G5 turntable.
+
 ## Recommended scoring flow
 
 References depend only on (scene, path, resolution, seed, `referenceSpp`), never on the denoiser. So: (1) once per scene/path/resolution

@@ -21,6 +21,7 @@ import {
   frameDir, isScored, readBuffer, readF32, scoreFrame,
 } from '../../rt-capture/lib/capture.mjs';
 import { prepareFlip, flipMean } from '../../../examples/realtime-denoiser/src/flip.ts';
+import { lagOwn } from './lag.mjs';
 
 export const SIG_CH = { diffuse: 3, specular: 3, visibility: 1, ao: 1 };
 export const REF_BUFFER = { diffuse: 'diffuse_ref', specular: 'specular_ref', visibility: 'visibility_ref', ao: 'ao_ref' };
@@ -443,17 +444,8 @@ export function scoreSignal({ capDir, m, info, signal, sources, opts = {}, log =
   const meanMasked = (arr, mask) => { let s = 0, n = 0; for (let i = 0; i < N; i++) if (mask[i]) { s += arr[i]; n++; } return n ? s / n : NaN; };
 
   // ---- lag
-  const lagOf = (series) => info.events.map((ev, k) => {
-    const end = k + 1 < info.events.length ? info.events[k + 1].frame : m.frames.length;
-    const win = series.slice(ev.frame, end);
-    if (win.length < 12 || win.some((x) => !Number.isFinite(x))) return { ...ev, lag: null, settled: null, note: 'window too short' };
-    const q = Math.max(3, Math.floor(win.length / 4));
-    const settled = meanOf(win.slice(-q));
-    const lim = settled * (1 + o.lagTolerance);
-    let t = win.length;
-    while (t > 0 && win[t - 1] <= lim) t--;
-    return { ...ev, lag: t >= win.length ? null : t, settled, start: win[0], note: t >= win.length ? 'never within tolerance' : undefined };
-  });
+  // against the row's own settled level here; run.mjs then sets every row of a table against one bar (lib/lag.mjs)
+  const lagOf = (series) => lagOwn(series, info.events, m.frames.length, o.lagTolerance);
 
   const regionRes = (acc, refAcc) => {
     const v = acc.n ? Math.sqrt(acc.s / acc.n / 6) : NaN;

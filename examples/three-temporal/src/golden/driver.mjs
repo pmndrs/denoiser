@@ -16,6 +16,7 @@
 //   node driver.mjs snapshot --scene=G5 --frames=0,32 --reads=display:output,display:reference [--gain=1] [--out=dir]   PNGs
 //   node driver.mjs time --scene=G3 --res=1080p [--n=60]       steady-state per-pass GPU ms + wall ms (hold the GPU lock)
 //   node driver.mjs capture --scene=G2 --path=occluder [--frames=48] [--name=golden-G2-occluder]   writes a CAPTURE-FORMAT capture
+//        [--pathFrames=128] runs the path past its registered length (128-frame captures for the calm clips); [--start=N]
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
@@ -30,7 +31,7 @@ export async function openGolden(o = {}) {
   const port = o.port ?? 5301;
   const host = o.host ?? '127.0.0.1';
   const params = new URLSearchParams();
-  for (const k of ['scene', 'path', 'mode', 'denoiser', 'res', 'w', 'h', 'seed', 'referenceSpp', 'perfectSpp', 'referenceSppSpec', 'signals', 'difRays', 'visGrid', 'refSeed']) {
+  for (const k of ['scene', 'path', 'mode', 'denoiser', 'res', 'w', 'h', 'seed', 'referenceSpp', 'perfectSpp', 'referenceSppSpec', 'signals', 'difRays', 'visGrid', 'refSeed', 'pathFrames']) {
     if (o[k] !== undefined) params.set(k, String(o[k]));
   }
   if (o.options) params.set('options', typeof o.options === 'string' ? o.options : JSON.stringify(o.options));
@@ -88,7 +89,7 @@ const frameList = (s, max = 1e9) => {
 };
 const cfgFromArgs = () => {
   const c = { port: Number(opt('port', 5301)) };
-  for (const k of ['scene', 'path', 'mode', 'denoiser', 'res', 'w', 'h', 'seed', 'referenceSpp', 'perfectSpp', 'referenceSppSpec', 'signals', 'difRays', 'visGrid', 'refSeed']) {
+  for (const k of ['scene', 'path', 'mode', 'denoiser', 'res', 'w', 'h', 'seed', 'referenceSpp', 'perfectSpp', 'referenceSppSpec', 'signals', 'difRays', 'visGrid', 'refSeed', 'pathFrames']) {
     const v = opt(k); if (v !== undefined) c[k] = v;
   }
   if (opt('options')) c.options = opt('options');
