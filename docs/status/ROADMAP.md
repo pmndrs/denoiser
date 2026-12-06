@@ -242,6 +242,20 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 4. **Publishing** — scope of the 2.0 public API, experimental labels, the
    `@huggingface/kernels` peer dependency, the launch checklist.
 
+## Watching (not open issues)
+
+Things that wait on someone else, or that nobody has asked for. They were issues until 2026-12-06; the closed
+issues keep the detail. Reopen one, or open a new issue, when its trigger happens.
+
+| What | Trigger | When it happens | Detail |
+|---|---|---|---|
+| OIDN 3 | Intel ships it. Upstream milestones on 2026-12-06: alpha 2026-12-14, beta 2027-01-18, release 2027-03-31. | Port the real-time model, measure 1080p on WGSL / WebNN. Too heavy, or Intel stalls: retrain OIDN's architecture on open data. | #18, #16, `docs/research/nppd-fssa.md` |
+| FSSA | Weights, training data and script are published. | Scope FSSA Mini if adaptive sampling is wanted in the path tracer. | #18 |
+| Weights over about 20 MB | A non-OIDN or large model is about to ship. | Pick the host (leaning Hugging Face Hub), publish fp16 inference weights only, clear the license chain first. | #19 |
+| Learned filter weights for one realtime signal | OIDN 3's real-time model is measured, and the hand-tuned shadow filter still boils. | Run the bounded experiment on shadows. | #46, `docs/research/learned-filter-weights.md` |
+| RTLightmap models | Someone needs lightmap denoising. | Convert both with `tools/onnx-convert`, check parity, push a new weights tag. | #6 |
+| 27 transitive audit advisories | One of them reaches a runtime dependency of the published package. | Pin with `resolutions`. Today all are dev-only. | #4 |
+
 ## Non-goals (documented so we stop re-litigating)
 - Photo denoising (wrong training domain).
 - WebGL fallback (v1 exists; WebGPU-only is the point of v2).
