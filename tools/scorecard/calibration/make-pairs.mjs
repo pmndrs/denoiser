@@ -1,36 +1,47 @@
 #!/usr/bin/env node
 // Build the blind A/B calibration set for the review bench (examples/three-temporal/src/review/calibration.ts).
 //
-//   node tools/scorecard/calibration/make-pairs.mjs [--work <dir>] [--port 5302] [--captures <dir>] [--skip-replay] [--seed 7]
+//   node tools/scorecard/calibration/make-pairs.mjs [--sources <file>] [--work <dir>] [--port 5302] [--captures <dir>] [--skip-replay] [--seed 7]
+//        [--replay-only] [--only-capture <name>]   one capture's replays per call keeps each GPU job under the 10-minute cap:
+//        tools/gpu-lock.sh "<id> cal replay" timeout 600 node .../make-pairs.mjs --sources f.json --work W --replay-only --only-capture C
+//   A source may give "capturesDir" (captures kept somewhere else, e.g. the 128-frame ones of capture-long.mjs).
+//   $SCORECARD_LONG_CAPTURES = where the 128-frame captures are. Sheets need cwebp, or ImageMagick's magick (Windows).
 //
 // 1. replays every variant of calibration/sources.json over its capture (GPU lock, rule 11),
 // 2. scores each variant in several crop windows (tools/scorecard/lib/metrics.mjs, windowed) on the exact frames the
 //    clip shows: calm = 12 consecutive frames after the settle window; detail = one settled frame (FLIP + PSNR vs the
-//    reference); lag = the cold start (frames 0..15) with the lag of the windowed error series,
+//    reference); lag = the window after the capture's last event (a light change; the cold start when there is none),
+//    scored for the pair against the bar the two options share (lib/lag.mjs),
 // 3. keeps, per metric, perMetric pairs whose primary metric differs by a small-to-moderate amount
-//    (calm / detail: 10-60 % relative; lag: 1-6 frames), spread over sources and windows,
+//    (calm / detail: 10-60 % relative; lag: settled error levels within 10 % of each other and lags 3 or more frames
+//    apart, so the pair tests timing and not level; then pairs whose excess differs), spread over sources and windows,
 // 4. writes sprite sheets (row 0 = option A, row 1 = option B, detail also row 2 = reference) and
 //    examples/three-temporal/src/review/calibration/{pairs.json (labels-free, for the page), sheets/*.png}
 //    plus tools/scorecard/calibration/key.json (labels, windows and every metric value; read by analyze.mjs only).
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readBuffer, readManifest } from '../../rt-capture/lib/capture.mjs';
 import { captureInfo, noisySource, outputSource, scoreSignal, SIG_CH, REF_BUFFER } from '../lib/metrics.mjs';
 import { encodePng, pickWindow, renderTile } from '../lib/crops.mjs';
 import { replayQueries, startServer } from '../lib/replay.mjs';
 import { acquireGpu } from '../lib/gpu-lock.mjs';
+import { applyCommonBar, LAG_TOL } from '../lib/lag.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; };
 const WORK = path.resolve(opt('work', path.join(REPO, '..', `scorecard-work-${path.basename(REPO).replace(/^Denoiser-?/, '') || 'main'}`)));
-const SRC_CAPTURES = path.resolve(opt('captures', process.env.SCORECARD_CAPTURES ?? '/Users/dex/Developer/rt-captures/captures'));
+const SRC_CAPTURES = path.resolve(opt('captures', process.env.SCORECARD_CAPTURES ?? (process.platform === 'win32' ? 'C:/dev/nrd-reference/captures' : process.platform === 'darwin' ? '/Users/dex/Developer/rt-captures/captures' : path.join(os.homedir(), 'rt-captures', 'captures'))));
 const BASE = `http://127.0.0.1:${opt('port', '5302')}/`;
 const SEED = Number(opt('seed', 7));
-const cfg = JSON.parse(readFileSync(path.join(HERE, 'sources.json'), 'utf8'));
+const cfg = JSON.parse(readFileSync(path.resolve(opt('sources', path.join(HERE, 'sources.json'))), 'utf8'));
+const ONLY = opt('only-capture');
+const has = (bin, arg) => { try { return spawnSync(bin, [arg], { stdio: 'ignore' }).status === 0; } catch { return false; } };
+const ENCODER = has('cwebp', '-version') ? 'cwebp' : has('magick', '-version') ? 'magick' : null;
 const SIZE = cfg.size ?? 80, PER = cfg.perMetric ?? 12;
 const SHEETS = path.join(REPO, 'examples', 'three-temporal', 'src', 'review', 'calibration', 'sheets');
 const PAIRS_JSON = path.join(REPO, 'examples', 'three-temporal', 'src', 'review', 'calibration', 'pairs.json');
@@ -46,7 +57,12 @@ mkdirSync(path.join(WORK, 'captures'), { recursive: true });
 mkdirSync(path.join(WORK, 'outputs'), { recursive: true });
 for (const s of cfg.sources) {
   const dst = path.join(WORK, 'captures', s.capture);
-  if (!existsSync(dst)) symlinkSync(path.join(SRC_CAPTURES, s.capture), dst);
+  if (!existsSync(dst)) {
+    // first place that has it: the source's own dir, --captures, then $SCORECARD_LONG_CAPTURES (the 128-frame captures)
+    const from = [s.capturesDir, SRC_CAPTURES, process.env.SCORECARD_LONG_CAPTURES].filter(Boolean).map((d) => path.join(path.resolve(d), s.capture)).find((d) => existsSync(path.join(d, 'capture.json')));
+    if (!from) { console.error(`capture ${s.capture} not found (--captures, or SCORECARD_LONG_CAPTURES for the 128-frame ones)`); process.exit(2); }
+    symlinkSync(from, dst, process.platform === 'win32' ? 'junction' : 'dir');
+  }
 }
 process.env.RT_CAPTURE_DIR = WORK;
 const outName = (v) => `cal-${v.id}`;
@@ -63,6 +79,7 @@ if (!process.argv.includes('--skip-replay')) {
     const server = await startServer(BASE, log);
     try {
       for (const [cap, set] of byCap) {
+        if (ONLY && cap !== ONLY) continue;
         // one output folder per variant id; a variant used for two signals of one capture shares the folder, so group by (variant, signals)
         const q = new Map();
         for (const { v, signal } of set.values()) { const k = outName(v) + (v.query ?? ''); const e = q.get(k) ?? { v, signals: new Set() }; e.signals.add(signal); q.set(k, e); }
@@ -115,13 +132,16 @@ for (const s of cfg.sources) {
     const sc = scoreSignal({ capDir, m, info, signal: s.signal, sources: srcList(), opts: { window, countFrames: [f0, m.frames.length - 1], flipFrames: [fDetail], settle: SETTLE, strides: [8] }, log: () => {} });
     for (const v of have) {
       const r = sc.rows[v.id];
-      const lagEv = r.lag[0];
+      // lag: the window after the last event (light change), else the cold start; the error series is kept for the pair's common bar
+      const evK = info.events.length - 1, ev = info.events[evK], lagEv = r.lag[evK];
+      const series = (r.rmseSeries ?? []).slice(ev.frame, m.frames.length);
       const entry = { source: `${s.capture}/${s.signal}`, capture: s.capture, signal: s.signal, window: win, variant: v.id,
         calm: { boil: r.calm.all.boil, refBoil: r.calm.all.refBoil, errBoil: r.calm.all.errBoil, legacyBoil: r.calm.legacyBoil, sigma: r.calm.sigma?.sigma ?? null, n: r.calm.all.n,
           k1: r.calm.k1.all.boil, k8: r.calm.strided[8].all.boil, refK1: r.calm.k1.all.refBoil, refK8: r.calm.strided[8].all.refBoil, valid8: r.calm.strided[8].all.validFrac,
           sigK1: r.calm.sigmaK?.[1]?.sigma ?? null, sigK8: r.calm.sigmaK?.[8]?.sigma ?? null },
         detail: { flip: r.detail.flip, psnr: r.detail.psnrSettledPooled },
-        lag: { lag: lagEv?.lag ?? null, settled: lagEv?.settled ?? null, start: lagEv?.start ?? null } };
+        lag: { lag: lagEv?.lag ?? null, settled: lagEv?.settled ?? null, start: lagEv?.start ?? null, event: ev.frame, kind: ev.kind, series,
+          clip: [Math.max(0, ev.frame - 4), Math.min(m.frames.length - 1, ev.frame + 39)] } };
       (candidates._v ??= []).push(entry);
     }
   }
@@ -155,6 +175,22 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
         if (r1 >= 0.08 && r8 >= 0.08 && Math.max(r1, r8) <= 0.7) cands.push({ key: k, a, b, r: rnd(), dis });
         continue;
       }
+      if (metric === 'lag') {
+        // both options against the bar they share. 'timing': levels matched (within the tolerance), lags >= 3 frames apart.
+        // 'excess': the excess error differs by >= 40 % (and by >= 1 frame's worth), whatever the levels.
+        const n = Math.min(a.lag.series.length, b.lag.series.length);
+        const rows = [a, b].map((e, k) => ({ id: k ? 'b' : 'a', rowKey: 'x', kind: 'ours', rmseSeries: e.lag.series.slice(0, n) }));
+        applyCommonBar(rows, [{ frame: 0, kind: a.lag.kind }], n);
+        const [la, lb] = rows.map((r2) => r2.lag?.[0]);
+        if (!la || !lb || !Number.isFinite(la.settled) || !Number.isFinite(lb.settled)) continue;
+        const of = (l) => (l.never ? n : l.lag);
+        const matched = rel(la.settled, lb.settled) <= LAG_TOL && !la.never && !lb.never;
+        const timing = matched && Math.abs(of(la) - of(lb)) >= 3;
+        const exc = Math.abs(la.excess - lb.excess) >= 1 && rel(la.excess, lb.excess) >= 0.4;
+        const keep = (l, e) => ({ lag: l.never ? null : l.lag, never: l.never, own: l.own, settled: l.settled, start: l.start, bar: l.bar, excess: l.excess, event: e.lag.event, kind: e.lag.kind, series: e.lag.series.map((x) => (Number.isFinite(x) ? +x.toFixed(5) : null)) });
+        if (timing || exc) cands.push({ key: k, a, b, r: rnd(), lagKind: timing ? 'timing' : 'excess', lag: { a: keep(la, a), b: keep(lb, b) } });
+        continue;
+      }
       const va = metricsOf[metric](a), vb = metricsOf[metric](b);
       if (!Number.isFinite(va) || !Number.isFinite(vb)) continue;
       let ok;
@@ -165,7 +201,7 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
       if (ok) cands.push({ key: k, a, b, r: rnd() });
     }
   }
-  cands.sort((x, y) => x.r - y.r);
+  cands.sort((x, y) => (metric === 'lag' ? (x.lagKind === 'timing' ? 0 : 1) - (y.lagKind === 'timing' ? 0 : 1) : 0) || x.r - y.r);
   const perSource = new Map(), perWin = new Map(), used = new Set();
   const seenPair = new Set();
   const half = Math.floor(PER / 2);
@@ -181,6 +217,7 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     if (!lo && (ps >= 4 || pw >= 2)) continue;
     seenPair.add(id); perSource.set(src, ps + 1); perWin.set(c.key, pw + 1); picks[metric].push(c); used.add(id);
   }
+  if (metric === 'lag') log(`lag: ${cands.filter((c) => c.lagKind === 'timing').length} timing candidates, picked ${picks.lag.filter((c) => c.lagKind === 'timing').length} timing + ${picks.lag.filter((c) => c.lagKind !== 'timing').length} excess`);
   log(`${metric}: ${cands.length} candidate pairs, ${picks[metric].length} picked from ${new Set(picks[metric].map((c) => c.a.source)).size} sources`);
 }
 
@@ -192,7 +229,7 @@ const TITLES = {
   tradeoff: { title: 'Calm vs sharp', question: 'Which would you rather ship?', hint: 'One is calmer but softer, the other sharper but boils. Compare each with the reference on the right and pick the one you would accept in a real scene.' },
   calm: { title: 'Calmer', question: 'Which one is calmer?', hint: 'Watch the whole loop for flicker, boiling, crawling and slow rippling or swimming of shapes. A steady image counts as calm even when it is a bit soft. Noise and speckle count against it.' },
   detail: { title: 'More detail', question: 'Which one is closer to the reference?', hint: 'Compare each with the reference on the right: edges, texture and small shapes kept, and no noise or blotches. Not a time question: these are still frames.' },
-  lag: { title: 'Settles faster', question: 'Which one settles faster?', hint: 'Each clip starts cold, from a noisy first frame. Which one reaches its final, clean look sooner? (Use the speed menu to slow it down.)' },
+  lag: { title: 'Settles faster', question: 'Which one settles faster?', hint: 'Near the start of each loop a light changes (or the clip starts cold, from a noisy frame). Which one reaches its final, clean look sooner? (Use the speed menu to slow it down.)' },
 };
 for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
   picks[metric].forEach((c, n) => {
@@ -204,18 +241,20 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     const meta = sourceMeta.find((x) => x.capture === sc.capture && x.signal === sc.signal);
     const still = metric === 'detail', clip = metric === 'calm' || metric === 'tradeoff';
     const nClip = meta.last - meta.f0 + 1;
-    const frames = still ? [meta.fDetail] : clip ? Array.from({ length: nClip }, (_, k) => meta.f0 + k) : Array.from({ length: nClip }, (_, k) => k);
+    const frames = still ? [meta.fDetail] : clip ? Array.from({ length: nClip }, (_, k) => meta.f0 + k) : Array.from({ length: c.a.lag.clip[1] - c.a.lag.clip[0] + 1 }, (_, k) => c.a.lag.clip[0] + k);
     const flip = rnd() < 0.5; // which variant is row 0 ("a")
     const [va, vb] = flip ? [c.b, c.a] : [c.a, c.b];
     const rows = still || metric === 'tradeoff' ? 3 : 2;
-    const W2 = frames.length * SIZE, H2 = rows * SIZE;
+    // WebP is at most 16383 px wide: a long clip wraps onto bands of COLS frames (band b holds frames b*COLS.., each band has the rows)
+    const COLS = Math.min(frames.length, Math.floor(16383 / SIZE)), BANDS = Math.ceil(frames.length / COLS);
+    const W2 = COLS * SIZE, H2 = BANDS * rows * SIZE;
     const rgb = Buffer.alloc(W2 * H2 * 3);
     frames.forEach((f, k) => {
       const tiles = [outputSource(outRoot, outName({ id: va.variant }), sc.signal).get(f), outputSource(outRoot, outName({ id: vb.variant }), sc.signal).get(f)];
       if (rows === 3) tiles.push(readBuffer(capDir, f, REF_BUFFER[sc.signal]));
       tiles.forEach((data, r) => {
         const t = renderTile(data, ch, W, c.a.window, SIZE);
-        for (let y = 0; y < SIZE; y++) t.copy(rgb, ((r * SIZE + y) * W2 + k * SIZE) * 3, y * SIZE * 3, (y + 1) * SIZE * 3);
+        for (let y = 0; y < SIZE; y++) t.copy(rgb, (((Math.floor(k / COLS) * rows + r) * SIZE + y) * W2 + (k % COLS) * SIZE) * 3, y * SIZE * 3, (y + 1) * SIZE * 3);
       });
     });
     // sheets are near-lossless WebP (cwebp -near_lossless 20: ~3x smaller than PNG, low bits only); PNG is the intermediate
@@ -223,11 +262,15 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     writeFileSync(tmp, encodePng(rgb, W2, H2));
     // calm and detail stay near-lossless (the judgement is about fine temporal / spatial structure); lag and trade-off clips are lossy q92 (repo size)
     const enc = metric === 'calm' || metric === 'detail' ? ['-near_lossless', '20', '-z', '6'] : ['-q', '92', '-m', '6'];
-    execFileSync('cwebp', ['-quiet', ...enc, tmp, '-o', path.join(SHEETS, sheet)]);
+    if (!ENCODER) throw new Error('sheets need cwebp or ImageMagick (magick) on the PATH');
+    if (ENCODER === 'cwebp') execFileSync('cwebp', ['-quiet', ...enc, tmp, '-o', path.join(SHEETS, sheet)]);
+    else execFileSync('magick', [tmp, ...(enc[0] === '-near_lossless' ? ['-define', 'webp:near-lossless=20', '-define', 'webp:lossless=true', '-define', 'webp:method=6'] : ['-quality', '92', '-define', 'webp:method=6']), path.join(SHEETS, sheet)]);
     rmSync(tmp);
-    pairsOut.push({ id, metric, sheet, frames: frames.length, size: SIZE, rows, fps: FPS, ...(still ? { still: true } : {}) });
+    pairsOut.push({ id, metric, sheet, frames: frames.length, size: SIZE, rows, cols: COLS, fps: FPS, ...(still ? { still: true } : {}) });
     key.push({ id, metric, capture: sc.capture, signal: sc.signal, window: c.a.window, frames: [frames[0], frames[frames.length - 1]],
-      dis: c.dis ?? null, a: { variant: va.variant, calm: va.calm, detail: va.detail, lag: va.lag }, b: { variant: vb.variant, calm: vb.calm, detail: vb.detail, lag: vb.lag } });
+      dis: c.dis ?? null, ...(c.lagKind ? { lagKind: c.lagKind } : {}),
+      a: { variant: va.variant, calm: va.calm, detail: va.detail, lag: c.lag ? (flip ? c.lag.b : c.lag.a) : { ...va.lag, series: undefined } },
+      b: { variant: vb.variant, calm: vb.calm, detail: vb.detail, lag: c.lag ? (flip ? c.lag.a : c.lag.b) : { ...vb.lag, series: undefined } } });
   });
 }
 mkdirSync(path.dirname(PAIRS_JSON), { recursive: true });

@@ -12,7 +12,8 @@
 import manifest from './calibration/pairs.json';
 
 type MetricId = 'calm' | 'detail' | 'lag' | 'tradeoff';
-interface Pair { id: string; metric: MetricId; sheet: string; frames: number; size: number; rows: number; fps: number; still?: boolean }
+/** `cols`: frames per band of the sheet (a long clip wraps: frame k is at column k % cols of band floor(k / cols); each band holds the rows) */
+interface Pair { id: string; metric: MetricId; sheet: string; frames: number; size: number; rows: number; cols?: number; fps: number; still?: boolean }
 interface Manifest { version: number; generated: string; metrics: Record<MetricId, { title: string; question: string; hint: string }>; pairs: Pair[] }
 interface Answer { pair: string; metric: MetricId; leftIs: 'a' | 'b'; pick: 'left' | 'right' | 'tie'; ms: number; at: string }
 interface State { manifest?: string; session: string; order: Record<string, string[]>; leftIs: Record<string, 'a' | 'b'>; answers: Record<string, Answer>; notes?: Record<string, string> }
@@ -186,9 +187,10 @@ export function mountCalibration(): void {
     const draw = (k: number) => {
       const lc = L.cv.getContext('2d')!, rc = R.cv.getContext('2d')!;
       lc.imageSmoothingEnabled = false; rc.imageSmoothingEnabled = false;
-      lc.drawImage(img, k * size, leftRow * size, size, size, 0, 0, size, size);
-      rc.drawImage(img, k * size, (1 - leftRow) * size, size, size, 0, 0, size, size);
-      if (refCv) refCv.getContext('2d')!.drawImage(img, k * size, 2 * size, size, size, 0, 0, size, size);
+      const cols = p.cols ?? p.frames, sx = (k % cols) * size, band = Math.floor(k / cols) * p.rows;
+      lc.drawImage(img, sx, (band + leftRow) * size, size, size, 0, 0, size, size);
+      rc.drawImage(img, sx, (band + 1 - leftRow) * size, size, size, 0, 0, size, size);
+      if (refCv) refCv.getContext('2d')!.drawImage(img, sx, (band + 2) * size, size, size, 0, 0, size, size);
     };
     let frame = 0, last = performance.now();
     const tick = (now: number) => {

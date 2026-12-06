@@ -118,14 +118,28 @@ RT_CAPTURE_DIR=<dir> tools/gpu-lock.sh "<id> long capture" timeout 600 \
 ```
 
 On the RTX 3060 laptop a G2 frame takes about 4.7 s at 4096 spp and 1.2 s at 512 spp, so 128 frames need 2048 spp to fit the
-10-minute cap. A 128-frame capture is about 8 GB. No 128-frame capture was kept: the Windows disk had 35 GB free.
+10-minute cap. A 128-frame capture is about 8 GB. Two are kept on the Windows machine, outside the repo
+(`E:/dev/denoiser-cal/captures`): `golden-G2-occluder-128` and `golden-G5-turntable-128`, both at 2048 spp.
+
+### The second pair set (T3, the clip half; 2026-12-07)
+
+`make-pairs.mjs --sources calibration/sources-golden.json` builds the set from golden captures: the two 128-frame ones
+for calm (5 s loops), G3 orbit, and the G4 light-on paths for lag. It runs on Windows now (capture path, junctions,
+ImageMagick when there is no `cwebp`), and one capture's replays per call keep each GPU job under 10 minutes.
+
+- 40 pairs: 10 calm, 10 detail, 10 lag, 10 trade-off. `pairs.json` and `key.json` are in the repo; the sheets (75 MB)
+  are not, they are in the Windows checkout.
+- Lag pairs are scored against the bar the two options share, on the window after the light change. 8 of the 10 are
+  **timing** pairs: settled error levels within 10 % of each other and lags 3 or more frames apart, so the answer is
+  about timing and not about level. The other 2 are **excess** pairs. The key holds each option's error series, so
+  `analyze.mjs` can score the excess against the answers.
+- A clip longer than 63 frames does not fit a WebP's width, so a sheet wraps into bands (`cols` in `pairs.json`).
+- Checked in the review bench: the sheets load and both bands play. Not answered yet.
 
 ## Unfinished
 
 - T2: lag metric on G1 without a resolver (reflection bench). `rb-run.mjs` is Mac only (Chrome path, Metal) and its scorer is
   Python; the model loads from GitHub when there is no three.js checkout, so a Windows port is possible.
-- T3, the clip half: `make-pairs.mjs` still assumes the Mac (capture path, `cwebp`, symlinks) and the pre-golden captures. For
-  the calibration refresh it needs the golden captures as sources, lag pairs at matched error levels around an event (not
-  cold starts), and the error series in the key so the excess can be checked.
+- Dennis's answers to the second pair set, then `analyze.mjs` (common-bar lag and excess against the timing pairs).
 - A cost protocol that works on the throttling laptop (locked clocks need an admin shell; or min-of-N rounds with cooling).
 - `tools/scorecard/regenerate.sh` and the calibration scripts still assume the Mac layout; not touched.

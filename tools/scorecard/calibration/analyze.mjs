@@ -11,7 +11,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LAG_TOL, LAG_TIE } from '../lib/lag.mjs';
+import { LAG_TOL, LAG_TIE, applyCommonBar } from '../lib/lag.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -29,7 +29,18 @@ const sideOf = (p, leftIs, side) => { const o = (side === 'left') === (leftIs ==
 // the bar never gets there (lag = the clip length); the option that sets the bar keeps its own lag. Same rule as
 // metrics.mjs lagOf (`lag` to the common bar), from the three numbers the key holds per option.
 // A lag past the end of the clip he watched counts as the clip length: he saw neither option settle.
+const fromSeries = (p) => {
+  if (!p.a.lag?.series?.length || !p.b.lag?.series?.length) return null;
+  const n = Math.min(p.a.lag.series.length, p.b.lag.series.length);
+  const rows = ['a', 'b'].map((k) => ({ id: k, rowKey: 'x', kind: 'ours', rmseSeries: p[k].lag.series.slice(0, n) }));
+  applyCommonBar(rows, [{ frame: 0, kind: 'event' }], n);
+  // he watched frames clip[0]..clip[1]; the series starts at the event
+  const seen = p.frames[1] - (p.a.lag.event ?? 0) + 1;
+  return rows.map((r) => ({ lag: r.lag[0].never ? seen : Math.min(seen, r.lag[0].lag), excess: r.lag[0].excess }));
+};
 const lagToBar = (p) => {
+  const s = fromSeries(p);
+  if (s) return [s[0].lag, s[1].lag];
   const bar = Math.min(p.a.lag.settled, p.b.lag.settled) * (1 + LAG_TOL), len = p.frames[1] - p.frames[0] + 1;
   const of = (o) => (o.lag.settled > bar || o.lag.lag === null ? len : Math.min(len, o.lag.lag));
   return [of(p.a), of(p.b)];
@@ -56,7 +67,8 @@ const DEFS = {
   ],
   lag: [
     ['lag to the common bar (frames until within 10 % of the better settled level; tie within 2 frames)', (p) => pairPref(...lagToBar(p), LAG_TIE), 'pair'],
-    ['lag to its own settled level (the old definition)', (o) => o.lag.lag, 'low'],
+    ['excess error over the common bar (tie within 1 frame\'s worth; needs a key with error series)', (p) => { const s = fromSeries(p); return s ? pairPref(s[0].excess, s[1].excess, 1) : null; }, 'pair'],
+    ['lag to its own settled level (the old definition)', (o) => o.lag.own ?? o.lag.lag, 'low'],
     ['settled error level (tie within 10 %)', (p) => pairPref(p.a.lag.settled, p.b.lag.settled, 0.1 * Math.min(p.a.lag.settled, p.b.lag.settled)), 'pair'],
   ],
 };

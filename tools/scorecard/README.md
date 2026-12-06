@@ -111,6 +111,21 @@ Gate metrics are paths into a row (`calm.moving.errBoil`, `detail.flip`, `lag.0.
 `calibration/capture-long.mjs` writes a golden capture longer than the path's 64 frames (`--frames=128`) for calm clips of
 4 s or more; see its header. About 8 GB per 128 frames, and 2048 spp to stay under 10 minutes on the RTX 3060 laptop.
 
+The refresh set (#41) is built from the golden captures with `sources-golden.json`:
+
+```sh
+export SCORECARD_LONG_CAPTURES=<dir>/captures W=<work dir> SRC=tools/scorecard/calibration/sources-golden.json
+# one capture's replays per GPU job (10-minute cap), then scoring, pair picking and sheets with no GPU
+for c in golden-G2-occluder-128 golden-G5-turntable-128 golden-G3-orbit golden-G4-pan-light-on golden-G4-hold-light-on; do
+  tools/gpu-lock.sh "<id> cal replay" timeout 600 node tools/scorecard/calibration/make-pairs.mjs --sources $SRC --work $W --replay-only --only-capture $c
+done
+node tools/scorecard/calibration/make-pairs.mjs --sources $SRC --work $W --skip-replay
+```
+
+Lag pairs are taken after a capture's last event (the G4 light switch; the cold start where there is none) and scored against
+the bar the two options share. "Timing" pairs have settled levels within 10 % and lags 3 or more frames apart; the key says
+which pairs are which (`lagKind`) and holds each option's error series. Sheets need `cwebp` or ImageMagick.
+
 `calibration/make-pairs.mjs` builds the blind A/B set for the review bench, `calibration/analyze.mjs` scores Dennis's
 answers. See the header of each file. In the bench (`yarn workspace three-temporal review`, then
 `http://127.0.0.1:5262/review.html`) the **Blind A/B calibration** button in the header opens it: a pair per screen,
