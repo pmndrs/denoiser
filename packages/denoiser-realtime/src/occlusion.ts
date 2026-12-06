@@ -98,8 +98,9 @@ function resolveOcclusion(options: OcclusionDenoiserOptions): ResolvedOcclusion 
   // Track D phase 2 options pass through: stabilize (D6, output stabilization of ĥ; off unless asked: phase 3 measured
   // AO -0.7 to -1.4 dB at every value tried, tracks/d.md "Phase 3") and antiLagRobust (D2; off unless asked: unmeasured
   // on SO, neutral on AO in phase 2; per-signal values: AO as diffuse, SO as specular)
-  // fireflyClamp and the diffuse antiLagNoiseFloor 8 (2026-12-01) were measured on path-traced radiance only: AO / SO keep
-  // no clamp and the floors 2 / 1 unless asked
+  // The diffuse antiLagNoiseFloor 8 (2026-12-01) was measured on path-traced radiance only: AO / SO keep the floors 2 / 1
+  // unless asked. fireflyClamp stays off: the input is bounded (0..1), so one sample cannot flash a surface, and with the
+  // clamp at 16 the AO output of golden-G3-hold is the same to 4 digits (issue #54)
   const base = { sigmaLuminance: 1.5, atrousIterations: 3, youngNormalPower: 0, antiLagChroma: false, outputAliasing: false, stabilize: false, antiLagRobust: false, fireflyClamp: 0, ...svgf, remodulate: false };
   const perSignal = signals.map((k) => resolveOptions({
     ...base, ...(svgf.antiLagNoiseFloor === undefined ? { antiLagNoiseFloor: k === 'diffuse' ? 2 : 1 } : {}),

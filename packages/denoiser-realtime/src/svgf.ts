@@ -17,7 +17,7 @@ import {
 } from './shaders/gradient';
 import { gradientCreatePassSh } from './shaders/sh-gradient';
 import { withF16Rounding, type F16Rounding } from './f16';
-import { atrousPassSh, P_SH_OFFSET, temporalPassSh, variancePassSh, type ShInputForm, type ShResolve } from './shaders/svgf-sh';
+import { atrousPassSh, despikePassSh, P_SH_OFFSET, temporalPassSh, variancePassSh, type ShInputForm, type ShResolve } from './shaders/svgf-sh';
 import {
   atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_VAR_OF_MEAN,
   PARAMS_SIZE, despikePass, guideSpreadPass, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
@@ -260,10 +260,12 @@ export interface SvgfOptions {
    * luminance exceeds the local mean by more than this many standard deviations is scaled down to that limit before the
    * anti-lag gradient and the temporal pass read it. Mean and deviation are the larger of what the history has seen at that
    * spot and this frame's 5x5 neighbourhood. Without it one rare bright path at 1 spp flashes a whole surface for a frame
-   * or two. Lower = calmer, and darker where light arrives in rare bright samples. Try 8. Per signal, payload 'radiance'
-   * only; one pass and one rgba16float texture per clamped signal (+0.3 ms at 1080p on an RTX 3060 Laptop). Default
-   * (-1 = per signal, since 2026-12-01, Dennis): 16 for diffuse with payload 'radiance' (clampOf), 0 (off) for specular,
-   * the SH payload and OcclusionDenoiser. 0 = off.
+   * or two. Lower = calmer, and darker where light arrives in rare bright samples. Try 8. Per signal; one pass and one
+   * texture per clamped signal (+0.3 ms at 1080p on an RTX 3060 Laptop). With payload 'sh' all six coefficients of the
+   * sample are scaled (issue #54). Default (-1 = per signal, since 2026-12-01, Dennis): 16 for diffuse with payload
+   * 'radiance' (clampOf), 0 (off) for the rest. Measured for issue #54 (results/JITTER-NATIVE-BENCH.md, "Spike clamp on
+   * specular, SH and occlusion"): on specular it removes 35 to 50 % of the light at every value, so leave it off there;
+   * on the SH payload it is harmless but its gain is not measured; occlusion does not need it. 0 = off.
    */
   fireflyClamp?: number;
   /**
@@ -479,7 +481,10 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
  * (specular). A signal with both at 0 runs the plain anti-lag (no robust code at all when every signal is at 0 / 0).
  * Used only where antiLagRobust is on for that signal (robustOnOf).
  */
-/** Effective `fireflyClamp` of a signal: the option, else 16 for diffuse with payload 'radiance', 0 (off) otherwise. */
+/**
+ * Effective `fireflyClamp` of a signal: the option, else 16 for diffuse with payload 'radiance', 0 (off) otherwise
+ * (specular: measured, it dims; SH: no capture with spikes to measure the gain on; issue #54).
+ */
 export const clampOf = (kind: SignalKind, o: ResolvedOptions) => (o.fireflyClamp >= 0 ? o.fireflyClamp : kind === 'diffuse' && o.payload !== 'sh' ? 16 : 0);
 export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
   temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 0.25,
@@ -674,7 +679,6 @@ export class SvgfPipeline {
       if (o.jitterHistory) throw new Error(`${label}: jitterHistory needs payload 'radiance'`);
       if (o.jitterGuides) throw new Error(`${label}: jitterGuides needs payload 'radiance'`);
       if (signals.some((s) => s.opts.youngHistoryFeedback > 0)) throw new Error(`${label}: youngHistoryFeedback needs payload 'radiance'`);
-      if (signals.some((s) => s.opts.fireflyClamp > 0)) throw new Error(`${label}: fireflyClamp needs payload 'radiance'`);
       for (const s of signals) {
         if (s.opts.remodulate && shResolveOf(s.kind, s.opts) !== 'fused') throw new Error(`${label}: remodulate with payload 'sh' needs resolve 'fused' (otherwise remodulate after your resolve)`);
       }
@@ -762,12 +766,13 @@ export class SvgfPipeline {
   }
 
   /** SH: pipelines that depend on the per-frame input form, built on first use. */
-  private shPipe(base: 'temporal' | 'gcreate', forms: ShInputForm[]): string {
+  private shPipe(base: 'temporal' | 'gcreate' | 'despike', forms: ShInputForm[]): string {
     const key = `${base}_${forms.join('_')}`;
     if (!this.pipes[key]) {
       const o = this.opts;
       this.make(key, base === 'temporal' ? temporalPassSh(this.kinds, forms)
-        : gradientCreatePassSh(this.kinds, o.antiLag === 'gradient', forms));
+        : base === 'despike' ? despikePassSh(this.kinds, this.sigs.map((s) => clampOf(s.kind, s.opts)), forms)
+          : gradientCreatePassSh(this.kinds, o.antiLag === 'gradient', forms));
     }
     return key;
   }
@@ -819,7 +824,7 @@ export class SvgfPipeline {
         if (this.persist) s.robT = [tex('robust t0', 'r32float', this.gw, this.gh), tex('robust t1', 'r32float', this.gw, this.gh)];
       }
       if (s.opts.youngHistoryFeedback > 0 && !this.sh) s.feed = tex('feed', 'rgba16float');
-      if (clampOf(s.kind, s.opts) > 0 && !this.sh) s.spike = tex('despiked input', 'rgba16float');
+      if (clampOf(s.kind, s.opts) > 0) s.spike = tex('despiked input', this.sh ? 'rgba32uint' : 'rgba16float');
       if (this.stab[this.sigs.indexOf(s)]) s.stab = [tex('stab0', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC), tex('stab1', 'rgba16float', width, height, GPUTextureUsage.COPY_SRC)];
       this.writeParams(s);
     }
@@ -1007,11 +1012,13 @@ export class SvgfPipeline {
     motion: GPUTexture, motionZ: GPUTexture | undefined, prefix: string, shGuides?: ShGuides) {
     const o = this.opts;
     if (!shGuides) throw new Error(`${this.label}: payload 'sh' needs the guides`);
-    const forms: ShInputForm[] = frames.map((f, i) => {
+    const formsIn: ShInputForm[] = frames.map((f, i) => {
       if (f.sh) return 'enc';
       if (f.direction) return 'raw';
       throw new Error(`${this.sigs[i].label}: payload 'sh' needs inputs.direction (with radiance) or inputs.sh`);
     });
+    // fireflyClamp: the clamped sample is an encoded payload, read by everything below in place of the input
+    const forms: ShInputForm[] = formsIn.map((f, i) => (this.sigs[i].spike ? 'enc' : f));
     const detail = shGuides.detailNormal ?? shGuides.normal;
     const W = this.width, H = this.height;
     const gx = Math.ceil(W / 8), gy = Math.ceil(H / 8);
@@ -1029,13 +1036,19 @@ export class SvgfPipeline {
       });
       return r;
     };
-    const load = (f: SignalFrame): Record<string, Res> => (f.sh ? { shIn: f.sh } : { input: f.radiance, dir: f.direction! });
+    const loadIn = (f: SignalFrame): Record<string, Res> => (f.sh ? { shIn: f.sh } : { input: f.radiance, dir: f.direction! });
+    const load = (f: SignalFrame, s: SignalState): Record<string, Res> => (s.spike ? { shIn: s.spike } : loadIn(f));
 
     const gradResult: GPUTexture[] = this.sigs.map(() => gp.dummy32);
+    if (this.sigs.some((s) => s.spike)) {
+      const key = this.shPipe('despike', formsIn);
+      runPass(enc, timer, name('despike'), this.pipes[key], this.group(key, per((s, f): Record<string, Res> => (
+        s.spike ? { ...loadIn(f), accumPrev: s.accum[c ^ 1], momentsPrev: s.moments[c ^ 1], dst: s.spike } : {}))), gx, gy);
+    }
     if (o.antiLag !== 'off') {
       const key = this.shPipe('gcreate', forms);
       runPass(enc, timer, name('gradient_create'), this.pipes[key], this.group(key, per((s, f) => ({
-        ...load(f), accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
+        ...load(f, s), accumPrev: s.accum[c ^ 1], gradInput: f.gradient ?? gp.dummy32, outG: s.grad[0],
       }))), Math.ceil(this.gw / 8), Math.ceil(this.gh / 8));
       let a = 0;
       for (let it = 0; it < GRADIENT_ITERATIONS; it++) {
@@ -1053,7 +1066,7 @@ export class SvgfPipeline {
 
     const tkey = this.shPipe('temporal', forms);
     runPass(enc, timer, name('temporal'), this.pipes[tkey], this.group(tkey, per((s, f, i) => ({
-      ...load(f), colorHist: s.accum[c ^ 1],
+      ...load(f, s), colorHist: s.accum[c ^ 1],
       momentsPrev: s.moments[c ^ 1], grad: gradResult[i], outAccum: s.accum[c], outMoments: s.moments[c],
     }))), gx, gy);
     runPass(enc, timer, name('variance'), this.pipes.variance, this.group('variance', per((s) => ({

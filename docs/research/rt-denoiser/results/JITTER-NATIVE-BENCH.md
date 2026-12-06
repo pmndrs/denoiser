@@ -635,6 +635,52 @@ No GPU runs: the saved outputs were scored again.
   to be read after the upscaler. The still tables at render resolution do not change.
 - `worst` and `mean` are still one cell per frame and noisy; `> 10 %` is the column to read.
 
+### Spike clamp on specular, SH and occlusion (2026-12-07, issue #54)
+
+`fireflyClamp` was on for diffuse radiance only and unmeasured elsewhere. Measured now, `svgf-auto` with
+`fireflyClamp` 0 / 8 / 16 / 32 on one signal; tables in `data/c54/`. "Light kept" is sum of output luminance over sum
+of reference luminance, scored pixels, frames 16 on (`tools/rt-capture/energy.mjs`).
+
+**Specular: it dims. Stays off.**
+
+| capture | light kept: clamp 0 | 8 | 16 | 32 | flicker (rest): clamp 0 | 16 |
+|---|---|---|---|---|---|---|
+| pt-sponza-glossy-still | 0.892 | 0.540 | 0.588 | 0.633 | 0.116 | 0.089 |
+| pt-sponza-glossy-orbit | 0.895 | 0.387 | 0.427 | 0.469 | 0.274 | 0.201 |
+| pt-classroom-still-jitter | 0.961 | 0.479 | 0.557 | 0.617 | 0.647 | 0.463 |
+| pt-classroom-strafe-jitter | 1.017 | 0.537 | 0.607 | 0.668 | 0.887 | 0.586 |
+
+- The clamp takes a quarter to a third off the flicker and 35 to 50 % of the light. The error against the reference
+  goes up on the glossy still (0.264 to 0.438 at 16).
+- A looser limit does not help: on the glossy still 64 keeps 0.656 and 128 keeps 0.669. The limit is the mean plus k
+  deviations of the 5x5 neighbourhood. Specular light at 1 spp arrives in few samples, so the neighbourhood is often all
+  zero, the limit is zero whatever k is, and the sample is cut to 1 / 64 of itself. A clamp for specular needs another
+  limit (not built).
+- The cell step does not read on specular: the reference itself has 33.5 % of its cells over 10 % on the orbit, and half
+  the pixels have no specular light at all, so the relative step is large on nothing. Flicker and energy are the columns here.
+- Without the clamp the default already loses about 10 % on the glossy scene (0.89). Not looked into.
+- Cost at 960x540 on this machine: 14.5 to 15.6 ms for the replay with the clamp on (+1 ms).
+
+**SH payload: the clamp now exists; off by default, gain not measured.** With payload 'sh' the option used to throw.
+The new pass (`despikePassSh`) uses the same limit on the luminance of the payload at the filter's direction and scales
+all six coefficients. `svgf-sh-auto` on the diffuse signal of the two captures that carry SH input:
+
+| capture | light kept: clamp 0 | 8 | 16 | 32 | flicker (rest), every arm | cells > 10 %, every arm |
+|---|---|---|---|---|---|---|
+| v1-bumpy | 0.976 | 0.964 | 0.972 | 0.975 | 0.006 | 0.004 % |
+| v1-bounce (frames 8 on) | 0.976 | 0.953 | 0.966 | 0.973 | 0.006 to 0.007 | 0.000 to 0.001 % |
+
+- It costs 0.4 to 1 % of the light at 16 and changes nothing else. These two captures have no spikes (their output
+  does not flash without the clamp), so they show that it does no harm, not that it helps.
+- **Not measured: the gain.** The path-traced captures have no ray direction buffer (`diffuse_dir`), so the SH path
+  cannot replay them. The default stays off until one does.
+- The replay is not slower with it (23.5 ms against 25.9 ms at 960x540): a radiance + direction input is encoded once
+  in the clamp pass instead of once in each of the two passes that read it.
+
+**Occlusion: not needed.** The input is bounded (0 to 1), so one sample moves a pixel by at most its blend weight.
+`occlusion-svgf-auto` on the AO of `golden-G3-hold`, clamp 0 against 16: error 0.0093 both, light kept 0.997 both,
+worst 4x4 cell step 0.032 of the range both. One capture, AO only; SO not run.
+
 ### Defaults since 2026-12-01 (Dennis)
 
 `fireflyClamp` 16 and `antiLagNoiseFloor` 8 are the defaults for diffuse with payload 'radiance'. Specular, the SH

@@ -144,7 +144,9 @@ Spike clamp: `fireflyClamp` [16 for diffuse; off (0) for specular, the SH payloa
 sample more than this many standard deviations above what its spot normally sees is scaled down before anything reads
 it. Without it one rare bright path at 1 spp flashes a whole surface for a frame or two. It removes a little light where
 a scene is lit by rare bright samples (about 15 % on a Sponza lit by 64 small lamps, 1 to 2 % elsewhere); raise it or set
-0 if that matters more than the flashes. One pass and one rgba16float texture per clamped signal, about +0.3 ms at 1080p.
+0 if that matters more than the flashes. One pass and one texture per clamped signal, about +0.3 ms at 1080p.
+Leave it off for specular: it removes 35 to 50 % of the specular light. It works with the SH payload, where it is off by
+default because its gain is not measured yet. Occlusion does not need it.
 
 Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
 `OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the
