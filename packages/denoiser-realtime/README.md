@@ -756,3 +756,10 @@ const rgb = gi.dispatch(
 `enc`, `specRatio=sg|l1`, `lightSharp`, `maxRatio`, `fadeR`, `bumps=deg` (detail-normal bumps; reference =
 irradiance at the detail normal), `dirs=1` (directional samples), `guideNormal=detail`, `--shot=file.png`,
 `--json=file.json`. See the shader headers for sources.
+
+## Tests
+
+`yarn workspace @pmndrs/denoiser-realtime test` checks the option defaults and the option combinations that throw. No GPU needed; it runs in CI.
+A change to a default must update `test/defaults.json` in the same commit (`node test/run.mjs --print-defaults` prints the current values).
+
+For the output itself, run the replay check before and after a change: `node tools/rt-capture/replay-check.mjs --record` on the base commit, then `node tools/rt-capture/replay-check.mjs` on your branch. It needs WebGPU, so it is a local step.
