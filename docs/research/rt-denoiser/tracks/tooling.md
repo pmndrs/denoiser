@@ -81,9 +81,51 @@ Adding a variant row adds one replay per (scene, denoiser) and one more source p
   moved off the critical path further (e.g. score only every second frame for FLIP, already every 4th).
 - Cost rounds / warm-up (50 ms) for NVIDIA: the Mac warm-up may be too short for the GPU clocks to ramp.
 
+## After the blind A/B (2026-12-06, #41)
+
+Dennis answered all 40 pairs (#43). What changed in the tooling:
+
+| number | A/B result | change |
+|---|---|---|
+| calm | boil at stride 8 agreed on 6 of 10, stride 1 on 4, error boil and legacy boil on 8 | the calm gates and the headline column use **error boil** (`calm.<region>.errBoil`) |
+| lag | lag to the row's own settled level agreed on 4 of 10 | **lag to a common bar** (the best settled level in the table), "never" when a row settles above it, plus an **excess** number; `lib/lag.mjs`, tests in `lib/lag.test.mjs`. Agrees on 7 of 10 (5 of 7 decided) |
+| detail | FLIP 10 of 10, PSNR 9 of 10 | none |
+
+- In all 7 lag pairs where he picked a side he picked the lower error level. The clips were cold starts with lags 1 to 6 frames
+  apart, so they mostly tested level, not timing. "Settled error level, tie within 10 %" fits all 10 answers, but it was found
+  after the fact and it is the detail number again, so it is listed in `analyze.mjs` and not used.
+- With the common bar most rows read "never" (they settle more than 10 % above the best row). So the lag gates use the excess,
+  which always has a value. The excess has not been checked against Dennis: the answer key holds no error series. The next
+  pair set should store them.
+- `run.mjs --report-only` now rebuilds lag and gates from `latest.json` (it holds every row's error series), so these
+  changes needed no replay. `latest.*` was rebuilt that way from the 2026-11-29 run.
+- Gates before and after on the fast scorecard: G2 moving calm FAIL to PASS, G2 smooth calm PASS to FAIL (0.0011 against FFX
+  0.0008), G3 lag PASS to FAIL (excess 4.6 against RELAX 0.7; the package default `svgf-auto` has 0.7), G4 lag after light-on
+  PASS (11.1 against 14.1). The gates still score the pinned `ours` row, not the package defaults row.
+- Rebuilt answers for `analyze.mjs` come from the report on #43 (his pick is listed where the headline metric disagreed, and
+  is the headline winner elsewhere); they reproduce every row of that report. The trade-off answers cannot be rebuilt.
+
+### 128-frame captures (T3, the capture half)
+
+`golden.html` takes `pathFrames=N` and the driver `--pathFrames`: the path runs past its registered 64 frames. Poses and events
+are functions of the frame number, so frames 0 to 63 are unchanged (checked: G2 frame 63 guides equal the golden capture's).
+The G2 occluder was clamped at frame 63 inside `scenePose`; the golden kit now keeps it turning. Checked on G2 occluder and G5
+turntable across frames 62 to 65: the reference changes by the same amount per frame before and after 63.
+
+```sh
+RT_CAPTURE_DIR=<dir> tools/gpu-lock.sh "<id> long capture" timeout 600 \
+  node tools/scorecard/calibration/capture-long.mjs --scene=G2 --path=occluder --frames=128 --referenceSpp=2048
+```
+
+On the RTX 3060 laptop a G2 frame takes about 4.7 s at 4096 spp and 1.2 s at 512 spp, so 128 frames need 2048 spp to fit the
+10-minute cap. A 128-frame capture is about 8 GB. No 128-frame capture was kept: the Windows disk had 35 GB free.
+
 ## Unfinished
 
-- T2: lag metric on G1 without a resolver (reflection bench).
-- T3: calm clips (>= 4 s loops) from 128-frame captures.
+- T2: lag metric on G1 without a resolver (reflection bench). `rb-run.mjs` is Mac only (Chrome path, Metal) and its scorer is
+  Python; the model loads from GitHub when there is no three.js checkout, so a Windows port is possible.
+- T3, the clip half: `make-pairs.mjs` still assumes the Mac (capture path, `cwebp`, symlinks) and the pre-golden captures. For
+  the calibration refresh it needs the golden captures as sources, lag pairs at matched error levels around an event (not
+  cold starts), and the error series in the key so the excess can be checked.
 - A cost protocol that works on the throttling laptop (locked clocks need an admin shell; or min-of-N rounds with cooling).
 - `tools/scorecard/regenerate.sh` and the calibration scripts still assume the Mac layout; not touched.

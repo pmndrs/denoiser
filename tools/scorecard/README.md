@@ -108,6 +108,9 @@ Gate metrics are paths into a row (`calm.moving.errBoil`, `detail.flip`, `lag.0.
 
 ## Calibration (T1)
 
+`calibration/capture-long.mjs` writes a golden capture longer than the path's 64 frames (`--frames=128`) for calm clips of
+4 s or more; see its header. About 8 GB per 128 frames, and 2048 spp to stay under 10 minutes on the RTX 3060 laptop.
+
 `calibration/make-pairs.mjs` builds the blind A/B set for the review bench, `calibration/analyze.mjs` scores Dennis's
 answers. See the header of each file. In the bench (`yarn workspace three-temporal review`, then
 `http://127.0.0.1:5262/review.html`) the **Blind A/B calibration** button in the header opens it: a pair per screen,

@@ -84,7 +84,11 @@ export async function cornerKit(path: G2Path, W: number, H: number, frames: numb
         // the live demo's own camera drift (pose(camera, 0, t), t = f / 60: about 0.25 px/frame), knot rotating at the page's rate
         freePose(camera, 0, path === 'drift-held' ? 0 : fc / 60);
         knot.rotation.set(KNOT_TILT, path === 'drift-frozen' ? 0 : KNOT_RATE * fc, 0);
-      } else scenePose(path, camera, knot, fc);
+      } else {
+        scenePose(path, camera, knot, fc);
+        // scenePose stops the knot at the 64-frame path's end; with pathFrames > 64 the occluder keeps turning (same angle up to frame 63)
+        if (path === 'knot-static') knot.rotation.set(KNOT_TILT, KNOT_RATE * fc, 0);
+      }
       knot.updateMatrixWorld();
       camera.updateMatrixWorld();
       (bvh as N).updateTransforms();
