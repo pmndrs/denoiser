@@ -148,16 +148,16 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
         {
-          "name": "calm k=8: smooth boil <= FFX",
+          "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.static.boil",
+          "metric": "calm.static.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -213,9 +213,9 @@
           "vs": "native"
         },
         {
-          "name": "lag <= native",
+          "name": "lag: excess error after start <= native",
           "signal": "diffuse",
-          "metric": "lag.0.lag",
+          "metric": "lag.0.excess",
           "op": "<=",
           "vs": "native"
         }
@@ -243,9 +243,9 @@
           "vs": "native"
         },
         {
-          "name": "lag after light-on <= native",
+          "name": "lag: excess error after light-on <= native",
           "signal": "diffuse",
-          "metric": "lag.1.lag",
+          "metric": "lag.1.excess",
           "op": "<=",
           "vs": "native"
         }
@@ -288,16 +288,16 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
         {
-          "name": "calm k=8: smooth boil <= FFX",
+          "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.static.boil",
+          "metric": "calm.static.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -344,16 +344,16 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
         {
-          "name": "calm k=8: smooth boil <= FFX",
+          "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.static.boil",
+          "metric": "calm.static.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -393,9 +393,9 @@
           "vs": "native"
         },
         {
-          "name": "lag <= native",
+          "name": "lag: excess error after start <= native",
           "signal": "diffuse",
-          "metric": "lag.0.lag",
+          "metric": "lag.0.excess",
           "op": "<=",
           "vs": "native"
         }
@@ -414,9 +414,9 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },
@@ -449,9 +449,9 @@
           "vs": "native"
         },
         {
-          "name": "lag <= native",
+          "name": "lag: excess error after start <= native",
           "signal": "diffuse",
-          "metric": "lag.0.lag",
+          "metric": "lag.0.excess",
           "op": "<=",
           "vs": "native"
         }
@@ -470,9 +470,9 @@
       ],
       "gates": [
         {
-          "name": "calm k=8: moving boil <= FFX",
+          "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
-          "metric": "calm.strided.8.moving.boil",
+          "metric": "calm.moving.errBoil",
           "op": "<=",
           "vs": "ffx"
         },

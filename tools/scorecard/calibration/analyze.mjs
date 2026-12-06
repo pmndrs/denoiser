@@ -7,10 +7,11 @@
 // results.json = the text the bench's "Copy results" button produced ({ answers: [{ pair, metric, leftIs, pick }] }).
 // Several files are merged (a later answer for the same pair wins). For every metric and every candidate definition
 // of it, a pair "agrees" when the definition prefers the option Dennis picked; a "can't tell" counts as no agreement in
-// `agree / answered` and is left out of `agree / decided`. PASS = agree / answered >= 0.8 (so 8 of 10).
+// `agree / answered` (unless the definition itself calls a tie) and is left out of `agree / decided`. PASS = agree / answered >= 0.8 (so 8 of 10).
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LAG_TOL, LAG_TIE } from '../lib/lag.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -24,7 +25,19 @@ const looseNotes = new Map();   // notes on pairs he didn't answer (results vers
 for (const f of files) { const r = JSON.parse(readFileSync(f, 'utf8')); for (const a of r.answers ?? []) answers.set(a.pair, a); for (const n of r.notes ?? []) looseNotes.set(n.pair, n); }
 const sideOf = (p, leftIs, side) => { const o = (side === 'left') === (leftIs === 'a') ? p.a : p.b; return o.variant; };
 
-// definitions: [name, extractor(optionEntry), better = 'low' | 'high']
+// lag against a bar both options share: the better settled level of the pair + tolerance. An option that settles above
+// the bar never gets there (lag = the clip length); the option that sets the bar keeps its own lag. Same rule as
+// metrics.mjs lagOf (`lag` to the common bar), from the three numbers the key holds per option.
+// A lag past the end of the clip he watched counts as the clip length: he saw neither option settle.
+const lagToBar = (p) => {
+  const bar = Math.min(p.a.lag.settled, p.b.lag.settled) * (1 + LAG_TOL), len = p.frames[1] - p.frames[0] + 1;
+  const of = (o) => (o.lag.settled > bar || o.lag.lag === null ? len : Math.min(len, o.lag.lag));
+  return [of(p.a), of(p.b)];
+};
+const pairPref = (va, vb, tie) => (Math.abs(va - vb) <= tie ? 'tie' : va < vb ? 'a' : 'b');
+
+// definitions: [name, extractor(optionEntry), better = 'low' | 'high'], or [name, (pair) => 'a' | 'b' | 'tie', 'pair']
+// (a 'pair' definition may call a tie; it then agrees with a "can't tell")
 const DEFS = {
   calm: [
     ['boil stride 8 (second difference over 8 frames, chained reprojection)', (o) => o.calm.k8, 'low'],
@@ -42,7 +55,9 @@ const DEFS = {
     ['PSNR', (o) => o.detail.psnr, 'high'],
   ],
   lag: [
-    ['lag frames (within 10 % of settled)', (o) => o.lag.lag, 'low'],
+    ['lag to the common bar (frames until within 10 % of the better settled level; tie within 2 frames)', (p) => pairPref(...lagToBar(p), LAG_TIE), 'pair'],
+    ['lag to its own settled level (the old definition)', (o) => o.lag.lag, 'low'],
+    ['settled error level (tie within 10 %)', (p) => pairPref(p.a.lag.settled, p.b.lag.settled, 0.1 * Math.min(p.a.lag.settled, p.b.lag.settled)), 'pair'],
   ],
 };
 const out = {};
@@ -52,26 +67,31 @@ for (const metric of ['calm', 'detail', 'lag']) {
   lines.push(`## ${metric}: ${mine.length} answered, ${mine.filter((a) => a.pick === 'tie').length} "can't tell"`, '', '| definition | pairs scored | agree / answered | agree / decided | verdict |', '|---|---|---|---|---|');
   out[metric] = {};
   for (const [name, get, better] of DEFS[metric]) {
-    let agree = 0, decided = 0, scored = 0;
+    let agree = 0, agreeDecided = 0, decided = 0, scored = 0;
     const detail = [];
     for (const a of mine) {
       const p = byId.get(a.pair);
       const left = a.leftIs === 'a' ? 'a' : 'b';
       const chosen = a.pick === 'tie' ? null : a.pick === 'left' ? left : left === 'a' ? 'b' : 'a';
-      const va = get(p.a), vb = get(p.b);
-      if (!Number.isFinite(va) || !Number.isFinite(vb)) continue;
+      let va, vb, pref;
+      if (better === 'pair') { pref = get(p); if (!pref) continue; }
+      else {
+        va = get(p.a); vb = get(p.b);
+        if (!Number.isFinite(va) || !Number.isFinite(vb)) continue;
+        pref = va === vb ? null : (better === 'low' ? (va < vb ? 'a' : 'b') : (va > vb ? 'a' : 'b'));
+      }
       scored++;
-      const pref = va === vb ? null : (better === 'low' ? (va < vb ? 'a' : 'b') : (va > vb ? 'a' : 'b'));
       if (chosen) decided++;
-      const ok = chosen !== null && pref === chosen;
+      const ok = chosen !== null ? pref === chosen : pref === 'tie';
       if (ok) agree++;
+      if (ok && chosen) agreeDecided++;
       detail.push({ dis: !!p.dis, pair: a.pair, chosen, metricPrefers: pref, agree: ok, a: va, b: vb, capture: p.capture, signal: p.signal, variants: [p.a.variant, p.b.variant] });
     }
     const rate = scored ? agree / scored : NaN;
     const verdict = !scored ? 'no pairs' : rate >= 0.8 ? 'PASS' : 'FAIL (fix this metric before it gates anything)';
     const dd = detail.filter((x) => x.dis);
-    out[metric][name] = { disagreePairs: dd.length, disAgree: dd.filter((x) => x.agree).length, scored, decided, agree, rateAnswered: rate, rateDecided: decided ? agree / decided : NaN, verdict, pairs: detail };
-    lines.push(`| ${name} | ${scored} | ${agree} / ${scored} (${Number.isFinite(rate) ? (rate * 100).toFixed(0) : '–'} %) | ${agree} / ${decided} | ${verdict}${dd.length ? ` (on the ${dd.length} stride-disagreement pairs: ${dd.filter((x) => x.agree).length})` : ''} |`);
+    out[metric][name] = { disagreePairs: dd.length, disAgree: dd.filter((x) => x.agree).length, scored, decided, agree, rateAnswered: rate, agreeDecided, rateDecided: decided ? agreeDecided / decided : NaN, verdict, pairs: detail };
+    lines.push(`| ${name} | ${scored} | ${agree} / ${scored} (${Number.isFinite(rate) ? (rate * 100).toFixed(0) : '–'} %) | ${agreeDecided} / ${decided} | ${verdict}${dd.length ? ` (on the ${dd.length} stride-disagreement pairs: ${dd.filter((x) => x.agree).length})` : ''} |`);
   }
   // disagreements, for fixing the metric
   const worst = DEFS[metric][0][0];

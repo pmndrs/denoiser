@@ -464,9 +464,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.14351161337099616,
-         "start": 0.14508465497333578
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.14351083333333334,
+         "start": 0.14508,
+         "bar": 0.014612499999999999,
+         "barRow": "shadows",
+         "excess": 424.8499572284004,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -708,8 +715,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 2,
-         "settled": 0.014612343914117242,
-         "start": 0.02792206688403803
+         "never": false,
+         "own": 2,
+         "settled": 0.014612499999999999,
+         "start": 0.02792,
+         "bar": 0.014612499999999999,
+         "barRow": "shadows",
+         "excess": 1.5117194183062472,
+         "window": 48
         }
        ],
        "bias": {
@@ -950,9 +963,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.03815696666963009,
-         "start": 0.03463593455587391
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.03815833333333333,
+         "start": 0.03464,
+         "bar": 0.014612499999999999,
+         "barRow": "shadows",
+         "excess": 74.00992301112062,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -1194,8 +1214,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 2,
-         "settled": 0.014612343914117242,
-         "start": 0.02792206688403803
+         "never": false,
+         "own": 2,
+         "settled": 0.014612499999999999,
+         "start": 0.02792,
+         "bar": 0.014612499999999999,
+         "barRow": "shadows",
+         "excess": 1.5117194183062472,
+         "window": 48
         }
        ],
        "bias": {
@@ -1436,9 +1462,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.08405042112265693,
-         "start": 0.08557900486468094
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.08405,
+         "start": 0.08558,
+         "bar": 0.014612499999999999,
+         "barRow": "shadows",
+         "excess": 228.9923011120616,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -1722,9 +1755,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.02239441450551472,
-         "start": 0.02294882524587519
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.022395833333333334,
+         "start": 0.02295,
+         "bar": 0.005239166666666666,
+         "barRow": "svgf-auto",
+         "excess": 157.50787338953398,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -1966,8 +2006,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 3,
-         "settled": 0.00549499474219086,
-         "start": 0.008113077845916703
+         "never": false,
+         "own": 3,
+         "settled": 0.005495,
+         "start": 0.00811,
+         "bar": 0.005239166666666666,
+         "barRow": "svgf-auto",
+         "excess": 2.3494512486082417,
+         "window": 48
         }
        ],
        "bias": {
@@ -2208,9 +2254,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.011527126254143524,
-         "start": 0.012078300181827886
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.011527499999999998,
+         "start": 0.01208,
+         "bar": 0.005239166666666666,
+         "barRow": "svgf-auto",
+         "excess": 48.99061555590903,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -2452,8 +2505,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 3,
-         "settled": 0.005239179266690034,
-         "start": 0.008200860095439435
+         "never": false,
+         "own": 3,
+         "settled": 0.005239166666666666,
+         "start": 0.0082,
+         "bar": 0.005239166666666666,
+         "barRow": "svgf-auto",
+         "excess": 1.3869890249721664,
+         "window": 48
         }
        ],
        "bias": {
@@ -2694,9 +2753,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 2,
-         "settled": 0.010358675262350889,
-         "start": 0.013145624120316026
+         "lag": null,
+         "never": true,
+         "own": 2,
+         "settled": 0.010359166666666668,
+         "start": 0.01315,
+         "bar": 0.005239166666666666,
+         "barRow": "svgf-auto",
+         "excess": 40.20677588675044,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -2936,9 +3002,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 3,
-         "settled": 0.008193423742225554,
-         "start": 0.012430375071653817
+         "lag": null,
+         "never": true,
+         "own": 3,
+         "settled": 0.008193333333333334,
+         "start": 0.01243,
+         "bar": 0.005239166666666666,
+         "barRow": "svgf-auto",
+         "excess": 22.354700174964215,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -3006,23 +3079,23 @@
    },
    "gates": [
     {
-     "name": "calm k=8: moving boil <= FFX",
+     "name": "calm: moving error boil <= FFX",
      "signal": "visibility",
-     "metric": "calm.strided.8.moving.boil",
+     "metric": "calm.moving.errBoil",
      "op": "<=",
-     "pass": false,
-     "ours": 0.022906797181665033,
-     "vs": 0.01904306845781893,
+     "pass": true,
+     "ours": 0.014265368238769997,
+     "vs": 0.0225533111678151,
      "vsLabel": "FFX"
     },
     {
-     "name": "calm k=8: smooth boil <= FFX",
+     "name": "calm: smooth error boil <= FFX",
      "signal": "visibility",
-     "metric": "calm.strided.8.static.boil",
+     "metric": "calm.static.errBoil",
      "op": "<=",
-     "pass": true,
-     "ours": 0.0029683653954819594,
-     "vs": 0.0029980202278213773,
+     "pass": false,
+     "ours": 0.0011225878987489442,
+     "vs": 0.0007765530613597411,
      "vsLabel": "FFX"
     },
     {
@@ -3322,9 +3395,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.15724768721157636,
-         "start": 0.14353391989704609
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.15724666666666667,
+         "start": 0.14353,
+         "bar": 0.024575833333333335,
+         "barRow": "nrd-relax",
+         "excess": 242.67295106981786,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -3552,9 +3632,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 3,
-         "settled": 0.02715566060382905,
-         "start": 0.03904437886627091
+         "lag": null,
+         "never": true,
+         "own": 3,
+         "settled": 0.027155,
+         "start": 0.03904,
+         "bar": 0.024575833333333335,
+         "barRow": "nrd-relax",
+         "excess": 4.608185548133325,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -3783,8 +3870,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 2,
-         "settled": 0.024786328329471682,
-         "start": 0.031792269015251444
+         "never": false,
+         "own": 2,
+         "settled": 0.024785,
+         "start": 0.03179,
+         "bar": 0.024575833333333335,
+         "barRow": "nrd-relax",
+         "excess": 0.6652198975958756,
+         "window": 48
         }
        ],
        "bias": {
@@ -4012,9 +4105,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 3,
-         "settled": 0.030001174305314095,
-         "start": 0.04588409710387842
+         "lag": null,
+         "never": true,
+         "own": 3,
+         "settled": 0.030001666666666666,
+         "start": 0.04588,
+         "bar": 0.024575833333333335,
+         "barRow": "nrd-relax",
+         "excess": 9.266013360008134,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -4242,8 +4342,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 3,
-         "settled": 0.024575211877390337,
-         "start": 0.03042426823109956
+         "never": false,
+         "own": 3,
+         "settled": 0.024575833333333335,
+         "start": 0.03042,
+         "bar": 0.024575833333333335,
+         "barRow": "nrd-relax",
+         "excess": 0.7243565833644157,
+         "window": 48
         }
        ],
        "bias": {
@@ -4511,9 +4617,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.21358168007314196,
-         "start": 0.21345066962640277
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.2135808333333333,
+         "start": 0.21345,
+         "bar": 0.02959,
+         "barRow": "occlusion-svgf",
+         "excess": 300.00912470429205,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -4742,8 +4855,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 2,
-         "settled": 0.02958997484264934,
-         "start": 0.04409835520437754
+         "never": false,
+         "own": 2,
+         "settled": 0.02959,
+         "start": 0.0441,
+         "bar": 0.02959,
+         "barRow": "occlusion-svgf",
+         "excess": 0.8567083474146664,
+         "window": 48
         }
        ],
        "bias": {
@@ -4972,8 +5091,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 2,
-         "settled": 0.030149248840205246,
-         "start": 0.04409835520437754
+         "never": false,
+         "own": 2,
+         "settled": 0.03014833333333333,
+         "start": 0.0441,
+         "bar": 0.02959,
+         "barRow": "occlusion-svgf",
+         "excess": 1.126732004055422,
+         "window": 48
         }
        ],
        "bias": {
@@ -5201,9 +5326,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 2,
-         "settled": 0.1551264894911051,
-         "start": 0.19386988292412174
+         "lag": null,
+         "never": true,
+         "own": 2,
+         "settled": 0.15512666666666663,
+         "start": 0.19387,
+         "bar": 0.02959,
+         "barRow": "occlusion-svgf",
+         "excess": 188.32139236228448,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -5281,13 +5413,13 @@
      "vsLabel": "best native"
     },
     {
-     "name": "lag <= native",
+     "name": "lag: excess error after start <= native",
      "signal": "diffuse",
-     "metric": "lag.0.lag",
+     "metric": "lag.0.excess",
      "op": "<=",
-     "pass": true,
-     "ours": 3,
-     "vs": 3,
+     "pass": false,
+     "ours": 4.608185548133325,
+     "vs": 0.7243565833644157,
      "vsLabel": "best native"
     }
    ],
@@ -5549,16 +5681,30 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.2193623615315819,
-         "start": 0.18927889403240716
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.21936375,
+         "start": 0.18928,
+         "bar": 0.0335925,
+         "barRow": "svgf-auto",
+         "excess": 161.87303713626557,
+         "window": 32,
+         "note": "never reaches the bar"
         },
         {
          "frame": 32,
          "kind": "light",
-         "lag": 0,
-         "settled": 0.2558548196927618,
-         "start": 0.24588660538909426
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.2558575,
+         "start": 0.24589,
+         "bar": 0.03398,
+         "barRow": "svgf-auto",
+         "excess": 102.07739846968805,
+         "window": 16,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -5786,16 +5932,29 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 1,
-         "settled": 0.03841218131489986,
-         "start": 0.04605014796341808
+         "lag": null,
+         "never": true,
+         "own": 1,
+         "settled": 0.0384125,
+         "start": 0.04605,
+         "bar": 0.0335925,
+         "barRow": "svgf-auto",
+         "excess": 4.316737366971798,
+         "window": 32,
+         "note": "never reaches the bar"
         },
         {
          "frame": 32,
          "kind": "light",
-         "lag": 9,
-         "settled": 0.03495158863681869,
-         "start": 0.14749457286063078
+         "lag": 11,
+         "never": false,
+         "own": 9,
+         "settled": 0.0349525,
+         "start": 0.14749,
+         "bar": 0.03398,
+         "barRow": "svgf-auto",
+         "excess": 11.09476162448499,
+         "window": 16
         }
        ],
        "bias": {
@@ -6024,15 +6183,27 @@
          "frame": 0,
          "kind": "start",
          "lag": 1,
-         "settled": 0.0335921029418619,
-         "start": 0.03828615233231628
+         "never": false,
+         "own": 1,
+         "settled": 0.0335925,
+         "start": 0.03829,
+         "bar": 0.0335925,
+         "barRow": "svgf-auto",
+         "excess": 0.19245367269479807,
+         "window": 32
         },
         {
          "frame": 32,
          "kind": "light",
          "lag": 4,
-         "settled": 0.0339823491764744,
-         "start": 0.06223302373360813
+         "never": false,
+         "own": 4,
+         "settled": 0.03398,
+         "start": 0.06223,
+         "bar": 0.03398,
+         "barRow": "svgf-auto",
+         "excess": 1.7168922895821057,
+         "window": 16
         }
        ],
        "bias": {
@@ -6260,16 +6431,30 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 2,
-         "settled": 0.05025469401014266,
-         "start": 0.05607243096818284
+         "lag": null,
+         "never": true,
+         "own": 2,
+         "settled": 0.05025375,
+         "start": 0.05607,
+         "bar": 0.0335925,
+         "barRow": "svgf-auto",
+         "excess": 12.686165066607131,
+         "window": 32,
+         "note": "never reaches the bar"
         },
         {
          "frame": 32,
          "kind": "light",
-         "lag": 10,
-         "settled": 0.06446196558348079,
-         "start": 0.15093171223350882
+         "lag": null,
+         "never": true,
+         "own": 10,
+         "settled": 0.0644625,
+         "start": 0.15093,
+         "bar": 0.03398,
+         "barRow": "svgf-auto",
+         "excess": 25.93819894055326,
+         "window": 16,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -6497,15 +6682,28 @@
          "frame": 0,
          "kind": "start",
          "lag": 0,
-         "settled": 0.03652596867550419,
-         "start": 0.0364682274908743
+         "never": false,
+         "own": 0,
+         "settled": 0.036525,
+         "start": 0.03647,
+         "bar": 0.0335925,
+         "barRow": "svgf-auto",
+         "excess": 1.696584058941731,
+         "window": 32
         },
         {
          "frame": 32,
          "kind": "light",
-         "lag": 11,
-         "settled": 0.0424030209776579,
-         "start": 0.1244293475782744
+         "lag": null,
+         "never": true,
+         "own": 11,
+         "settled": 0.042405000000000005,
+         "start": 0.12443,
+         "bar": 0.03398,
+         "barRow": "svgf-auto",
+         "excess": 14.105356091818711,
+         "window": 16,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -6773,16 +6971,30 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.15952993728197706,
-         "start": 0.11697192500130976
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.1595275,
+         "start": 0.11697,
+         "bar": 0.07547625,
+         "barRow": "shadows",
+         "excess": 26.60360047034663,
+         "window": 32,
+         "note": "never reaches the bar"
         },
         {
          "frame": 32,
          "kind": "light",
-         "lag": 3,
-         "settled": 0.13346279664815563,
-         "start": 0.15812610099864235
+         "lag": null,
+         "never": true,
+         "own": 3,
+         "settled": 0.13346249999999998,
+         "start": 0.15813,
+         "bar": 0.045932499999999994,
+         "barRow": "shadows",
+         "excess": 32.03483372339847,
+         "window": 16,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -7011,15 +7223,27 @@
          "frame": 0,
          "kind": "start",
          "lag": 0,
-         "settled": 0.07547526657874416,
-         "start": 0.05700705986022533
+         "never": false,
+         "own": 0,
+         "settled": 0.07547625,
+         "start": 0.05701,
+         "bar": 0.07547625,
+         "barRow": "shadows",
+         "excess": 0.04322551796094842,
+         "window": 32
         },
         {
          "frame": 32,
          "kind": "light",
          "lag": 11,
-         "settled": 0.04593423229801749,
-         "start": 0.07330260811573215
+         "never": false,
+         "own": 11,
+         "settled": 0.045932499999999994,
+         "start": 0.0733,
+         "bar": 0.045932499999999994,
+         "barRow": "shadows",
+         "excess": 4.45343710880096,
+         "window": 16
         }
        ],
        "bias": {
@@ -7247,16 +7471,30 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.13879119300859297,
-         "start": 0.08933570221087832
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.13879125,
+         "start": 0.08934,
+         "bar": 0.07547625,
+         "barRow": "shadows",
+         "excess": 18.62665407992581,
+         "window": 32,
+         "note": "never reaches the bar"
         },
         {
          "frame": 32,
          "kind": "light",
-         "lag": 9,
-         "settled": 0.1019530695194599,
-         "start": 0.13441969518613886
+         "lag": null,
+         "never": true,
+         "own": 9,
+         "settled": 0.1019525,
+         "start": 0.13442,
+         "bar": 0.045932499999999994,
+         "barRow": "shadows",
+         "excess": 24.594132694715075,
+         "window": 16,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -7485,15 +7723,27 @@
          "frame": 0,
          "kind": "start",
          "lag": 0,
-         "settled": 0.07547526657874416,
-         "start": 0.05700705986022533
+         "never": false,
+         "own": 0,
+         "settled": 0.07547625,
+         "start": 0.05701,
+         "bar": 0.07547625,
+         "barRow": "shadows",
+         "excess": 0.04322551796094842,
+         "window": 32
         },
         {
          "frame": 32,
          "kind": "light",
          "lag": 11,
-         "settled": 0.04593423229801749,
-         "start": 0.07330260811573215
+         "never": false,
+         "own": 11,
+         "settled": 0.045932499999999994,
+         "start": 0.0733,
+         "bar": 0.045932499999999994,
+         "barRow": "shadows",
+         "excess": 4.45343710880096,
+         "window": 16
         }
        ],
        "bias": {
@@ -7572,13 +7822,13 @@
      "vsLabel": "best native"
     },
     {
-     "name": "lag after light-on <= native",
+     "name": "lag: excess error after light-on <= native",
      "signal": "diffuse",
-     "metric": "lag.1.lag",
+     "metric": "lag.1.excess",
      "op": "<=",
      "pass": true,
-     "ours": 9,
-     "vs": 10,
+     "ours": 11.09476162448499,
+     "vs": 14.105356091818711,
      "vsLabel": "best native"
     }
    ],
@@ -7853,9 +8103,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.08817792322884284,
-         "start": 0.08702027230286626
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.08817833333333334,
+         "start": 0.08702,
+         "bar": 0.012731666666666667,
+         "barRow": "svgf",
+         "excess": 283.095693153554,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -8097,8 +8354,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 1,
-         "settled": 0.012732739517664437,
-         "start": 0.015579673018706688
+         "never": false,
+         "own": 1,
+         "settled": 0.012731666666666667,
+         "start": 0.01558,
+         "bar": 0.012731666666666667,
+         "barRow": "svgf",
+         "excess": 0.40515774316009856,
+         "window": 48
         }
        ],
        "bias": {
@@ -8340,8 +8603,14 @@
          "frame": 0,
          "kind": "start",
          "lag": 0,
-         "settled": 0.01321346161918984,
-         "start": 0.013735616471399894
+         "never": false,
+         "own": 0,
+         "settled": 0.0132125,
+         "start": 0.01374,
+         "bar": 0.012731666666666667,
+         "barRow": "svgf",
+         "excess": 1.5139416153946832,
+         "window": 48
         }
        ],
        "bias": {
@@ -8582,9 +8851,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 2,
-         "settled": 0.01620832935729178,
-         "start": 0.019015454224566183
+         "lag": null,
+         "never": true,
+         "own": 2,
+         "settled": 0.01620833333333333,
+         "start": 0.01902,
+         "bar": 0.012731666666666667,
+         "barRow": "svgf",
+         "excess": 11.723524021468775,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -8824,9 +9100,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.01418679960002864,
-         "start": 0.015250406890196194
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.014186666666666665,
+         "start": 0.01525,
+         "bar": 0.012731666666666667,
+         "barRow": "svgf",
+         "excess": 5.8656892263385245,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -9110,9 +9393,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.016725878067588046,
-         "start": 0.016464131579707164
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.016725833333333332,
+         "start": 0.01646,
+         "bar": 0.0035025000000000004,
+         "barRow": "svgf-auto",
+         "excess": 180.87937187723057,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -9353,9 +9643,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.004769393706784864,
-         "start": 0.0032955493035434946
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.004769166666666667,
+         "start": 0.0033,
+         "bar": 0.0035025000000000004,
+         "barRow": "svgf-auto",
+         "excess": 9.904354032833686,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -9596,9 +9893,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.00740166927579274,
-         "start": 0.007039814918913661
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.007402499999999999,
+         "start": 0.00704,
+         "bar": 0.0035025000000000004,
+         "barRow": "svgf-auto",
+         "excess": 47.89436117059243,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -9839,9 +10143,15 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 16,
-         "settled": 0.00350153678519961,
-         "start": 0.003095492751694605
+         "lag": 0,
+         "never": false,
+         "own": 16,
+         "settled": 0.0035025000000000004,
+         "start": 0.0031,
+         "bar": 0.0035025000000000004,
+         "barRow": "svgf-auto",
+         "excess": 0.8329764453961432,
+         "window": 48
         }
        ],
        "bias": {
@@ -10082,9 +10392,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 0,
-         "settled": 0.008706079385674066,
-         "start": 0.005426066824860415
+         "lag": null,
+         "never": true,
+         "own": 0,
+         "settled": 0.008706666666666668,
+         "start": 0.00543,
+         "bar": 0.0035025000000000004,
+         "barRow": "svgf-auto",
+         "excess": 55.64311206281226,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {
@@ -10324,9 +10641,16 @@
         {
          "frame": 0,
          "kind": "start",
-         "lag": 3,
-         "settled": 0.0068590754497797396,
-         "start": 0.008164021474860669
+         "lag": null,
+         "never": true,
+         "own": 3,
+         "settled": 0.006859166666666667,
+         "start": 0.00816,
+         "bar": 0.0035025000000000004,
+         "barRow": "svgf-auto",
+         "excess": 40.9678800856531,
+         "window": 48,
+         "note": "never reaches the bar"
         }
        ],
        "bias": {

@@ -36,6 +36,7 @@ import { probeAdapter } from './lib/adapter.mjs';
 import { cropStrip } from './lib/crops.mjs';
 import { readBuffer } from '../rt-capture/lib/capture.mjs';
 import { evaluateGates, writeReports } from './lib/report.mjs';
+import { applyCommonBar } from './lib/lag.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -99,6 +100,12 @@ const prev = existsSync(path.join(OUT, 'latest.json')) ? JSON.parse(readFileSync
 
 if (flag('report-only')) {
   if (!prev) { console.error('no latest.json to build from'); process.exit(1); }
+  // lag and gates are rebuilt from what the JSON holds (the per-frame error series), so a change to either needs no replay
+  for (const sc of prev.scenes) {
+    for (const sig of Object.values(sc.signals)) applyCommonBar(sig.rows, sc.events, sc.frames);
+    const def = cfg.scenes.find((x) => x.id === sc.id);
+    if (def) sc.gates = evaluateGates(def.gates ?? [], sc, prev);
+  }
   writeReports(OUT, prev);
   log(`rebuilt ${OUT}/latest.md and index.html`);
   process.exit(0);
@@ -215,6 +222,7 @@ try {
     const rows = defs.map((d) => ({ ...sc.rows[d.id === 'raw' ? 'raw' : d.id], id: d.id, rowKey: d.rowKey, kind: cfg.rows[d.rowKey].kind, label: cfg.rows[d.rowKey].label, ...(cfg.rows[d.rowKey].base ? { costKey: cfg.rows[d.rowKey].base } : {}), ...(d.spec?.settings ? { denoiser: d.spec.id, settings: d.spec.settings } : {}), missing: d.rowKey !== 'raw' && !sc.rows[d.id]?.frames }));
     for (const nid of nativeScored) rows.push({ ...sc.rows[nid], id: nid, rowKey: 'native', kind: 'native', label: `native ${nid}` });
     if (s.native) for (const nr of loadNative(s.native, signal, info.events, m.frames.length)) if (!nativeScored.includes(nr.id)) rows.push({ ...nr, rowKey: 'native', label: `native ${nr.id.replace('nrd-', '')} (imported)` });
+    applyCommonBar(rows, info.events, m.frames.length);
     scene.signals[signal] = { reference: sc.reference, rows };
     if (crop.error) log(`[${s.id}] crop failed for ${signal}: ${crop.error}`); else scene.crops.push(crop);
     // which GPU did the replays really run on? (run.json of every row: the adapter the page itself got)
