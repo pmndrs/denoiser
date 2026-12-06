@@ -140,6 +140,12 @@ ImageMagick when there is no `cwebp`), and one capture's replays per call keep e
 
 - T2: lag metric on G1 without a resolver (reflection bench). `rb-run.mjs` is Mac only (Chrome path, Metal) and its scorer is
   Python; the model loads from GitHub when there is no three.js checkout, so a Windows port is possible.
-- Dennis's answers to the second pair set, then `analyze.mjs` (common-bar lag and excess against the timing pairs).
+- The second pair set is answered (2026-12-07, 40 of 40). Detail: FLIP and PSNR 8 of 10, 8 of 8 decided: pass. Lag: he
+  could not tell 5 of 10 apart; on the 5 he decided, the common-bar lag and the excess both agree on 4, the old
+  own-level lag on 2, the settled level on 1. Counted over all 10 that is 4 of 10: fail. His "can't tell" pairs have
+  lags 3, 3, 6 and 13 frames apart and one never-settles pair, so the 2-frame tie band is too narrow, and two pairs
+  (lag-01, lag-09) are real misses. Calm: no definition passes; error boil 6 of 10 (6 of 8 decided), boil stride 8
+  5 of 10, still sigma 5 of 5 decided on the static cameras. Trade-off: calmer 4, sharper 4, can't tell 2.
+  Not done: a wider tie band for lag and a calm definition that passes, both to be checked on pairs he has not seen.
 - A cost protocol that works on the throttling laptop (locked clocks need an admin shell; or min-of-N rounds with cooling).
 - `tools/scorecard/regenerate.sh` and the calibration scripts still assume the Mac layout; not touched.

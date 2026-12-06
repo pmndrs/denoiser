@@ -97,7 +97,7 @@ for (let f = 0; f < F; f++) {
 
 // history taps for moving captures (bilinear over valid taps)
 function taps(f) {
-  const q4 = new Int32Array(4 * N).fill(-1), w4 = new Float32Array(4 * N);
+  const q4 = new Int32Array(4 * N).fill(-1), w4 = new Float32Array(4 * N), inside = new Uint8Array(N);
   const mo = readBuffer(capDir, f, 'motion'), mz = hasMz ? readBuffer(capDir, f, 'motion_z') : null;
   const g = guides[f], p = guides[f - 1];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -106,25 +106,30 @@ function taps(f) {
     const px = x - 0.5 * mo[2 * i] * W, py = y + 0.5 * mo[2 * i + 1] * H;
     const bx = Math.floor(px), by = Math.floor(py), fx = px - bx, fy = py - by;
     const zExp = g.vz[i] + (mz ? mz[i] : 0), tol = 0.02 * Math.abs(g.vz[i]);
-    let sw = 0;
+    let sw = 0, all = !g.edge[i];
     for (let k = 0; k < 4; k++) {
       const qx = bx + (k & 1), qy = by + (k >> 1);
       const w = ((k & 1) ? fx : 1 - fx) * ((k >> 1) ? fy : 1 - fy);
-      if (w <= 1e-3 || qx < 0 || qy < 0 || qx >= W || qy >= H) continue;
+      if (w <= 1e-3) continue;
+      if (qx < 0 || qy < 0 || qx >= W || qy >= H) { all = false; continue; }
       const q = qy * W + qx;
-      if (!p.sc[q] || Math.abs(p.vz[q] - zExp) > tol) continue;
+      if (!p.sc[q] || Math.abs(p.vz[q] - zExp) > tol) { all = false; continue; }
+      if (p.edge[q]) all = false;
       q4[4 * i + k] = q; w4[4 * i + k] = w; sw += w;
     }
-    if (sw > 0) for (let k = 0; k < 4; k++) w4[4 * i + k] /= sw;
+    if (sw > 0) { for (let k = 0; k < 4; k++) w4[4 * i + k] /= sw; if (all) inside[i] = 1; }
   }
-  return { q4, w4 };
+  // inside: every history tap is in the frame, on the same surface and off an edge of the previous frame (cell step only)
+  return { q4, w4, inside };
 }
 
 // ---- pass 2: metrics --------------------------------------------------------------
 // Cell step (issue #57; as in jitter-edges-display.mjs, here in --cell x --cell render pixels, default 4 = 8 display pixels at 2x):
 // per frame and cell |mean L_t - mean L_(t-1)| / max(mean L_(t-1), 5 % of the reference's mean luminance) over the cell's scored
 // pixels with a history value. Only cells made entirely of `rest` pixels count: at render resolution a cell with an edge or a
-// surface-flipping pixel steps by hundreds of percent every frame under jitter, which is the signal and not a flash. `mean` = a frame's largest step averaged over frames, `worst` =
+// surface-flipping pixel steps by hundreds of percent every frame under jitter, which is the signal and not a flash. On a moving
+// capture the pixel's history taps must also all be in the frame, on the same surface and off an edge of the previous frame
+// (a cell on a disocclusion steps because of the motion). `mean` = a frame's largest step averaged over frames, `worst` =
 // the largest of the clip, `> 10 %` = the share of all cell-frames stepping by more than 10 %.
 // `settled` = the `> 10 %` share over frames >= --settle only (default 40), which leaves out steps from a denoiser still converging.
 const SETTLE = Number(opt('settle') ?? 40);
@@ -172,7 +177,7 @@ for (let f = Math.max(FROM - 1, 0); f < F; f++) {
             if (ok) { h = v; d = Math.abs(L[i] - v); }
           }
         }
-        if (h === h && inClass('rest', g, i)) {
+        if (h === h && inClass('rest', g, i) && (still || t.inside[i])) {
           const x = i % W, y = (i - x) / W;
           if (x < CW * CELL && y < CH * CELL) { const c = Math.floor(y / CELL) * CW + Math.floor(x / CELL); cS[c] += L[i]; cH[c] += h; cK[c]++; }
         }
