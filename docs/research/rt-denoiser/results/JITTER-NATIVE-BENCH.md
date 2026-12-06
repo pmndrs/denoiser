@@ -602,6 +602,39 @@ RELAX and REBLUR alike). So both scorers now also print `settled`: the `> 10 %` 
 - At render resolution `settled` barely differs from `> 10 %` for any arm (Sponza def 1.35 % against 1.17 %), so the
   settling shows after the upscaler only.
 
+**Moving cameras: cells inside one surface (2026-12-07).** Under the strafe the steps of a noise-free input were on
+edges and disocclusions: there a cell's mean changes because the picture moves, and the resampled previous frame does
+not line up. So the cell step now counts only cells that lie inside one surface: every pixel scored and off an edge
+(still: and never flipping), and on a moving capture every history tap in the frame, on the same surface and off an
+edge of the previous frame. About half the cells are left (6500 to 8200 of 14 300 per frame). The tables above are the
+old count over all cells; the data files are regenerated with the new one and keep the old as `cellAll` in the JSON.
+No GPU runs: the saved outputs were scored again.
+
+`> 10 %` after the upscaler, auto-exposure off (`data/j/jbu-ae0-<capture>.md`):
+
+| arm | Classroom strafe: before | now | Sponza strafe: before | now | Classroom still: now | Sponza still: now (settled) |
+|---|---|---|---|---|---|---|
+| ours (old default) | 2.776 % | 0.839 % | 1.159 % | 0.628 % | 0.323 % | 0.191 % (0.162 %) |
+| def | 1.842 % | 0.234 % | 0.533 % | 0.132 % | 0.001 % | 0.109 % (0.014 %) |
+| jgfn | 1.679 % | 0.267 % | 0.375 % | 0.140 % | 0.004 % | 0.103 % (0.022 %) |
+| RELAX | 1.489 % | 0.172 % | 0.394 % | 0.020 % | 0.005 % | 0.002 % (0.000 %) |
+| REBLUR | 1.113 % | 0.125 % | 0.228 % | 0.000 % | 0.002 % | 0.000 % (0.000 %) |
+| noise-free input (`area-ref`) | 1.342 % | 0.088 % | 0.475 % | 0.010 % | 0.000 % | 0.000 % (0.000 %) |
+
+- Under the strafe the noise-free input is now the lowest or next to it, and the arms order as on the stills: old
+  default far out, the new default next, then RELAX, then REBLUR. Before, the noise-free input sat in the middle.
+- **The floor is not zero on the Classroom strafe** (0.088 %): the new default is 2.7 times it, RELAX 2 times, REBLUR
+  1.4 times. So on that capture RELAX and REBLUR are not told apart from the floor; the old and the new default are.
+  On the Sponza strafe the floor is 0.010 % and REBLUR is under it (the noise-free input is one sample set per pose
+  and has some noise of its own). Where the floor's remaining steps are is not looked into.
+- On the stills the order is unchanged. The Classroom still's 0.11 to 0.16 % that every arm shared was edge cells: it
+  is gone, and only the old default is left there. The Sponza settling gap of the new default is unchanged.
+- At render resolution (`data/j/jb-<capture>.md`) the same rule on the strafes gives: old default 2.22 % / 1.98 %
+  (Classroom / Sponza), new default 0.44 % / 0.61 %, RELAX 0.37 % / 0.59 %, REBLUR 0.02 % / 0.00 %. **There is no floor
+  to read these against**: the per-pose reference there is noise (25 % and 32 % of its cells step), so the strafe is
+  to be read after the upscaler. The still tables at render resolution do not change.
+- `worst` and `mean` are still one cell per frame and noisy; `> 10 %` is the column to read.
+
 ### Defaults since 2026-12-01 (Dennis)
 
 `fireflyClamp` 16 and `antiLagNoiseFloor` 8 are the defaults for diffuse with payload 'radiance'. Specular, the SH
