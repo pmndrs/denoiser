@@ -276,9 +276,21 @@ export interface SvgfOptions {
    * response is scaled down there (a jitter switch is not a lighting change) and the blend floors (temporalAlpha,
    * stabilizeAlpha) are scaled by `jitterGuidesAlpha`, so they average over the jitter cycle. Pixels on one surface are
    * untouched. Cost: under slow motion history can bleed across a silhouette by about a pixel (it fades out by
-   * `jitterGuidesMotion` pixels per frame), and lighting changes arrive later on detailed geometry. Payload 'radiance' only. Default false.
+   * `jitterGuidesMotion` pixels per frame), and a slow lighting change arrives later on detailed geometry (a fast one
+   * does not: `jitterGuidesAntiLag`). 'auto' (issue #58): on in a frame whose `camera.jitter`, or the one before it, is
+   * not zero; on other frames no extra pass runs and the output is the one `false` gives, byte for byte. Measured in
+   * results/JITTER-NATIVE-BENCH.md, "jitterGuides: what a default needs". Payload 'radiance' only. Default false.
    */
-  jitterGuides?: boolean;
+  jitterGuides?: boolean | 'auto';
+  /**
+   * jitterGuides: where the guides disagree the anti-lag is scaled down, so a light change arrives late there. With this
+   * above 0 it is scaled down only as far as its surroundings allow: the smallest anti-lag response on a ring of 8
+   * gradient cells (3x3 pixels each), this many cells away. A light change raises the response over an area, a jitter
+   * switch only next to the silhouette (issue #58, our design). A lamp switch then arrives as fast as without
+   * jitterGuides; a slow fade does not trip it. Not measured: a light change under jitter (no such capture). 0 = off.
+   * Default 2.
+   */
+  jitterGuidesAntiLag?: number;
   /** jitterGuides: factor on the blend floors where the guides disagree (1 = unchanged). Default 0.3. */
   jitterGuidesAlpha?: number;
   /**
@@ -464,6 +476,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     jitterGuidesAlpha: Math.min(1, Math.max(0.01, o.jitterGuidesAlpha ?? 0.3)),
     jitterGuidesNormal: Math.max(0, o.jitterGuidesNormal ?? 32),
     jitterGuidesMotion: Math.max(0.01, o.jitterGuidesMotion ?? 1),
+    jitterGuidesAntiLag: Math.max(0, Math.round(o.jitterGuidesAntiLag ?? 2)),
     stabilize: o.stabilize ?? 'auto',
     stabilizeAlpha: o.stabilizeAlpha ?? 0.15,
     stabilizeClip: o.stabilizeClip ?? 0.75,
@@ -512,6 +525,11 @@ export const reflVariant = (kind: SignalKind, o: ResolvedOptions) => kind === 's
  */
 export function stabilizeOf(kind: SignalKind, o: ResolvedOptions): boolean {
   return o.stabilize === 'auto' ? kind === 'diffuse' && o.payload === 'radiance' && !o.remodulate : o.stabilize;
+}
+
+/** jitterGuides: the variant of the temporal and stabilize passes (TemporalVariant.guides). */
+function guidesOf(o: ResolvedOptions): { alphaScale: number; motion: number; far?: number } {
+  return { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion, ...(o.jitterGuidesAntiLag > 0 && o.antiLag !== 'off' ? { far: o.jitterGuidesAntiLag } : {}) };
 }
 
 /** Effective SH resolve of a signal: the option, else 'none' for diffuse and 'fused' for specular (SPEC M7-11). */
@@ -590,7 +608,7 @@ export function structuralKey(o: ResolvedOptions) {
   if (o.normalTest === 'soft') k.push(o.normalSoftThreshold);
   if (o.historyNormal !== 'normal') k.push(`hn-${o.historyNormal}`);
   if (o.jitterHistory) k.push('jh');
-  if (o.jitterGuides) k.push('jg', o.jitterGuidesAlpha, o.jitterGuidesNormal, o.jitterGuidesMotion);
+  if (o.jitterGuides) k.push('jg', o.jitterGuidesAlpha, o.jitterGuidesNormal, o.jitterGuidesMotion, o.jitterGuidesAntiLag);
   // antiLagRobust is per signal (not structural since 2026-11-29): a signal without it runs the plain anti-lag code
   // inside the robust variant, so the default joint pipeline (diffuse off, specular on) stays one pipeline
   return k.join('|');
@@ -700,7 +718,7 @@ export class SvgfPipeline {
         ...(o.normalTest === 'soft' ? { soft: { tol: o.normalSoftThreshold, frames: signals.map((s) => (s.opts.normalSoftHistory >= 1 ? s.opts.normalSoftHistory : s.kind === 'specular' ? 1 : 3)) } } : {}),
         ...(o.historyNormal === 'geometric' ? { geoNormal: true } : {}),
         ...(o.jitterHistory ? { jitter: true } : {}),
-        ...(o.jitterGuides ? { guides: { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion } } : {}),
+        ...(o.jitterGuides ? { guides: guidesOf(o) } : {}),
         ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}),
         // track R F2 (specularMinAlpha / specularMirrorHistory), specular signals only
         ...(signals.some((s) => mirrorOn(s.kind, s.opts)) ? { mirror: {
@@ -757,7 +775,7 @@ export class SvgfPipeline {
       if (this.sh || signals.some((s, i) => this.stab[i] && s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
       make('stabilize', stabilizePass(kinds, { alpha: signals.map((s) => s.opts.stabilizeAlpha), clip: signals.map((s) => s.opts.stabilizeClip),
         maxHistory: signals.map(() => STABILIZE_MAX_HISTORY), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain),
-        ...(this.stab.every(Boolean) ? {} : { on: this.stab }), ...(o.jitterGuides ? { guides: { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion } } : {}) }));
+        ...(this.stab.every(Boolean) ? {} : { on: this.stab }), ...(o.jitterGuides ? { guides: guidesOf(o) } : {}) }));
     }
     if (o.antiLag !== 'off' && this.sh) {
       make('gatrous', gradientAtrousPassV2(kinds.length));
@@ -966,8 +984,14 @@ export class SvgfPipeline {
 
     // jitterGuides: the guide spread once, for the temporal, a-trous and stabilize passes
     if (this.spread) {
-      runPass(enc, timer, name('guide_spread'), this.pipes.gspread, this.group('gspread', { ...per(() => ({})), spreadOut: this.spread }), gx, gy);
-      shared.spreadTex = this.spread;
+      if (o.jitterGuides === 'auto' && !gp.jittered) {
+        // 'auto' on input without jitter: no pass, and a 1x1 texture of zeros for the readers (a load outside a texture
+        // gives a texel inside it or zero: zero either way), so the frame is the one jitterGuides: false makes
+        shared.spreadTex = gp.dummy32;
+      } else {
+        runPass(enc, timer, name('guide_spread'), this.pipes.gspread, this.group('gspread', { ...per(() => ({})), spreadOut: this.spread }), gx, gy);
+        shared.spreadTex = this.spread;
+      }
     }
     if (this.gn.length) {
       if (!shGuides?.geometricNormal) throw new Error(`${this.label}: historyNormal 'geometric' needs guides.geometricNormal`);

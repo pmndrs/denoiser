@@ -172,6 +172,33 @@ export function antilagWgsl(i: number): string {
 }`;
 }
 
+/**
+ * Option `jitterGuidesAntiLag` (issue #58, our design): the smallest lambda on a ring of 8 strata, `far` strata away
+ * from pixel p's stratum. A light change raises lambda over a whole area, so the ring reads it too; a jitter switch at a
+ * silhouette raises it only near that silhouette, so at least one ring stratum stays low.
+ */
+export function antilagFarWgsl(i: number, far: number): string {
+  const R = Math.max(1, Math.round(far));
+  return `fn antilagFar${i}(p: vec2i) -> f32 {
+  let s = min(p / P${i}.gradDown, P${i}.gradDims - 1);
+  var m = 1.0;
+  for (var k = 0; k < 9; k++) {
+    if (k == 4) { continue; }
+    let q = clamp(s + vec2i(k % 3 - 1, k / 3 - 1) * ${R}, vec2i(0), P${i}.gradDims - 1);
+    m = min(m, textureLoad(grad${i}, q, 0).r);
+  }
+  return m;
+}`;
+}
+
+/** jitterGuides: the anti-lag lambda at a pixel of guide spread js (TemporalVariant.guides); empty text when off. */
+function guideLambdaWgsl(i: number, g: { far?: number } | undefined): string {
+  if (!g) return '';
+  return g.far ? `
+          if (js > 0.0) { lam = max(lam * (1.0 - js), min(lam, antilagFar${i}(p))); }   // jitterGuidesAntiLag` : `
+          lam *= 1.0 - js;`;
+}
+
 /** Clip width of the mirror-history guard, in standard deviations of this frame's 3x3 input (tune list). */
 export const MIRROR_CLIP_GAMMA = 1;
 
@@ -272,9 +299,10 @@ export interface TemporalVariant {
    * Option `jitterGuides` (issue #51, our design): where the guides disagree inside the pixel's 3x3 neighbourhood
    * (GUIDE_SPREAD_WGSL, js in 0..1) the history is fetched without the plane / normal test, the anti-lag lambda is scaled
    * by 1 - js and the blend floors alpha / momentsAlpha by 1 - (1 - alphaScale) js. js fades to 0 between motion / 3 and
-   * `motion` pixels of image motion per frame. Elsewhere the text is today's.
+   * `motion` pixels of image motion per frame. Elsewhere the text is today's. far > 0 (option `jitterGuidesAntiLag`):
+   * lambda is scaled down only as far as the ring `far` strata away allows (antilagFarWgsl).
    */
-  guides?: { alphaScale: number; motion: number };
+  guides?: { alphaScale: number; motion: number; far?: number };
 }
 
 /** `jitterHistory`: needs F, geoCur, geoPrev. */
@@ -488,7 +516,6 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
   const TV = (q: string, tol: string) => (geoN ? `tapValidG(${q}, gnC, r.expPrev, P0.planeTol, ${tol})` : `tapValid(${q}, g, r.expPrev, P0.planeTol, ${tol})`);
   // jitterGuides: blend floor and anti-lag lambda scaled where the guides disagree (empty text when off)
   const GA = tv.guides ? ` * (1.0 - ${(1 - tv.guides.alphaScale).toFixed(6)} * js)` : '';
-  const GL = tv.guides ? ' * (1.0 - js)' : '';
   const softN = (i: number) => (soft ? `
         if (sAgree <= 1.0) { n = min(n, 1.0 + ${((soft.frames[i] ?? 1) - 1).toFixed(6)} * sAgree); }   // normalTest 'soft'` : '');
   // track R F2 (specularMinAlpha / specularMirrorHistory): per specular signal, compiled in only when set
@@ -715,7 +742,7 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
         var a = max(${P}.alpha${GA}, 1.0 / n);
         var am = max(${P}.momentsAlpha${GA}, 1.0 / n);
         if ((${P}.flags & P_ANTILAG) != 0u) {
-          let lam = antilagLambda${i}(p)${GL};
+          ${tv.guides ? 'var' : 'let'} lam = antilagLambda${i}(p);${guideLambdaWgsl(i, tv.guides)}
           a = mix(a, 1.0, lam);
           am = mix(am, 1.0, lam);
           // A-SVGF code: n = 1/alpha. Compounded every frame, a persistent lambda settles at
@@ -737,7 +764,7 @@ ${FRAME_WGSL}
 ${PARAMS_STRUCT}
 ${b.wgsl}
 ${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}${tv.jitter ? JITTER_TAP_WGSL : ''}
-${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
+${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (tv.guides?.far ? antilagFarWgsl(i, tv.guides.far) : '') + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
@@ -932,7 +959,7 @@ export interface StabilizeVariant {
   /** Per signal: stabilize this one (default all). A signal that is off gets no bindings and no code in the pass. */
   on?: boolean[];
   /** Option `jitterGuides`: as in the temporal pass (TemporalVariant.guides): untested footprint, lambda and blend floor scaled, where the guides disagree. */
-  guides?: { alphaScale: number; motion: number };
+  guides?: { alphaScale: number; motion: number; far?: number };
 }
 
 /**
@@ -963,7 +990,7 @@ export function stabilizePass(kinds: SignalKind[], sv: StabilizeVariant): PassDe
   const code = /* wgsl */ `
 ${header(b)}
 ${REPROJECT_WGSL}
-${I.map((i) => antilagWgsl(i)).join('\n')}
+${I.map((i) => antilagWgsl(i) + (sv.guides?.far ? antilagFarWgsl(i, sv.guides.far) : '')).join('\n')}
 fn toYCoCg(c: vec3f) -> vec3f { return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
 fn fromYCoCg(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 @compute @workgroup_size(8, 8)
@@ -1014,7 +1041,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       n = min(hn + 1.0, ${k6(sv.maxHistory[i])});
       var a = max(${k6(sv.alpha[i])}${sv.guides ? ` * (1.0 - ${k6(1 - sv.guides.alphaScale)} * js)` : ''}, 1.0 / n);
       if ((P${i}.flags & P_ANTILAG) != 0u) {
-        let lam = ${(sv.lambdaGain?.[i] ?? 1) !== 1 ? `min(1.0, ${k6(sv.lambdaGain![i])} * antilagLambda${i}(p))` : `antilagLambda${i}(p)`}${sv.guides ? ' * (1.0 - js)' : ''};
+        ${sv.guides ? 'var' : 'let'} lam = ${(sv.lambdaGain?.[i] ?? 1) !== 1 ? `min(1.0, ${k6(sv.lambdaGain![i])} * antilagLambda${i}(p))` : `antilagLambda${i}(p)`};${guideLambdaWgsl(i, sv.guides)}
         a = mix(a, 1.0, lam);
         n = min(n, 1.0 / a);
       }

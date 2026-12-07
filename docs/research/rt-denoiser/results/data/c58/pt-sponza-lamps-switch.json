@@ -1,0 +1,378 @@
+{
+ "capture": "pt-sponza-lamps-switch",
+ "still": true,
+ "frames": 48,
+ "from": 16,
+ "signal": "diffuse",
+ "classes": {
+  "edge": {
+   "pixelsPerFrame": 86914,
+   "share": 0.16843863735905953,
+   "meanRefL": 0.09707841820453965
+  },
+  "flip": {
+   "pixelsPerFrame": 0,
+   "share": 0,
+   "meanRefL": null
+  },
+  "rest": {
+   "pixelsPerFrame": 429084,
+   "share": 0.8315613626409405,
+   "meanRefL": 0.1356833266308772
+  }
+ },
+ "arms": {
+  "def": {
+   "edge": {
+    "error": 0.4350746912561003,
+    "flicker": 0.11523034651229164,
+    "bias": 0.42048031673955555
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.2690466001186781,
+    "flicker": 0.10619098720062002,
+    "bias": 0.2643087530296733
+   },
+   "ratio": {
+    "flicker": 1.085123601823139,
+    "error": 1.617097897034143,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.39538305358023607,
+    "worst": 2.517709758521714,
+    "over10": 0.05438608386001321,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0
+   }
+  },
+  "jg": {
+   "edge": {
+    "error": 1.4573471113072995,
+    "flicker": 0.07020195062647197,
+    "bias": 0.9029267693552641
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.45016063056631883,
+    "flicker": 0.09974870545386755,
+    "bias": 0.2867991824530215
+   },
+   "ratio": {
+    "flicker": 0.7037880873445465,
+    "error": 3.237393526559403,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.3796744629245159,
+    "worst": 1.252354399768137,
+    "over10": 0.06283605320252807,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0.00007074804263748703
+   }
+  },
+  "auto": {
+   "edge": {
+    "error": 0.4350746912561003,
+    "flicker": 0.11523034651229164,
+    "bias": 0.42048031673955555
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.2690466001186781,
+    "flicker": 0.10619098720062002,
+    "bias": 0.2643087530296733
+   },
+   "ratio": {
+    "flicker": 1.085123601823139,
+    "error": 1.617097897034143,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.39538305358023607,
+    "worst": 2.517709758521714,
+    "over10": 0.05438608386001321,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0
+   }
+  },
+  "jg-a05": {
+   "edge": {
+    "error": 1.2997761631985312,
+    "flicker": 0.08285856727327216,
+    "bias": 0.7815264039142945
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.42201229144358443,
+    "flicker": 0.10162195059101327,
+    "bias": 0.2732348999708164
+   },
+   "ratio": {
+    "flicker": 0.8153609214483981,
+    "error": 3.079948592853458,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.39150956142843546,
+    "worst": 1.234616408744221,
+    "over10": 0.0644676799358551,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0.0003242618620884822
+   }
+  },
+  "jg-a07": {
+   "edge": {
+    "error": 1.15052693955468,
+    "flicker": 0.09414066976483386,
+    "bias": 0.675946523407277
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.395960230005239,
+    "flicker": 0.10323054941603464,
+    "bias": 0.2620298637770129
+   },
+   "ratio": {
+    "flicker": 0.9119458367448263,
+    "error": 2.905662873110911,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.40940762810722,
+    "worst": 1.269606123613767,
+    "over10": 0.06859612300726346,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0.0014503348740684842
+   }
+  },
+  "jg-a10": {
+   "edge": {
+    "error": 0.9850068791155595,
+    "flicker": 0.10781474949726372,
+    "bias": 0.5714399485135941
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.36708917098980626,
+    "flicker": 0.10491675818380179,
+    "bias": 0.2523438917401615
+   },
+   "ratio": {
+    "flicker": 1.0276218152717318,
+    "error": 2.683290483507377,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.43221349734808767,
+    "worst": 1.5460676322190248,
+    "over10": 0.09145511036694652,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0.014143712857277614
+   }
+  },
+  "jg-al2": {
+   "edge": {
+    "error": 0.44702483426789563,
+    "flicker": 0.09657374439637094,
+    "bias": 0.4289546583868115
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.2703392702303274,
+    "flicker": 0.10449731700269636,
+    "bias": 0.2653228833208517
+   },
+   "ratio": {
+    "flicker": 0.9241743919021292,
+    "error": 1.6535697306833492,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.3199103178879073,
+    "worst": 1.303600690207697,
+    "over10": 0.05450841901707386,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0
+   }
+  },
+  "jg-al4": {
+   "edge": {
+    "error": 0.4505512799397022,
+    "flicker": 0.09642870245813356,
+    "bias": 0.42552378932030244
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.27067804804329193,
+    "flicker": 0.10449596312113205,
+    "bias": 0.26502406915039006
+   },
+   "ratio": {
+    "flicker": 0.9227983510363277,
+    "error": 1.6645283324477111,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.31582477509476686,
+    "worst": 1.252354399768137,
+    "over10": 0.05512304263748703,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0
+   }
+  },
+  "jg-al8": {
+   "edge": {
+    "error": 0.4540761173519801,
+    "flicker": 0.09631506208774232,
+    "bias": 0.42294477081028353
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.2710166092298194,
+    "flicker": 0.10448693126791059,
+    "bias": 0.26465769401227274
+   },
+   "ratio": {
+    "flicker": 0.9217905140766828,
+    "error": 1.6754549421984986,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.3211592955027966,
+    "worst": 1.252354399768137,
+    "over10": 0.05606929770776342,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0
+   }
+  },
+  "jg-a05-al2": {
+   "edge": {
+    "error": 0.44233127766916613,
+    "flicker": 0.09958091967814295,
+    "bias": 0.42454328394308316
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.27003064305517793,
+    "flicker": 0.10469457220036446,
+    "bias": 0.26503303387286925
+   },
+   "ratio": {
+    "flicker": 0.9511564695786234,
+    "error": 1.6380780813042035,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.33274639388632,
+    "worst": 1.303600690207697,
+    "over10": 0.05449515375907933,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0.000005895670219790586
+   }
+  },
+  "jg-a10-al2": {
+   "edge": {
+    "error": 0.4254913229966736,
+    "flicker": 0.1124321618398197,
+    "bias": 0.4067167492042898
+   },
+   "flip": {
+    "error": null,
+    "flicker": null,
+    "bias": null
+   },
+   "rest": {
+    "error": 0.26832356451608963,
+    "flicker": 0.10575174528981775,
+    "bias": 0.26327137585791777
+   },
+   "ratio": {
+    "flicker": 1.0631707451417842,
+    "error": 1.585739678749533,
+    "flipFlicker": null,
+    "flipError": null
+   },
+   "cell": {
+    "size": 4,
+    "mean": 0.35210371278237707,
+    "worst": 1.5460676322190248,
+    "over10": 0.05480320252806339,
+    "frames": 32,
+    "settleFrom": 40,
+    "over10Settled": 0
+   }
+  }
+ }
+}

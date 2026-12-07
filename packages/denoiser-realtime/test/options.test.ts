@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { clampOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
 import { resolveShadowOptions } from '../src/shadow';
 import { despikePassSh } from '../src/shaders/svgf-sh';
+import { stabilizePass, temporalPass } from '../src/shaders/svgf';
 import { resolveRecurrent } from '../src/recurrent';
 import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../src/denoisers';
 
@@ -67,6 +68,23 @@ test('firefly clamp for the SH payload: one pass, bindings only for the clamped 
   const enc = despikePassSh(['diffuse'], [8], ['enc']);
   assert.ok(enc.entries.some((e) => e.name === 'shIn0'));
   assert.ok(!enc.entries.some((e) => e.name === 'detailN'));
+});
+
+test('jitterGuides: off leaves the passes alone, the anti-lag ring is compiled in only when asked', () => {
+  const g = { alphaScale: 0.3, motion: 1 };
+  const off = temporalPass(['diffuse']);
+  assert.ok(!off.code.includes('spreadTex') && !off.code.includes('antilagFar'));
+  const on = temporalPass(['diffuse'], { guides: g });
+  assert.ok(on.entries.some((e) => e.name === 'spreadTex'));
+  assert.ok(on.code.includes('lam *= 1.0 - js;') && !on.code.includes('antilagFar'));
+  const far = temporalPass(['diffuse'], { guides: { ...g, far: 2 } });
+  assert.match(far.code, /min\(lam, antilagFar0\(p\)\)/);
+  assert.match(far.code, /\* 2, vec2i\(0\)/);
+  const sv = { alpha: [0.1], clip: [1], maxHistory: [32] };
+  assert.ok(!stabilizePass(['diffuse'], sv).code.includes('antilagFar'));
+  assert.ok(stabilizePass(['diffuse'], { ...sv, guides: { ...g, far: 2 } }).code.includes('antilagFar0(p)'));
+  assert.equal(resolveOptions({ jitterGuides: 'auto' }).jitterGuides, 'auto');
+  assert.equal(resolveOptions({ jitterGuidesAntiLag: 3.4 }).jitterGuidesAntiLag, 3);
 });
 
 test('per-signal defaults: robust anti-lag', () => {

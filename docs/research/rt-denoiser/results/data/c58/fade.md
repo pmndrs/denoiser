@@ -1,0 +1,11 @@
+lc540-fade diffuse    def                          in 36.67 held 40.59 out 36.08 after 41.27 | t10 on 7 ret 11 old@1 0.202 / 0.288 | boilStat pre 0.00037 in 0.00031 out 0.00030 | lag 3.86 / 3.79
+lc540-fade diffuse    jg                           in 35.36 held 37.85 out 35.01 after 37.72 | t10 on 15 ret 21 old@1 0.269 / 0.339 | boilStat pre 0.00036 in 0.00028 out 0.00028 | lag 4.30 / 3.60
+lc540-fade diffuse    auto                         in 36.67 held 40.59 out 36.08 after 41.27 | t10 on 7 ret 11 old@1 0.202 / 0.288 | boilStat pre 0.00037 in 0.00031 out 0.00030 | lag 3.86 / 3.79
+lc540-fade diffuse    jg-a05                       in 35.75 held 38.91 out 35.08 after 38.84 | t10 on 11 ret 18 old@1 0.251 / 0.338 | boilStat pre 0.00036 in 0.00028 out 0.00028 | lag 4.19 / 3.86
+lc540-fade diffuse    jg-a07                       in 36.05 held 39.60 out 35.28 after 39.81 | t10 on 9 ret 15 old@1 0.237 / 0.329 | boilStat pre 0.00036 in 0.00028 out 0.00028 | lag 4.03 / 3.93
+lc540-fade diffuse    jg-a10                       in 36.39 held 40.26 out 35.64 after 40.76 | t10 on 8 ret 12 old@1 0.222 / 0.312 | boilStat pre 0.00037 in 0.00029 out 0.00029 | lag 3.91 / 3.91
+lc540-fade diffuse    jg-al2                       in 35.74 held 38.53 out 34.99 after 38.00 | t10 on 11 ret 19 old@1 0.244 / 0.332 | boilStat pre 0.00036 in 0.00029 out 0.00028 | lag 4.16 / 3.79
+lc540-fade diffuse    jg-al4                       in 35.50 held 38.10 out 35.04 after 37.86 | t10 on 14 ret 20 old@1 0.260 / 0.334 | boilStat pre 0.00036 in 0.00029 out 0.00028 | lag 4.25 / 3.64
+lc540-fade diffuse    jg-al8                       in 35.56 held 38.20 out 35.02 after 37.92 | t10 on 13 ret 20 old@1 0.256 / 0.334 | boilStat pre 0.00036 in 0.00028 out 0.00028 | lag 4.22 / 3.68
+lc540-fade diffuse    jg-a05-al2                   in 35.99 held 39.24 out 35.16 after 39.09 | t10 on 10 ret 17 old@1 0.234 / 0.328 | boilStat pre 0.00036 in 0.00029 out 0.00028 | lag 4.10 / 3.90
+lc540-fade diffuse    jg-a10-al2                   in 36.47 held 40.31 out 35.70 after 40.81 | t10 on 8 ret 12 old@1 0.216 / 0.307 | boilStat pre 0.00037 in 0.00030 out 0.00029 | lag 3.87 / 3.89
