@@ -40,7 +40,11 @@ const SETS = [
   ['svgf-auto fireflyClamp 0', 'replay-check', 'svgf-auto', 'fireflyClamp=0'],
   ['svgf (antiLag off)', 'replay-check', 'svgf', ''],
   ['svgf-auto jittered', 'replay-check-jitter', 'svgf-auto', ''],
-  ['svgf-auto jitterGuides', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=true'],
+  ['svgf-auto jitterGuides', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=true&jitterGuidesAntiLag=0'],
+  ['svgf-auto jitterGuides, anti-lag ring', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=true'],
+  // 'auto' must equal the set above on the jittered capture and 'svgf-auto defaults' on the other one
+  ['svgf-auto jitterGuides auto, jittered', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=auto'],
+  ['svgf-auto jitterGuides auto, no jitter', 'replay-check', 'svgf-auto', 'jitterGuides=auto'],
   ['recurrent', 'replay-check', 'recurrent', ''],
   ['shadows', 'replay-check', 'shadows', ''],
   ['shadows jittered', 'replay-check-jitter', 'shadows', ''],

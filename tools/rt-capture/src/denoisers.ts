@@ -185,11 +185,11 @@ const SVGF_SETTINGS = {
   antiLagRadius: 'num', antiLagChroma: 'bool', antiLagGain: 'num', antiLagRobust: 'bool', antiLagTemporalNoise: 'num',
   antiLagPersistence: 'num', remodulate: null, timestamps: 'bool', payload: null, resolve: null, shDetailNormalPower: null,
   shSharpen: null, shPingPacking: null, f16Rounding: 'str', historyFallback: 'str', normalTest: 'str', normalSoftThreshold: 'num',
-  normalSoftHistory: 'num', historyNormal: 'str', antiLagHistoryScale: 'bool', youngHistoryFeedback: 'num', fireflyClamp: 'num', jitterHistory: 'bool', jitterGuides: 'bool', jitterGuidesAlpha: 'num', jitterGuidesNormal: 'num', jitterGuidesMotion: 'num', stabilize: 'bool', stabilizeAlpha: 'num',
+  normalSoftHistory: 'num', historyNormal: 'str', antiLagHistoryScale: 'bool', youngHistoryFeedback: 'num', fireflyClamp: 'num', jitterHistory: 'bool', jitterGuides: 'auto', jitterGuidesAntiLag: 'num', jitterGuidesAlpha: 'num', jitterGuidesNormal: 'num', jitterGuidesMotion: 'num', stabilize: 'bool', stabilizeAlpha: 'num',
   stabilizeClip: 'num', stabilizeAntiLagGain: 'num', shMaxRatio: null, shFadeRoughness: null,
   specularHistoryScale: 'num', specularHistoryCurve: 'num', lobeFraction: 'num', radiusScale: 'num', reflectionReprojection: 'str',
   reflectionHitTest: 'bool', specularMinAlpha: 'num', specularMirrorHistory: 'num',
-} satisfies Record<keyof SpecularSvgfOptions, 'num' | 'str' | 'bool' | null>;
+} satisfies Record<keyof SpecularSvgfOptions, 'num' | 'str' | 'bool' | 'auto' | null>;
 /** Every SpecularSvgfOptions key (OcclusionDenoiser's `o.<option>` check). */
 export const SVGF_OPTION_KEYS: readonly string[] = Object.keys(SVGF_SETTINGS);
 const OFF = ['0', 'false', 'off'];
@@ -206,7 +206,7 @@ export function svgfOptions(st: Record<string, string>, defaults: SpecularSvgfOp
     if (prefixes.some((p) => k.startsWith(p))) continue;
     const kind = Object.hasOwn(SVGF_SETTINGS, k) ? SVGF_SETTINGS[k as keyof typeof SVGF_SETTINGS] : undefined;
     if (!kind) { unknown.push(k); continue; }
-    o[k] = kind === 'num' ? Number(v) : kind === 'bool' ? !OFF.includes(v) : v;
+    o[k] = kind === 'num' ? Number(v) : kind === 'bool' ? !OFF.includes(v) : kind === 'auto' ? (v === 'auto' ? v : !OFF.includes(v)) : v;
   }
   if (unknown.length) {
     throw new Error(`svgf: unknown setting ${unknown.join(', ')} (not an SVGF option a setting can set here; the ones removed in phase 3 are listed in docs/research/rt-denoiser/tracks/d.md, "Removed in phase 3")`);

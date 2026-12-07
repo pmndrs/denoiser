@@ -681,6 +681,83 @@ all six coefficients. `svgf-sh-auto` on the diffuse signal of the two captures t
 `occlusion-svgf-auto` on the AO of `golden-G3-hold`, clamp 0 against 16: error 0.0093 both, light kept 0.997 both,
 worst 4x4 cell step 0.032 of the range both. One capture, AO only; SO not run.
 
+### `jitterGuides`: what a default needs (2026-12-07, issue #58)
+
+Three things stood between `jitterGuides` and a default: it cost quality on input without jitter, a light switch
+arrived late at edges, and the edge error after the upscaler. Two are built and measured, the third is measured.
+Arms are `svgf-auto` at today's defaults (`def`) plus the option; tables in `data/c58/`.
+
+**1. `jitterGuides: 'auto'` (new).** On in a frame whose `camera.jitter`, or the one before it, is not zero. On other
+frames the guide spread pass does not run and the readers get zeros. Checked byte for byte: on the jittered captures
+'auto' equals `true`; on `pt-sponza-lamps-switch`, `lc540-fade` and the synthetic replay check (all without jitter) it
+equals `false`. So the 3.1 dB it cost on the unjittered fade is gone, and so is the +0.5 ms there.
+
+**2. `jitterGuidesAntiLag` (new, default 2).** Where the guides disagree the anti-lag was scaled to zero, so a light
+change arrived late. Now it is scaled down only as far as the smallest anti-lag response on a ring of 8 gradient cells,
+that many cells (3 pixels each) away. A light change raises the response over an area; a jitter switch only next to the
+silhouette. `pt-sponza-lamps-switch` (no jitter, option forced on), error against the reference, frames 16 on:
+
+| arm | error at edges | away from edges |
+|---|---|---|
+| def (option off) | 0.435 | 0.269 |
+| jitterGuides, ring off | 1.457 | 0.450 |
+| ring 2 | 0.447 | 0.270 |
+| ring 4 | 0.451 | 0.271 |
+| ring 8 | 0.454 | 0.271 |
+
+On the four jitter captures the ring changes no score in the third digit (edge flicker 0.118 / 0.093 / 0.098 / 0.059
+with and without it), so it does not bring the edge flicker back. A slow fade does not trip it (next table).
+Not measured: a light change under jitter. No capture has both, so the two halves are measured apart.
+
+**3. `jitterGuidesAlpha` between 0.3 and 1.** Render resolution, edge flicker (def / 0.3 / 0.5 / 0.7 / 1):
+
+| capture | def | 0.3 | 0.5 | 0.7 | 1 | edge error: def | 0.3 | 1 |
+|---|---|---|---|---|---|---|---|---|
+| Classroom still | 0.362 | 0.118 | 0.123 | 0.128 | 0.136 | 0.415 | 0.342 | 0.331 |
+| Sponza still | 0.369 | 0.093 | 0.098 | 0.104 | 0.112 | 0.348 | 0.269 | 0.259 |
+| Classroom strafe | 0.187 | 0.098 | 0.099 | 0.102 | 0.106 | 0.427 | 0.440 | 0.423 |
+| Sponza strafe | 0.235 | 0.059 | 0.064 | 0.069 | 0.078 | 0.375 | 0.383 | 0.349 |
+
+After the upscaler (auto-exposure off), edges:
+
+| capture | flicker: def | 0.3 | 1 | error of 255: def | 0.3 | 0.5 | 1 |
+|---|---|---|---|---|---|---|---|
+| Classroom still | 0.010 | 0.008 | 0.008 | 24.3 | 26.5 | 26.4 | 26.1 |
+| Sponza still | 0.010 | 0.006 | 0.007 | 18.7 | 20.6 | 20.5 | 20.2 |
+| Classroom strafe | 0.034 | 0.030 | 0.031 | 28.0 | 31.1 | 30.9 | 30.4 |
+| Sponza strafe | 0.029 | 0.016 | 0.018 | 19.9 | 24.6 | 24.4 | 23.6 |
+
+Slow fade (`lc540-fade`, no jitter, option forced on), PSNR in dB:
+
+| arm | during the ramp up | light held | frames to within 10 %, up / down |
+|---|---|---|---|
+| def (option off) | 36.67 | 40.59 | 7 / 11 |
+| 0.3, ring off | 35.36 | 37.85 | 15 / 21 |
+| 0.3, ring 2 | 35.74 | 38.53 | 11 / 19 |
+| 0.5, ring 2 | 35.99 | 39.24 | 10 / 17 |
+| 1, ring 2 | 36.47 | 40.31 | 8 / 12 |
+
+- **The factor is not the lever for the edge error after the upscaler.** From 0.3 to 1 it takes 0.4 to 1.0 code values
+  off; the option still costs 1.5 to 3.7 against `def` at 1 (1.9 to 4.7 at 0.3). The rest comes from keeping the history
+  untested and from the lower normal exponent, which are what remove the flicker.
+- **The factor is the lever for a slow light change.** At 1 the fade is within 0.3 dB of `def` and settles one frame
+  later; at 0.3 it is 2 dB under and takes 4 to 8 frames longer. Read with care: this capture has no jitter, so part of
+  the held loss is the blend across a silhouette that a jittered reference would also show.
+- **What 1 gives up:** 8 to 32 % more edge flicker at render resolution than 0.3 (still 30 to 57 % of `def`),
+  0 to 0.002 after the upscaler; the worst cell step on the Sponza still goes from 88 % to 156 % at render
+  resolution and from 71.5 % to 65.0 % after the upscaler.
+- The default stays 0.3 (the value Dennis looked at on 2026-12-01). 1 is the better number where lights change slowly.
+
+**Not changed: the default of `jitterGuides` (false).** With 'auto' and the ring, what a default of 'auto' would cost
+is: on jittered input, 2 to 5 code values of edge error after the upscaler for 12 to 45 % less edge flicker, and about
++0.5 ms at 1080p (not measured again here; on these replays at 640x360 the whole denoiser went from 8.7 to 9.0 ms to
+9.3 to 9.7 ms). On input without jitter: nothing. Cell steps over 10 % at render resolution, def to jitterGuides: 0.160 to
+0.238 % (Classroom still), 1.351 to 0.541 % (Sponza still), 0.442 to 0.402 % and 0.607 to 0.453 % (strafes); after the
+upscaler 0.001 to 0.004 %, 0.109 to 0.103 %, 0.234 to 0.267 %, 0.132 to 0.140 %.
+
+Limits: diffuse signal only; specular with reflection reprojection or the hit test does not use the option at all (its
+temporal code path has no guide spread). One run per arm. Not looked at by eye.
+
 ### Defaults since 2026-12-01 (Dennis)
 
 `fireflyClamp` 16 and `antiLagNoiseFloor` 8 are the defaults for diffuse with payload 'radiance'. Specular, the SH

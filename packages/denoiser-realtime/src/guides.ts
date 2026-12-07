@@ -62,8 +62,15 @@ export class GuidePass {
     return this.grad;
   }
 
+  /** This frame or the one before it was rendered with a sub-pixel jitter (camera.jitter not zero). Set by encode. */
+  jittered = false;
+  private prevJitter = false;
+
   /** Writes the frame uniform and records the prepass. */
   encode(enc: GPUCommandEncoder, timer: PassTimer | undefined, guides: FrameGuides, camera: FrameCamera, reset: boolean) {
+    const jit = !!camera.jitter && (camera.jitter[0] !== 0 || camera.jitter[1] !== 0);
+    this.jittered = jit || this.prevJitter;   // a jitter sequence may hold one (0, 0) phase
+    this.prevJitter = jit;
     writeFrameUniform(this.device, this.frame, this.width, this.height, this.frameIndex++, guides, camera, reset);
 
     const kind = isDepthFormat(guides.depth.format) ? 'depth' : 'float';

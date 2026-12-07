@@ -147,6 +147,11 @@ a scene is lit by rare bright samples (about 15 % on a Sponza lit by 64 small la
 0 if that matters more than the flashes. One pass and one texture per clamped signal, about +0.3 ms at 1080p.
 Leave it off for specular: it removes 35 to 50 % of the specular light. It works with the SH payload, where it is off by
 default because its gain is not measured yet. Occlusion does not need it.
+Jittered input: `jitterGuides` [false]. If the frames are traced with a per-frame camera jitter (for a temporal
+upscaler after the denoiser), silhouettes and geometry finer than a pixel flicker, because their guides change surface
+every frame. `'auto'` handles those pixels on frames where `camera.jitter` is not zero and does nothing on the others;
+`true` always does. At the denoiser's output edge flicker falls to a quarter to a half of what it was; edges get a little softer (2 to 5 of 255
+display levels after the upscaler). About +0.5 ms at 1080p. Diffuse, payload 'radiance' only.
 
 Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
 `OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the

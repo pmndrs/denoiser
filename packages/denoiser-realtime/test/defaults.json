@@ -51,6 +51,7 @@
   "fireflyClamp": -1,
   "jitterHistory": false,
   "jitterGuides": false,
+  "jitterGuidesAntiLag": 2,
   "jitterGuidesAlpha": 0.3,
   "jitterGuidesNormal": 32,
   "jitterGuidesMotion": 1,
