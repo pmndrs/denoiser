@@ -600,7 +600,54 @@ Full report: [tracks/d.md "Phase 3"](d.md). For reflections:
   no `rm-*` capture on this machine). On the golden captures FFX is still calmer (G2 k=8 moving 0.0271 vs ours
   0.0496, G4 0.0187 vs 0.0377) while ours keeps far more detail (FLIP 0.024 vs 0.036 on G2, 0.063 vs 0.098 on G4) and
   bias (G4: +0.31 vs −2.28 levels); see d.md's final table.
-- `specularMinAlpha` / `specularMirrorHistory` unchanged (off, unmeasured on mirrors). The `recurrent` filter is
+- `specularMinAlpha` / `specularMirrorHistory` unchanged (off; measured on mirrors 2026-12-07, last section). The `recurrent` filter is
   untouched; the retire decision and its G1 check are open (d.md "Open items").
 - Removed options that touched specular: `specularNormalWeight` ('lobe' only), `shSpecularRatio` / `shLightSharpness`
   (SH specular resolve fixed at 'sg', 2), `antiLagVersion` (v1 gradient passes).
+
+## Mirror options on the mirror captures (2026-12-07, issue #45)
+
+The check the phase 2 and phase 3 notes above left open: `specularMinAlpha` and `specularMirrorHistory` on mirror
+pixels, before any change to their defaults. **Result: no default change. `specularMirrorHistory` stays off;
+`specularMinAlpha` stays 0.**
+
+Captures: the test bed's reflect set (`examples/realtime-denoiser/run-headless.mjs --serve --set=reflect`, CAPTURES.md),
+written here for the first time: 960x540, 48 frames (state moves on frames 1 to 40, holds 41 to 47), specular only,
+reflector roughness 0.02 (alpha 0.0004, under the tracer's 0.001 floor), 256-spp reference; 13 GB. `rm540-refl-turn`
+fails `validate.mjs` on its two static-scene motion checks: the camera is still, so the validator expects zero motion,
+but the mirror turns (up to 0.52 px). The other five validate.
+
+Arms: `svgf-auto`, specular alone. def = defaults; a001 = `specularMinAlpha=0.001`; m8 = `specularMirrorHistory=8`;
+both = the two. Scorer: `tools/rt-capture/mirror-score.mjs`, on the pixels with roughness < 0.0316, luminance, relative
+to the mean reference. Tables for every arm (also history 4 and 16, `reflectionReprojection=virtual`, FFX): `results/data/c45/`.
+
+| capture | error, moving: def | a001 | m8 | both | error, held: def | a001 | m8 | both | flicker, held: def | a001 | m8 | both |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| plane mirror, camera strafes | 0.0547 | 0.0564 | 0.0639 | 0.0639 | 0.0357 | 0.0334 | 0.0371 | 0.0378 | 0.0213 | 0.0183 | 0.0170 | 0.0164 |
+| plane mirror, reflected marker moves | 0.0746 | 0.0734 | 0.0707 | 0.0725 | 0.0346 | 0.0322 | 0.0294 | 0.0308 | 0.0173 | 0.0139 | 0.0139 | 0.0132 |
+| plane mirror turns | 0.0931 | 0.1001 | 0.0846 | 0.0956 | 0.0429 | 0.0454 | 0.0375 | 0.0420 | 0.0211 | 0.0184 | 0.0163 | 0.0176 |
+| convex mirror ball, camera strafes | 0.0325 | 0.0337 | 0.0584 | 0.0584 | 0.0142 | 0.0128 | 0.0312 | 0.0315 | 0.0066 | 0.0063 | 0.0067 | 0.0065 |
+| concave mirror, camera strafes | 0.0584 | 0.0596 | 0.0588 | 0.0588 | 0.0436 | 0.0424 | 0.0389 | 0.0400 | 0.0277 | 0.0224 | 0.0214 | 0.0206 |
+| control: plane, r 0.1 (pixels r < 0.15) | 0.0984 | 0.0984 | 0.0922 | 0.0922 | 0.0601 | 0.0601 | 0.0618 | 0.0618 | 0.0198 | 0.0198 | 0.0176 | 0.0176 |
+
+- **`specularMirrorHistory` 8 is calmer when nothing moves and wrong under camera motion.** Held flicker falls 20 to
+  23 % on the three plane-mirror captures and the concave one. But the error under a camera strafe rises 17 % on the
+  plane mirror and 80 % on the mirror ball, and on the ball it is still more than twice the default's 7 frames after
+  the stop (0.0312 against 0.0142): the kept history trails. The clip to this frame's 3x3 does not stop that on a
+  mirror. History 4 and 16 (with the alpha floor) read the same as 8 within 4 % under motion.
+- **Where the reflection moves but the camera does not** (marker, turning mirror) it helps a little: error under motion
+  5 to 9 % lower, held error 13 to 15 % lower.
+- **`specularMinAlpha` 0.001 alone is a small trade.** Held flicker 5 to 20 % lower, held error 3 to 10 % lower on
+  four of five (the turning mirror is 6 % higher); error under motion 2 to 8 % higher on four of five. On the r 0.1
+  control it is an exact no-op, as it must be.
+- **On the glossy control** the history option is mildly good: error under motion 6 % lower, held flicker 11 % lower,
+  held error 3 % higher.
+- `reflectionReprojection: 'virtual'` changes nothing on the mirrors (within 2 %) and is worse on the r 0.1 control
+  (error under motion 0.098 to 0.118).
+- FFX reads 0.16 to 0.30 error on every capture (ours 0.01 to 0.10) with the lowest held flicker. I did not look into
+  why here; a large constant error with low flicker fits the energy loss tracked in #28.
+
+Limits: one run per arm. The hold is 7 frames, shorter than an 8-frame history, so "held" is the first frames after the
+stop, not a settled picture. The reference has 256 spp. The test bed's input on a mirror is fairly clean (raw error
+0.02 to 0.11); Ben's scene with SSR hit / miss flips, what the history option was built for, is not covered and still
+needs the Mac (G1). GPU time was not measured. Not looked at by eye.
