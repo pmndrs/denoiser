@@ -126,11 +126,20 @@ export interface FfxReflectionDenoiserOptions {
    * true lets black samples accumulate like any other.
    */
   keepHistoryOnBlack?: boolean;
+  /**
+   * Port addition (default false: FFX as is; issue #28). FFX suppresses fireflies by pulling toward an 8x8 average
+   * that down-weights bright samples, in the average itself and in the prefilter's tap weights. Where rare bright
+   * samples are the signal (a glossy surface that sees a small light), that removes 9 to 30 % of the reflection's
+   * light. true makes the average a plain mean and drops the prefilter's radiance weight: 93 to 102 % of the light
+   * is kept and the error against a reference falls, at the price of 1.1 to 2.4 times the (small) flicker, since
+   * real fireflies are no longer suppressed either. Measured in docs/research/rt-denoiser/results/FFX-ENERGY.md.
+   */
+  preserveEnergy?: boolean;
 }
 
 /** The options `setOptions` can change between frames. */
 export type FfxReflectionDenoiserRuntimeOptions = Pick<FfxReflectionDenoiserOptions,
-  'temporalStabilityFactor' | 'separateHitSources' | 'missesMatchAnySource' | 'hitDistanceWeight' | 'keepHistoryOnBlack'>;
+  'temporalStabilityFactor' | 'separateHitSources' | 'missesMatchAnySource' | 'hitDistanceWeight' | 'keepHistoryOnBlack' | 'preserveEnergy'>;
 
 // 68 words: FFX's constants, the tile fields, the sample affinity (62-63), resolve flags (64), padding
 const PARAMS_SIZE = 272;
@@ -185,6 +194,7 @@ export class FfxReflectionDenoiser implements TemporalDenoiser<FfxReflectionInpu
       hitDistanceWeight: options.hitDistanceWeight ?? 0,
       missesMatchAnySource: options.missesMatchAnySource ?? false,
       keepHistoryOnBlack: options.keepHistoryOnBlack ?? false,
+      preserveEnergy: options.preserveEnergy ?? false,
     };
     const mvs = options.motionVectorScale ?? [-0.5, 0.5];
     this.motionVectorScale = [mvs[0], mvs[1]];
@@ -350,7 +360,7 @@ export class FfxReflectionDenoiser implements TemporalDenoiser<FfxReflectionInpu
       ? (sourceOn ? 1 : 0) | (distanceOn ? 2 : 0) | 4 | 16 | (sourceOn && this.opts.missesMatchAnySource ? 8 : 0)
       : 0;
     f[63] = this.opts.hitDistanceWeight;
-    u32[64] = this.opts.keepHistoryOnBlack ? 1 : 0; // port addition: resolve flags
+    u32[64] = (this.opts.keepHistoryOnBlack ? 1 : 0) | (this.opts.preserveEnergy ? 6 : 0); // port addition: resolve flags
     d.queue.writeBuffer(this.params, 0, buf);
 
     const enc = d.createCommandEncoder({ label: 'ffx-reflections' });

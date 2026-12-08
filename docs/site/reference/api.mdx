@@ -411,6 +411,7 @@ new FfxReflectionDenoiser(device: GPUDevice, options?: FfxReflectionDenoiserOpti
 | `motionVectorScale` | `[-0.5, 0.5]` | `previous uv = uv + motionVectorScale * motion`; the default reads an NDC delta (current minus previous, y up), `[-1, -1]` reads uv-space motion (current minus previous, y down). Also a writable property |
 | `currentFrameStatistics` | `true` | read this frame's 8x8 average radiance and sample count; `false` reproduces FFX SDK v1.1.4 exactly (dark first frame after a reset) |
 | `timestamps` | `true` | per-pass GPU timestamps into `gpuTimings` when supported |
+| `preserveEnergy` | `false` | keep the light of rare bright samples (a glossy surface that sees a small light) instead of suppressing them as fireflies; more flicker where the input has real fireflies |
 
 `FfxReflectionDenoiser` requires `guides.roughness`. Its read-only `variance`
 property is the `r32float` temporal variance written by the last `dispatch()`

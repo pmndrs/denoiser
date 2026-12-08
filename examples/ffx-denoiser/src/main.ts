@@ -136,6 +136,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       ...(q.get('hitSource') === 'split' ? { separateHitSources: true } : {}),
       // &keepBlack=1 (keepHistoryOnBlack, W78): black samples keep the resolve's history
       ...(q.get('keepBlack') === '1' ? { keepHistoryOnBlack: true } : {}),
+      // &energy=1 (preserveEnergy, #28): plain 8x8 average, no radiance weight in the prefilter
+      ...(q.get('energy') === '1' ? { preserveEnergy: true } : {}),
     });
   }
   denoiser.configure({ width: W, height: H });
