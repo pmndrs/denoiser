@@ -168,6 +168,7 @@ registerDenoiser({
   create: perSignal((device, _s, st) => new FfxReflectionDenoiser(device, {
     ...(st.stats ? { currentFrameStatistics: st.stats === 'current' } : {}),
     ...(st.tsf ? { temporalStabilityFactor: Number(st.tsf) } : {}),
+    ...(st.preserveEnergy ? { preserveEnergy: st.preserveEnergy !== '0' && st.preserveEnergy !== 'false' } : {}),
   })),
 });
 

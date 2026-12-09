@@ -37,6 +37,8 @@ const CAPTURES = [
 // name, capture, denoiser entry (src/denoisers.ts), settings. Add a set when a new option or signal lands.
 const SETS = [
   ['svgf-auto defaults', 'replay-check', 'svgf-auto', ''],
+  ['ffx-reflections', 'replay-check', 'ffx-reflections', ''],
+  ['ffx-reflections preserveEnergy', 'replay-check', 'ffx-reflections', 'preserveEnergy=1'],
   ['svgf-auto fireflyClamp 0', 'replay-check', 'svgf-auto', 'fireflyClamp=0'],
   ['svgf (antiLag off)', 'replay-check', 'svgf', ''],
   ['svgf-auto jittered', 'replay-check-jitter', 'svgf-auto', ''],

@@ -62,6 +62,11 @@
 //   16 keeps FFX's clip box width in the resolve, centred on the centre's own samples.
 // - Port addition, off by default (P.resolveFlags = 0): the temporal resolve's early-out for black
 //   radiance (output 0, history dropped) skipped, so a black sample accumulates like any other.
+// - Port addition, off by default (P.resolveFlags bits 2 and 4, preserveEnergy; issue #28). FFX suppresses
+//   fireflies in two places, and both take light away where rare bright samples are the signal: the 8x8
+//   average weights each sample by exp(-0.3 luminance) (bit 2 makes it a plain mean), and the prefilter
+//   weights every tap by its radiance distance to that average (bit 4 drops that weight; the normal,
+//   depth and variance weights stay).
 
 export const REFLECTION_PARAMS_WGSL = /* wgsl */ `
 struct Params {
@@ -81,7 +86,7 @@ struct Params {
   tileListBase: u32,    // tiled passes: u32 index of the first tile in tile_list
   sampleFlags: u32,    // port addition: sample affinity bits (0 = FFX as is)
   hitDistanceWeight: f32,
-  resolveFlags: u32,   // port addition: 1 = black samples keep the history (keepHistoryOnBlack)
+  resolveFlags: u32,   // port addition: 1 = black samples keep the history (keepHistoryOnBlack); 2 | 4 = preserveEnergy
   paramsPad0: u32,
   paramsPad1: u32,
   paramsPad2: u32,
@@ -498,7 +503,7 @@ fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id)
   }
 
   // Downsample 8x8 -> 1 radiance using groupshared memory
-  var weight = getLuminanceWeight(radiance);
+  var weight = select(getLuminanceWeight(radiance), 1.0, (P.resolveFlags & 2u) != 0u);
   radiance *= weight;
   if (!inb || anyNotFinite3(radiance) || weight > 1.0e3) {
     radiance = vec3f(0.0);
@@ -578,6 +583,7 @@ fn initializeGroupSharedMemory(did_in: vec2i, gtid: vec2i) {
 fn edgeStoppingNormalWeight(np: vec3f, nq: vec3f) -> f32 { return pow(max(dot(np, nq), 0.0), PREFILTER_NORMAL_SIGMA); }
 fn edgeStoppingDepthWeight(cd: f32, nd: f32) -> f32 { return exp(-abs(cd - nd) * cd * PREFILTER_DEPTH_SIGMA); }
 fn radianceWeight(cr: vec3f, nr: vec3f, variance: f32) -> f32 {
+  if ((P.resolveFlags & 4u) != 0u) { return 1.0; }
   return max(exp(-(RADIANCE_WEIGHT_BIAS + variance * RADIANCE_WEIGHT_VARIANCE_K) * length(cr - nr)), 1.0e-2);
 }
 

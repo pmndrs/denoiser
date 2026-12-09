@@ -257,7 +257,8 @@ spatial-only result, at the price of about 1 dB PSNR under fast camera motion
 (ghosting on glossy surfaces, conservative disocclusion rejection), and the result
 is biased dark by about 0.04 (tonemapped). That bias is by design: the prefilter and
 resolve both pull toward a luminance-weighted 8x8 average that suppresses
-fireflies, and loosening `temporalStabilityFactor` does not change it. On the first
+fireflies, and loosening `temporalStabilityFactor` does not change it. `preserveEnergy: true`
+turns that suppression off, for surfaces where rare bright samples are the reflection. On the first
 frame after a reset the default scores 19.8 dB and the cut frame 30.4 dB, against
 4.8 dB and 10.1 dB for SDK-exact.
 
