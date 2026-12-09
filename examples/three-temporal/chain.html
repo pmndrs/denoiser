@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>denoiser - denoise, then upscale</title>
+    <style>
+      .dn-page { max-width: 1340px; }
+      h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+      code { background: #0006; padding: 0 .3em; border-radius: 4px; }
+      canvas { width: 100%; max-width: 1280px; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--dn-border); border-radius: 8px 8px 0 0; display: block; }
+      .caption { max-width: 1280px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding: .35rem .7rem; background: var(--dn-panel); border: 1px solid var(--dn-border); border-top: 0; border-radius: 0 0 8px 8px; font-size: .85rem; margin-bottom: 1rem; box-sizing: border-box; }
+      .caption span { color: var(--dn-accent); }
+      .dn-panel { max-width: 1280px; }
+      .hint { color: var(--dn-muted); font-size: .85rem; }
+      .box { background: var(--dn-panel); border: 1px solid var(--dn-border); border-radius: 8px; padding: .9rem 1rem; font-size: .92rem; max-width: 1280px; margin-top: 1rem; box-sizing: border-box; }
+      .box ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+      pre.code { background: #0008; border: 1px solid var(--dn-border); border-radius: 8px; padding: .7rem .9rem; font-size: .8rem; overflow-x: auto; max-width: 1280px; box-sizing: border-box; }
+      .tag { display: inline-block; font-size: .75rem; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--dn-accent); color: var(--dn-accent); vertical-align: middle; }
+    </style>
+  </head>
+  <body>
+    <div class="dn-page">
+      <header class="dn-head">
+      <h1>Denoise, then upscale <span class="tag">experimental</span></h1>
+      <p class="dn-lede">
+        A raster scene rendered at <b>half resolution</b>. One ray-traced signal (soft shadows, or reflections) is traced at one
+        sample per pixel, denoised at that resolution, composed into the frame, and the frame is upscaled 2x by
+        <code>@pmndrs/upscaler</code>. Switch what goes into the upscaler: the raw signal, or a denoiser's output.
+      </p>
+      </header>
+
+      <canvas id="view" width="1280" height="720"></canvas>
+      <div class="caption"><span id="cap-view">...</span><span id="cap-res"></span></div>
+
+      <section class="dn-panel" aria-label="controls">
+        <div class="dn-group">
+          <span class="dn-label">Signal</span>
+          <div class="dn-row">
+            <div class="dn-seg" id="seg-signal"><button data-v="shadows" aria-pressed="true">shadows</button><button data-v="reflections" aria-pressed="false">reflections</button></div>
+            <span class="hint">reloads the page</span>
+          </div>
+        </div>
+        <div class="dn-group">
+          <span class="dn-label">Into the upscaler</span>
+          <div class="dn-seg" id="seg-view"></div>
+        </div>
+        <div class="dn-group">
+          <span class="dn-label">Camera</span>
+          <div class="dn-row">
+            <div class="dn-seg" id="seg-motion"><button data-v="on" aria-pressed="true">orbit</button><button data-v="off" aria-pressed="false">paused</button></div>
+            <div class="dn-seg" id="seg-speed"><button data-v="1" aria-pressed="true">1x</button><button data-v="4" aria-pressed="false">4x</button></div>
+            <button class="dn-btn" id="cut">camera cut (reset)</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="box">
+        <h2>What to look for</h2>
+        <ul>
+          <li>The upscaler averages over time, so it hides part of the noise by itself. Raw input still leaves grain, and
+            it is slow after a camera cut. Press the cut button on each setting.</li>
+          <li>The denoisers run before the upscaler and never read its jitter. Nothing else is needed to chain them.</li>
+          <li>The reference is the same frame at full resolution with many samples per pixel. It builds up while the camera is paused.</li>
+          <li>Numbers for this page: <code>docs/research/rt-denoiser/results/UPSCALE-CHAIN.md</code>.</li>
+        </ul>
+      </div>
+
+      <pre class="code">import { upscale } from '@pmndrs/upscaler';
+import { realtimeShadows } from 'denoiser/three';
+
+const scenePass = pass(scene, camera);
+scenePass.setResolutionScale(0.5);                 // render small; the upscaler jitters the camera
+const guides = { camera, depth, velocity, normal, resolutionScale: 0.5 };
+const shadow = realtimeShadows(visibility, { ...guides, hitDistance, light });
+const lit = sceneColor.add(albedo.mul(irradiance).mul(shadow.r));
+pipeline.outputNode = renderOutput(upscale(convertToTexture(lit), depth, velocity, camera, { ratio: 2 }));</pre>
+
+      <pre id="status" class="dn-status">starting...</pre>
+    </div>
+    <script type="module" src="./src/chain.ts"></script>
+  </body>
+</html>

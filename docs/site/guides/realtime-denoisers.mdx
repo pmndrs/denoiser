@@ -660,7 +660,7 @@ adds 2–3 ms of wall time per frame on our side that native doesn't pay. Source
 
 ## Examples
 
-Two example pages run these nodes in the three.js scene of the
+Three example pages run these nodes in the three.js scene of the
 [ray-traced shadows demo](https://pmndrs.github.io/denoiser/three-temporal/shadows.html).
 They are **local only** for now (not deployed): run `yarn examples` from the repository
 root and open them from the hub, or run `yarn workspace three-temporal dev` and open
@@ -672,7 +672,10 @@ the paths below.
 - **`three-temporal/realtime-gi.html`**: one-bounce diffuse GI, SSR specular and AO,
   denoised by `realtimeDiffuseSpecular()`, `realtimeOcclusion()` and `realtimeShadows()`,
   against the raw signals and `ffxReflections()`.
+- **`three-temporal/chain.html`**: the same room at half resolution, a shadow or
+  reflection signal denoised and then upscaled 2x by `@pmndrs/upscaler`. Switch what goes
+  into the upscaler: the raw signal, FidelityFX, or these denoisers.
 
 Source: [`examples/three-temporal/src`](https://github.com/pmndrs/denoiser/tree/main/examples/three-temporal/src)
-(`realtime-shadows.ts`, `realtime-gi.ts`). The analytic test bed behind most numbers on
+(`realtime-shadows.ts`, `realtime-gi.ts`, `chain.ts`). The analytic test bed behind most numbers on
 this page is [`examples/realtime-denoiser`](https://github.com/pmndrs/denoiser/tree/main/examples/realtime-denoiser).
