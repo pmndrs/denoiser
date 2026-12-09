@@ -195,6 +195,18 @@ pick "half res + FSR3" (or open it with `?upscale=1`): scene pass at half
 resolution, ray trace, denoise, composite, `upscale(...)`, then tone mapping. The
 upscaler stays linear HDR in and out, so tone map and sRGB-encode after it.
 
+Should you denoise before the upscaler, or let its own accumulation do the work? We
+measured it in the room scene (`three-temporal/chain.html`, 640x360 to 1280x720):
+
+- **Shadows: denoise first.** Raw 1-ray shadows through the upscaler had 1.6 to 2.7
+  times the error of denoised ones and about 10 times the flicker.
+- **Reflections: denoise for stability.** Raw SSR through the upscaler was about as
+  accurate as a denoised one, but flickered 3.5 times more and was slower to settle
+  after a camera cut.
+- **Don't compensate for the jitter.** The nodes work under it as they are.
+
+Numbers: [UPSCALE-CHAIN.md](https://github.com/pmndrs/denoiser/blob/main/docs/research/rt-denoiser/results/UPSCALE-CHAIN.md).
+
 > [!NOTE]
 > **Use `@pmndrs/upscaler` 0.5.0 or newer.** The residual flicker seen with FSR3 jitter
 > came from the upscaler, not the denoisers: in the shadows demo (still camera,

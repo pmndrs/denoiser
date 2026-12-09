@@ -306,5 +306,5 @@ Sizes passed to `configure()` must match the signal and guides. Resize by callin
 `denoiser/three` wraps a `TemporalDenoiser` as a TSL node the way
 `@pmndrs/upscaler`'s `UpscalerNode` wraps the upscaler: `ffxShadows()`,
 `ffxReflections()` and the generic `temporalDenoise()`. The nodes only advance inside
-`renderer.setAnimationLoop`, and with FSR3 jitter enabled they currently show much
-higher residual flicker (open issue). See [three.js & TSL](./three-and-tsl).
+`renderer.setAnimationLoop`. They work under FSR3 jitter as they are: see
+[three.js & TSL](./three-and-tsl#with-fsr3-jitter).
