@@ -1,0 +1,69 @@
+{
+ "capture": "rm540-cam-convex",
+ "hold": 41,
+ "rmax": 0.0316,
+ "frames": 48,
+ "arms": {
+  "raw": {
+   "errorMoving": 0.02095714765407564,
+   "worstMoving": 1.2970190059262525,
+   "errorHeld": 0.018207739402972895,
+   "flickerHeld": 0.019819049675177537
+  },
+  "def": {
+   "errorMoving": 0.032512949162400974,
+   "worstMoving": 2.021449287919584,
+   "errorHeld": 0.014212212293958288,
+   "flickerHeld": 0.006642621347049553
+  },
+  "a001": {
+   "errorMoving": 0.03365657793490031,
+   "worstMoving": 2.105289705709794,
+   "errorHeld": 0.012775369792394922,
+   "flickerHeld": 0.006302780962557124
+  },
+  "m8": {
+   "errorMoving": 0.058429096921500265,
+   "worstMoving": 3.510467274561037,
+   "errorHeld": 0.031203239392116965,
+   "flickerHeld": 0.006690740968644019
+  },
+  "both": {
+   "errorMoving": 0.058429096921500265,
+   "worstMoving": 3.510467274561037,
+   "errorHeld": 0.03148084142740914,
+   "flickerHeld": 0.006488926701707866
+  },
+  "both-m4": {
+   "errorMoving": 0.05622738846200275,
+   "worstMoving": 3.457297556442504,
+   "errorHeld": 0.027890672857429126,
+   "flickerHeld": 0.006753054587338383
+  },
+  "both-m16": {
+   "errorMoving": 0.058505622158975916,
+   "worstMoving": 3.5125254725729214,
+   "errorHeld": 0.031670192574912694,
+   "flickerHeld": 0.006438488223691091
+  },
+  "virt": {
+   "errorMoving": 0.03206232241192048,
+   "worstMoving": 1.980868949151688,
+   "errorHeld": 0.014205770339051401,
+   "flickerHeld": 0.006612235586081028
+  },
+  "both-virt": {
+   "errorMoving": 0.050124941801677175,
+   "worstMoving": 2.906926811377269,
+   "errorHeld": 0.03356274042115984,
+   "flickerHeld": 0.005352223607223892
+  },
+  "ffx": {
+   "errorMoving": 0.1822294354396759,
+   "worstMoving": 11.84431142901374,
+   "errorHeld": 0.15699495123229398,
+   "flickerHeld": 0.0049627428034791
+  }
+ },
+ "mirrorShare": 0.07138888888888889
+}

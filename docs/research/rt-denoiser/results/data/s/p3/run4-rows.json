@@ -1,0 +1,6 @@
+{
+  "sh": { "kind": "ours", "label": "ours, shadows shipped", "denoiser": { "visibility": "shadows" } },
+  "s2b1": { "kind": "ours", "label": "ours + s2b1", "denoiser": { "visibility": "shadows?sh.antiLagSignificance=2&sh.stabilizeBoxSigma=1" } },
+  "s3b1": { "kind": "ours", "label": "ours + s3b1", "denoiser": { "visibility": "shadows?sh.antiLagSignificance=3&sh.stabilizeBoxSigma=1" } },
+  "s4b1": { "kind": "ours", "label": "ours + s4b1", "denoiser": { "visibility": "shadows?sh.antiLagSignificance=4&sh.stabilizeBoxSigma=1" } }
+}

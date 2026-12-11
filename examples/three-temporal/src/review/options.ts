@@ -10,7 +10,8 @@
 //
 // Pure data: no three.js imports (run-realtime.mjs and docs can read it too).
 
-export type Filter = 'svgf' | 'recurrent' | 'shadows' | 'occlusion' | 'sh';
+/** 'oidn': the bench-level engine switch (a side shows OIDN 2 single-frame instead of the real-time filters, E-2b). */
+export type Filter = 'svgf' | 'recurrent' | 'shadows' | 'occlusion' | 'sh' | 'oidn';
 /** Which node an option goes to: the joint diffuse + specular node (shared, or one signal), AO, shadows. */
 export type Target = 'gi' | 'gi.diffuse' | 'gi.specular' | 'ao' | 'shadows';
 export type Value = boolean | number | string;
@@ -92,6 +93,8 @@ export interface Decision {
   alsoAt?: Where[];
   /** A prominent flip-test card at the top of the page (Dennis asked for these). */
   highlight?: true;
+  /** Card buttons that set side B to each value of this (select) option, e.g. the OIDN quality. */
+  choices?: string;
   /** What the flip test shows, for the card (defaults to the options' `look` lines). */
   look?: string;
 }
@@ -168,13 +171,6 @@ export const OPTIONS: ReviewOption[] = [
     where: { scene: 'sponza', path: 'sponza-pan', signal: 'specular' },
   },
   {
-    id: 'svgf.outputAliasing', filter: 'svgf', key: 'outputAliasing', targets: ['gi'],
-    radianceOnly: true,
-    values: [false, true], default: true, changes: [{ on: '2026-10-27', from: false, by: 'q04' }], decision: 'q04', status: 'default',
-    look: 'Byte-identical by design (saves 16 B/px per signal): the difference view must stay black at any gain; anything else is a bug.',
-    where: { scene: 'corner', path: 'orbit', signal: 'diffuse', view: 'diff' },
-  },
-  {
     id: 'svgf.antiLagHistoryScale', filter: 'svgf', key: 'antiLagHistoryScale', targets: ['gi'],
     radianceOnly: true,
     values: [false, true], default: false, status: 'opt-in',
@@ -214,6 +210,21 @@ export const OPTIONS: ReviewOption[] = [
     values: [false, true], default: false, status: 'opt-in',
     look: 'Reflections of moving objects: drops specular history whose reflected depth changed (shorter trails behind reflected objects, more noise at reflection edges; fails rule 9).',
     where: { scene: 'corner', path: 'knot-orbit', signal: 'specular' },
+  },
+
+  {
+    id: 'gi.input', filter: 'svgf', key: 'input', targets: ['gi.specular'], anyFilter: true,
+    values: ['radiance', 'coverage'], default: 'radiance', candidate: 'coverage', status: 'open',
+    look: 'Reflections where SSR rays miss: with coverage the misses stay out of the filter and the environment is composited after it (less hit/miss flicker; rough surfaces drift from the reference, results/COVERAGE-INPUT.md).',
+    where: { scene: 'corner', path: 'orbit', signal: 'specular' },
+    benchNote: 'the fallback is the environment-only SSR, denoised by a default realtimeSpecular',
+  },
+  {
+    id: 'gi.diffuseInput', filter: 'svgf', key: 'input', targets: ['gi.diffuse'], anyFilter: true,
+    values: ['radiance', 'coverage'], default: 'radiance', candidate: 'coverage', status: 'open',
+    look: 'Diffuse where rays leave the scene (open sky): with coverage only the rays that hit geometry go through the filter, and the sky part is added after it.',
+    where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse' },
+    benchNote: 'the sky part is its own signal, denoised by a default realtimeDiffuse; not with the SH payload; side A feeds SSR its diffuse without the sky part when this is on',
   },
 
   // ---- recurrent filter (opt-in; `gi.filter: 'recurrent'` turns it on for diffuse + specular) --------------------
@@ -274,6 +285,20 @@ export const OPTIONS: ReviewOption[] = [
     values: [0.75, 1], default: 1, changes: [{ on: '2026-10-26', from: 0.75, by: 'T5' }], decision: 'T5', status: 'default',
     look: 'Sharpening of the SH resolve: 1 gives a little more bump contrast than 0.75.',
     where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse' },
+  },
+
+  // ---- OIDN 2 single-frame baseline (E-2b, results/E2b-oidn-vs-svgf.md) ------------------------------------------
+  // Not a denoiser option: the side's diffuse, specular, AO and shadow come from OIDN (the `denoiser` package's
+  // single-image Denoiser on the WGSL runtime, via denoiser/three's denoise() node) instead of the real-time filters.
+  // OIDN has no history; the bench then runs in lockstep (each frame waits for OIDN), see src/review/oidn.ts.
+  {
+    id: 'oidn.engine', filter: 'oidn', key: 'engine', targets: [], switch: true,
+    values: ['realtime', 'oidn-fast', 'oidn-balanced', 'oidn-high'],
+    valueLabels: { realtime: 'real-time filters', 'oidn-fast': 'OIDN fast', 'oidn-balanced': 'OIDN balanced', 'oidn-high': 'OIDN high' },
+    default: 'realtime', candidate: 'oidn-high', decision: 'E2b', status: 'open',
+    look: 'OIDN denoises each frame alone (no history): compare its flat, smudged texture and its frame-to-frame shimmer with the shipped filters; fast / balanced / high = small / base / large weights.',
+    where: { scene: 'corner', path: 'orbit', signal: 'diffuse' },
+    benchNote: 'Lockstep: with OIDN on a side, each frame waits for OIDN, so motion slows to a few frames per second; both sides always show the same frame. The ms shown is not the cost (results doc: 1080p cost).',
   },
 
   // ---- shadows (ShadowDenoiser) ------------------------------------------------------------------------------------
@@ -394,9 +419,115 @@ export const OPTIONS: ReviewOption[] = [
     look: "AO after a cut: 16 is the diffuse fix (q18) applied to AO, unmeasured there (OcclusionDenoiser keeps 0).",
     where: { scene: 'corner', signal: 'ao', event: 'cut' },
   },
+
+  // ---- shadows, phase 2 (track S, tracks/s.md "Phase 2 build") --------------------------------------------------
+  {
+    id: 'shadows.antiLagSignificance', filter: 'shadows', key: 'antiLagSignificance', targets: ['shadows'],
+    values: [0, 1, 3], default: 0, candidate: 3, status: 'opt-in',
+    look: 'Still soft shadows: 3 (with stabilizeBoxSigma 1) removes most single-pixel pops (a pixel restarting and jumping for a frame) and is sharper too; check that a moving shadow and a panning camera still keep up (it lost a little on the G4 pan).',
+    where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the floor shadows of the table and chair, and the knot's wall shadow" },
+  },
+  {
+    id: 'shadows.stabilizeBoxSigma', filter: 'shadows', key: 'stabilizeBoxSigma', targets: ['shadows'],
+    values: [0, 1, 2], default: 0, candidate: 1, status: 'opt-in',
+    look: 'Soft penumbrae under a moving camera: 1 keeps more of them stabilized (less shimmer); hard edges should stay as crisp as with 0. Use it with antiLagSignificance 3: alone, 2 smears newly revealed areas.',
+    where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', note: 'soft floor and wall shadows while the camera moves; then the hard contact edges' },
+  },
+  {
+    id: 'shadows.uniformFastPath', filter: 'shadows', key: 'uniformFastPath', targets: ['shadows'],
+    values: [false, true], default: true, changes: [{ on: '2026-11-29', from: false, by: 'track S phase 3' }], status: 'default',
+    look: 'Byte-identical by design (it only skips work in fully lit / fully shadowed areas): the difference view must stay black at any gain; anything else is a bug.',
+    where: { scene: 'knot', path: 'knot-orbit', signal: 'shadow', view: 'diff' },
+  },
+
+  // ---- SVGF core, phase 2 (track D, tracks/d.md "Phase 2 build") ------------------------------------------------
+  {
+    id: 'svgf.antiLagRobust', filter: 'svgf', key: 'antiLagRobust', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.antiLag': ['auto'] },
+    // the value shown is diffuse's. Phase 3 turned it on for diffuse and specular; on 2026-11-29 (FINAL) diffuse went
+    // back to off (lag after a lamp switch on the pt Sponza capture 10 -> 19 frames, tracks/d.md "Phase 3 correction");
+    // specular keeps it on by default (persistence 0.15), AO off. true = on for both signals of the node.
+    values: [false, true], default: false, status: 'opt-in',
+    look: 'Still camera: diffuse and AO on moldings, window frames and railings should boil less (anti-lag stops firing on noise); then check the light switch: on diffuse it can hold the old light a frame longer and settle slower.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', note: 'watch the facade detail once the camera holds; then press "light step" (key B)' },
+  },
+  {
+    id: 'svgf.antiLagTemporalNoise', filter: 'svgf', key: 'antiLagTemporalNoise', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.antiLagRobust': [true] }, tuning: true,
+    values: [-1, 0, 0.25, 0.5, 1, 2], valueLabels: { '-1': 'per signal (0.25 diffuse / AO, 0 specular since phase 3; was 1)' }, default: -1, status: 'opt-in',
+    look: 'Higher trusts the history\'s own noise more: calmer still views, slower reaction to small changes. 0 = only this frame\'s 9 samples.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse' },
+  },
+  {
+    id: 'svgf.antiLagPersistence', filter: 'svgf', key: 'antiLagPersistence', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.antiLagRobust': [true] }, tuning: true,
+    values: [-1, 0, 0.15, 0.5, 1], valueLabels: { '-1': 'per signal (0 diffuse / AO, 0.15 specular since phase 3; was 1 / 0.5)' }, default: -1, status: 'opt-in',
+    look: '1: a change must show up two frames in a row before the history drops (noise spikes ignored, one frame later on real changes).',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
+  },
+  {
+    id: 'svgf.stabilize', filter: 'svgf', key: 'stabilize', targets: ['gi', 'ao'],
+    radianceOnly: true,
+    // phase 3 (tracks/d.md "Phase 3"): the default is per signal: on for diffuse, off for specular and AO
+    values: [false, true], default: true, changes: [{ on: '2026-11-29', from: false, by: 'phase 3 (P3-DR)' }], status: 'default',
+    look: 'Detail under a moving or still camera: the filtered image is re-accumulated, so moldings and edges stop sparkling; check that a light change still clears quickly.',
+    where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse', note: 'the arcade columns and their capitals' },
+  },
+  {
+    id: 'svgf.stabilizeAlpha', filter: 'svgf', key: 'stabilizeAlpha', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.stabilize': [true] }, tuning: true,
+    values: [0.05, 0.1, 0.15, 0.2], default: 0.15, changes: [{ on: '2026-11-29', from: 0.1, by: 'phase 3 (P3-DR)' }], status: 'default',
+    look: 'Lower = longer stabilization window: calmer, more lag and smear.',
+    where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse' },
+  },
+  {
+    id: 'svgf.stabilizeClip', filter: 'svgf', key: 'stabilizeClip', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.stabilize': [true] }, tuning: true,
+    values: [0.5, 0.75, 1, 1.5, 2], default: 0.75, changes: [{ on: '2026-11-29', from: 1, by: 'phase 3 (P3-DR)' }], status: 'default',
+    look: 'Wider clip keeps more stabilized history: calmer, but stale light lingers after a change.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
+  },
+  {
+    id: 'svgf.stabilizeAntiLagGain', filter: 'svgf', key: 'stabilizeAntiLagGain', targets: ['gi', 'ao'],
+    radianceOnly: true, requires: { 'svgf.stabilize': [true], 'svgf.antiLag': ['auto'] }, tuning: true,
+    values: [1, 2, 4], default: 1, status: 'opt-in',
+    look: 'Higher flushes the stabilized image faster after small light changes (the lamp switch), at some calm.',
+    where: { scene: 'bistro', path: 'bistro-hold', signal: 'diffuse', event: 'brightness', note: 'press "light step" (key B)' },
+  },
+
+  // ---- reflections, phase 2 (track R, tracks/r.md "Phase 2 build") ------------------------------------------------
+  {
+    id: 'svgf.specularMinAlpha', filter: 'svgf', key: 'specularMinAlpha', targets: ['gi.specular'],
+    radianceOnly: true,
+    values: [0, 0.001], valueLabels: { '0': 'off (roughness 0 = 1 frame)', '0.001': "three's sampler floor" }, default: 0, candidate: 0.001, status: 'opt-in',
+    look: 'Mirrors (roughness 0) on a still camera: off, SVGF passes them through unfiltered (1 frame of history); 0.001 lets them accumulate like any smooth surface.',
+    where: { scene: 'corner', path: 'knot-orbit', signal: 'specular', note: 'roughness-0 surfaces only; the reflection bench (reflect-bench.html, Ben preset) shows it best' },
+    benchNote: 'Byte-identical wherever roughness >= 0.032 (alpha >= 0.001): none of the golden captures has such pixels.',
+  },
+  {
+    id: 'svgf.specularMirrorHistory', filter: 'svgf', key: 'specularMirrorHistory', targets: ['gi.specular'],
+    radianceOnly: true,
+    values: [1, 4, 8], valueLabels: { '1': 'off' }, default: 1, candidate: 8, status: 'opt-in',
+    look: 'Smooth reflections under camera motion: a few frames of history even where the reflection slides, clipped to the current frame; watch for trails behind reflected edges and for less flicker on SSR mirrors.',
+    where: { scene: 'corner', path: 'orbit', signal: 'specular' },
+  },
 ];
 
 export const DECISIONS: Decision[] = [
+  {
+    id: 'E2b', highlight: true, choices: 'oidn.engine',
+    title: 'OIDN 2 (single frame) vs our real-time filters',
+    answer: 'nothing to decide: a visual check of the E-2b numbers (results/E2b-oidn-vs-svgf.md)',
+    set: { 'oidn.engine': ['realtime', 'oidn-high'] },
+    look: 'A = the shipped real-time filters, B = OIDN, which denoises every frame alone. Pick OIDN fast / balanced / high for B below. The page runs in lockstep while OIDN is on (a few frames per second), so both sides show the same frame. Look at texture and contact detail, and at shimmer from frame to frame (pause with Space: SVGF keeps converging, OIDN re-denoises each new 1-ray frame).',
+    where: { scene: 'corner', path: 'orbit', signal: 'diffuse', note: 'real scene: OIDN high is +0.5 dB at frame 0, A-SVGF +0.7 dB once it has history' },
+    alsoAt: [
+      { scene: 'corner', signal: 'ao', event: 'cut', note: 'press "camera cut" (K): right after a cut OIDN balanced / high lead AO by 1-2 dB for a few frames' },
+      { scene: 'knot', path: 'knot-orbit', signal: 'shadow', note: "moving occluder under an orbit: OIDN's moving shadow boils above the reference's noise, ours below" },
+      { scene: 'bistro', path: 'bistro-move', signal: 'shadow', note: 'the case OIDN wins with history: ours is no better than the raw input here' },
+      { scene: 'sponza', path: 'sponza-orbit', signal: 'lit', note: 'the lit composite on a large scene' },
+    ],
+  },
   {
     id: 'q23', highlight: true,
     title: 'Shadows: stepTest + edgeBox + rotationStep 0',

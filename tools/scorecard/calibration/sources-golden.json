@@ -1,0 +1,280 @@
+{
+ "_about": "Calibration refresh (pmndrs/denoiser#41): pairs from the golden captures. The two *-128 captures come from capture-long.mjs (calm clips of 5 s); set SCORECARD_LONG_CAPTURES to their folder. Lag is judged after the last event of a capture: the light switch on G4, the cold start on G3. Use: make-pairs.mjs --sources tools/scorecard/calibration/sources-golden.json.",
+ "size": 256,
+ "perMetric": 10,
+ "sources": [
+  {
+   "capture": "golden-G2-occluder-128",
+   "signal": "visibility",
+   "metrics": [
+    "calm",
+    "detail"
+   ],
+   "variants": [
+    {
+     "id": "shadows"
+    },
+    {
+     "id": "ffx-shadows",
+     "denoiser": "ffx-shadows"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    },
+    {
+     "id": "shadows-nostabilize",
+     "denoiser": "shadows",
+     "query": "sh.stabilize=false"
+    },
+    {
+     "id": "shadows-noisecap",
+     "denoiser": "shadows",
+     "query": "sh.noiseCap=2"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G2-occluder-128",
+   "signal": "specular",
+   "metrics": [
+    "calm",
+    "detail"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "svgf",
+     "denoiser": "svgf"
+    },
+    {
+     "id": "ffx-reflections",
+     "denoiser": "ffx-reflections"
+    },
+    {
+     "id": "recurrent",
+     "denoiser": "recurrent"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G5-turntable-128",
+   "signal": "diffuse",
+   "metrics": [
+    "calm",
+    "detail"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "svgf",
+     "denoiser": "svgf"
+    },
+    {
+     "id": "svgf-auto-nf1",
+     "denoiser": "svgf-auto",
+     "query": "antiLagNoiseFloor=1"
+    },
+    {
+     "id": "recurrent",
+     "denoiser": "recurrent"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "metrics": [
+    "calm",
+    "detail",
+    "lag"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "svgf",
+     "denoiser": "svgf"
+    },
+    {
+     "id": "svgf-auto-nf1",
+     "denoiser": "svgf-auto",
+     "query": "antiLagNoiseFloor=1"
+    },
+    {
+     "id": "recurrent",
+     "denoiser": "recurrent"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G4-pan-light-on",
+   "signal": "diffuse",
+   "metrics": [
+    "detail",
+    "lag"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "svgf",
+     "denoiser": "svgf"
+    },
+    {
+     "id": "svgf-auto-nf1",
+     "denoiser": "svgf-auto",
+     "query": "antiLagNoiseFloor=1"
+    },
+    {
+     "id": "recurrent",
+     "denoiser": "recurrent"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G4-pan-light-on",
+   "signal": "visibility",
+   "metrics": [
+    "lag"
+   ],
+   "variants": [
+    {
+     "id": "shadows"
+    },
+    {
+     "id": "ffx-shadows",
+     "denoiser": "ffx-shadows"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    },
+    {
+     "id": "shadows-nostabilize",
+     "denoiser": "shadows",
+     "query": "sh.stabilize=false"
+    },
+    {
+     "id": "shadows-noisecap",
+     "denoiser": "shadows",
+     "query": "sh.noiseCap=2"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G4-hold-light-on",
+   "signal": "diffuse",
+   "metrics": [
+    "lag"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "svgf",
+     "denoiser": "svgf"
+    },
+    {
+     "id": "svgf-auto-nf1",
+     "denoiser": "svgf-auto",
+     "query": "antiLagNoiseFloor=1"
+    },
+    {
+     "id": "recurrent",
+     "denoiser": "recurrent"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G4-hold-light-on",
+   "signal": "visibility",
+   "metrics": [
+    "lag"
+   ],
+   "variants": [
+    {
+     "id": "shadows"
+    },
+    {
+     "id": "ffx-shadows",
+     "denoiser": "ffx-shadows"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    },
+    {
+     "id": "shadows-nostabilize",
+     "denoiser": "shadows",
+     "query": "sh.stabilize=false"
+    },
+    {
+     "id": "shadows-noisecap",
+     "denoiser": "shadows",
+     "query": "sh.noiseCap=2"
+    }
+   ]
+  }
+ ]
+}

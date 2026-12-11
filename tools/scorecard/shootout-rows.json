@@ -1,0 +1,67 @@
+{
+ "accumulate": {
+  "kind": "baseline",
+  "label": "accumulate-32",
+  "denoiser": {
+   "diffuse": "accumulate-32",
+   "specular": "accumulate-32"
+  }
+ },
+ "svgf": {
+  "kind": "ours",
+  "label": "SVGF (paper, pinned)",
+  "denoiser": {
+   "diffuse": "svgf",
+   "specular": "svgf"
+  }
+ },
+ "asvgf": {
+  "kind": "ours",
+  "label": "A-SVGF (antiLag auto)",
+  "denoiser": {
+   "diffuse": "svgf-auto",
+   "specular": "svgf-auto"
+  },
+  "note": "scored 2026-11-29 03:19 with the package defaults of that time (diffuse stabilize off, antiLagRobust off): labelled \"A-SVGF, defaults before phase 3\" in the tables. A re-run of this row now gives the current package defaults (the same as asvgf-final); svgf-auto?stabilize=false&antiLagRobust=false gives the old ones back."
+ },
+ "asvgf-new": {
+  "kind": "ours",
+  "label": "phase-3 defaults (superseded: diffuse antiLagRobust on)",
+  "note": "scored 2026-11-29 ~04:00 with the phase-3 package defaults (diffuse stabilize 0.15 / 0.75, antiLagRobust on for diffuse and specular). Since FINAL (2026-11-29) diffuse antiLagRobust is off by default, so the settings now ask for it explicitly (antiLagRobust=true) and a re-run reproduces the phase-3 row; timestamps=1 only gives the output its own folder (asvgf-new--svgf-auto)",
+  "denoiser": {
+   "diffuse": "svgf-auto?antiLagRobust=true&timestamps=1",
+   "specular": "svgf-auto?antiLagRobust=true&timestamps=1"
+  }
+ },
+ "asvgf-final": {
+  "kind": "ours",
+  "label": "ours, final defaults (2026-11-29)",
+  "note": "svgf-auto at the package defaults after FINAL (2026-11-29): diffuse stabilize 0.15 / 0.75 on, diffuse antiLagRobust off, specular antiLagRobust on (persistence 0.15); timestamps=1 only gives the output its own folder (asvgf-final--svgf-auto)",
+  "denoiser": {
+   "diffuse": "svgf-auto?timestamps=1",
+   "specular": "svgf-auto?timestamps=1"
+  }
+ },
+ "recurrent": {
+  "kind": "ours",
+  "label": "recurrent",
+  "denoiser": {
+   "diffuse": "recurrent-diffuse",
+   "specular": "recurrent-specular"
+  }
+ },
+ "gi1": {
+  "kind": "ffx",
+  "label": "AMD GI-1.0 (port)",
+  "denoiser": {
+   "diffuse": "gi1"
+  }
+ },
+ "ffx": {
+  "kind": "ffx",
+  "label": "FFX reflections",
+  "denoiser": {
+   "specular": "ffx-reflections"
+  }
+ }
+}

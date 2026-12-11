@@ -1,0 +1,151 @@
+# Tooling track (agent T): scorecard on Windows, `--fast`, variant rows
+
+_Overnight sprint, branch `sprint/realtime`, 2026-11-28/29. Tooling only: no filter code, no `packages/**`._
+
+## What is done
+
+| item | state |
+|---|---|
+| W2 Windows port of `tools/scorecard` | done. Captures default, GPU lock shared with `tools/gpu-lock.sh`, headless-Chrome detection, Chrome discovery, junction links, adapter check. |
+| T1 `--fast` | done. 4 golden scenes (G2 occluder, G3 orbit, G4 pan + light on, G5 turntable), first 48 of 64 frames, rows raw / ours / ffx + native NRD from its output images, five numbers. **6.7 min** wall (lock wait not counted). G1 is a live bench scene with no capture, so it is not in it. |
+| Variant rows | done. `--variant "name:key=val&key=val"`, `--rows-file`, `--rows`. |
+| Baseline | `docs/research/rt-denoiser/scorecard/baseline-2026-11-28.{json,md}` (copy of `latest.*` from the first real `--fast` run). |
+| T2 (lag on G1 without a resolver), T3 (calm clips from 128-frame captures) | **not started.** Both live in the review bench / G1 bench files (`examples/three-temporal/src/review/calibration*`, `.../golden/**`) and needed the baseline first. |
+
+## Commands
+
+```sh
+# the baseline / any fast run (writes docs/research/rt-denoiser/scorecard/latest.*)
+tools/gpu-lock.sh "<id> scorecard" timeout 600 node tools/scorecard/run.mjs --fast
+
+# score a variant beside ours (writes only under ../scorecard-work-denoiser/variant-<pid>/scorecard/)
+tools/gpu-lock.sh "<id> variant" timeout 600 node tools/scorecard/run.mjs --fast --variant "<name>:<key>=<val>&<key>=<val>"
+
+# 1080p cost (own lock hold, GPU otherwise idle)
+tools/gpu-lock.sh "<id> cost" timeout 600 node tools/scorecard/run.mjs --cost-only --no-nts
+```
+
+Details are in `tools/scorecard/README.md`.
+
+## Run that made the baseline
+
+`tools/gpu-lock.sh "T scorecard fast baseline" timeout 600 node tools/scorecard/run.mjs --fast`
+GPU adapter line in the log: `GPU adapter: NVIDIA GeForce RTX 3060 Laptop GPU (nvidia ampere), timestamp-query yes`; the replay
+pages' own `run.json` reported the same adapter. Script wall time **6.7 min** (replays 4.7 min under the lock, the last scoring jobs
+finish about 2 min after; scoring runs in 8 worker threads, started per scene while the next scene replays). Queue wait before it
+was 19 min; that is not in the 6.7.
+
+Time per step on this machine: a replay is 15-30 s of fixed cost (Chrome start, capture read, shader compile) plus the frames, so the
+number of registry runs matters more than the frame count; each scored (scene, signal) takes 100-190 s on one thread.
+Adding a variant row adds one replay per (scene, denoiser) and one more source per scoring job: about +1.5 min.
+
+## Windows findings
+
+- Git Bash's `/tmp` is `%TEMP%` (`os.tmpdir()`), so `gpu-lock.mjs` uses `%TEMP%\rt-gpu.lock`. Checked both ways: a lock held by
+  `gpu-lock.sh` makes `acquireGpu()` wait, and the reverse. `gpu-lock.sh` now exports `SCORECARD_LOCK_HELD=1` to its command, so
+  the scorecard does not queue behind its own wrapper (without it the first wrapped run deadlocks).
+- Headless Chrome is found with PowerShell CIM (`--headless` in the command line). The user's own Chrome windows do not count.
+- GPU choice: the default flags already give the RTX 3060 (`requestAdapter` returns it for `high-performance`, `low-power` and no
+  preference; Intel UHD is not offered). The runner still asks for the adapter before the replays, prints it, and stops on a
+  software or Intel adapter (`SCORECARD_ALLOW_ANY_GPU=1` overrides, `SCORECARD_GPU_MATCH=<regexp>` pins).
+- Symlinks need Developer Mode on Windows; the runner links captures as junctions instead. Cleanup unlinks the junctions, never
+  follows them (checked on a scratch dir first).
+- `native.mjs` built `NATIVE_DIR` from `new URL(...).pathname` (`/C:/...`): fixed with `fileURLToPath`.
+- `examples/three-temporal/run-realtime.mjs` was already ported (it uses `chromePath()` / `chromeArgs()`); `run-headless.mjs`
+  there still had the Mac Chrome path and `--use-angle=metal`: fixed the same way. I did not apply or pop the stash.
+- Native NRD is scored from its output images (`C:\dev\nrd-reference\outputs\<capture>\nrd-*`, `RT_NATIVE_OUTPUTS` defaults to
+  `C:\dev\nrd-reference`), so the native rows have the same calm / bias columns as ours. Cost for native rows is the harness's own
+  1080p number on the same laptop (marked with the dagger).
+
+## Things the next agent must know
+
+- **Cost on this laptop is not reliable.** Unlocked clocks and thermal limits: the three rounds of a row differ by 2-3x
+  (`ours diffuse+specular` GPU 23 / 36 / 62 ms; the Mac had 3.6). The baseline's cost table and the two cost gates are noise
+  for judging speed. Locked-clock numbers (needs an admin `nvidia-smi -lgc`, which I did not touch) are in
+  `native/results/golden/cost`. Use the scorecard cost only inside one run, as order of magnitude.
+- `--fast` replaces `latest.*` with its 4 scenes (the earlier Mac full scorecard stays in git history). A full run
+  (`node tools/scorecard/run.mjs`, no `--fast`) still takes far longer than the 10-minute cap; it was not run.
+- First 48 frames only (stated in each scene's status line). It covers G4's light switch (frame 32) with a 16-frame settle
+  window. `--frames 0` scores all 64 (about 1.3x longer; not tried under the cap).
+- A variant run uses `--out` in its own work dir, so agents do not overwrite each other's `latest.*`. Its cost column shows the
+  base row's cost from the committed `latest.json`.
+- Unknown settings are ignored by the registry, so `--variant` with `temporalAlpha=...&sh.<x>=...` can be safe for every signal,
+  but a misspelt key also does nothing silently: check the variant row differs from `ours` (an identical row means the key
+  was ignored; my first test with `sh.temporalAlpha` was).
+- The gate rows in `scenes.json` for the golden scenes are the old provisional gates; several say FAIL on calm vs best native.
+  That is the baseline, not a tool fault.
+
+## Tune list
+
+- `--fast` frame count (48) and scoring thread count (8): more frames or more rows need more than 10 minutes unless scoring is
+  moved off the critical path further (e.g. score only every second frame for FLIP, already every 4th).
+- Cost rounds / warm-up (50 ms) for NVIDIA: the Mac warm-up may be too short for the GPU clocks to ramp.
+
+## After the blind A/B (2026-12-06, #41)
+
+Dennis answered all 40 pairs (#43). What changed in the tooling:
+
+| number | A/B result | change |
+|---|---|---|
+| calm | boil at stride 8 agreed on 6 of 10, stride 1 on 4, error boil and legacy boil on 8 | the calm gates and the headline column use **error boil** (`calm.<region>.errBoil`) |
+| lag | lag to the row's own settled level agreed on 4 of 10 | **lag to a common bar** (the best settled level in the table), "never" when a row settles above it, plus an **excess** number; `lib/lag.mjs`, tests in `lib/lag.test.mjs`. Agrees on 7 of 10 (5 of 7 decided) |
+| detail | FLIP 10 of 10, PSNR 9 of 10 | none |
+
+- In all 7 lag pairs where he picked a side he picked the lower error level. The clips were cold starts with lags 1 to 6 frames
+  apart, so they mostly tested level, not timing. "Settled error level, tie within 10 %" fits all 10 answers, but it was found
+  after the fact and it is the detail number again, so it is listed in `analyze.mjs` and not used.
+- With the common bar most rows read "never" (they settle more than 10 % above the best row). So the lag gates use the excess,
+  which always has a value. The excess has not been checked against Dennis: the answer key holds no error series. The next
+  pair set should store them.
+- `run.mjs --report-only` now rebuilds lag and gates from `latest.json` (it holds every row's error series), so these
+  changes needed no replay. `latest.*` was rebuilt that way from the 2026-11-29 run.
+- Gates before and after on the fast scorecard: G2 moving calm FAIL to PASS, G2 smooth calm PASS to FAIL (0.0011 against FFX
+  0.0008), G3 lag PASS to FAIL (excess 4.6 against RELAX 0.7; the package default `svgf-auto` has 0.7), G4 lag after light-on
+  PASS (11.1 against 14.1). The gates still score the pinned `ours` row, not the package defaults row.
+- Rebuilt answers for `analyze.mjs` come from the report on #43 (his pick is listed where the headline metric disagreed, and
+  is the headline winner elsewhere); they reproduce every row of that report. The trade-off answers cannot be rebuilt.
+
+### 128-frame captures (T3, the capture half)
+
+`golden.html` takes `pathFrames=N` and the driver `--pathFrames`: the path runs past its registered 64 frames. Poses and events
+are functions of the frame number, so frames 0 to 63 are unchanged (checked: G2 frame 63 guides equal the golden capture's).
+The G2 occluder was clamped at frame 63 inside `scenePose`; the golden kit now keeps it turning. Checked on G2 occluder and G5
+turntable across frames 62 to 65: the reference changes by the same amount per frame before and after 63.
+
+```sh
+RT_CAPTURE_DIR=<dir> tools/gpu-lock.sh "<id> long capture" timeout 600 \
+  node tools/scorecard/calibration/capture-long.mjs --scene=G2 --path=occluder --frames=128 --referenceSpp=2048
+```
+
+On the RTX 3060 laptop a G2 frame takes about 4.7 s at 4096 spp and 1.2 s at 512 spp, so 128 frames need 2048 spp to fit the
+10-minute cap. A 128-frame capture is about 8 GB. Two are kept on the Windows machine, outside the repo
+(`E:/dev/denoiser-cal/captures`): `golden-G2-occluder-128` and `golden-G5-turntable-128`, both at 2048 spp.
+
+### The second pair set (T3, the clip half; 2026-12-07)
+
+`make-pairs.mjs --sources calibration/sources-golden.json` builds the set from golden captures: the two 128-frame ones
+for calm (5 s loops), G3 orbit, and the G4 light-on paths for lag. It runs on Windows now (capture path, junctions,
+ImageMagick when there is no `cwebp`), and one capture's replays per call keep each GPU job under 10 minutes.
+
+- 40 pairs: 10 calm, 10 detail, 10 lag, 10 trade-off. `pairs.json` and `key.json` are in the repo; the sheets (75 MB)
+  are not, they are in the Windows checkout.
+- Lag pairs are scored against the bar the two options share, on the window after the light change. 8 of the 10 are
+  **timing** pairs: settled error levels within 10 % of each other and lags 3 or more frames apart, so the answer is
+  about timing and not about level. The other 2 are **excess** pairs. The key holds each option's error series, so
+  `analyze.mjs` can score the excess against the answers.
+- A clip longer than 63 frames does not fit a WebP's width, so a sheet wraps into bands (`cols` in `pairs.json`).
+- Checked in the review bench: the sheets load and both bands play. Not answered yet.
+
+## Unfinished
+
+- T2: lag metric on G1 without a resolver (reflection bench). `rb-run.mjs` is Mac only (Chrome path, Metal) and its scorer is
+  Python; the model loads from GitHub when there is no three.js checkout, so a Windows port is possible.
+- The second pair set is answered (2026-12-07, 40 of 40). Detail: FLIP and PSNR 8 of 10, 8 of 8 decided: pass. Lag: he
+  could not tell 5 of 10 apart; on the 5 he decided, the common-bar lag and the excess both agree on 4, the old
+  own-level lag on 2, the settled level on 1. Counted over all 10 that is 4 of 10: fail. His "can't tell" pairs have
+  lags 3, 3, 6 and 13 frames apart and one never-settles pair, so the 2-frame tie band is too narrow, and two pairs
+  (lag-01, lag-09) are real misses. Calm: no definition passes; error boil 6 of 10 (6 of 8 decided), boil stride 8
+  5 of 10, still sigma 5 of 5 decided on the static cameras. Trade-off: calmer 4, sharper 4, can't tell 2.
+  Not done: a wider tie band for lag and a calm definition that passes, both to be checked on pairs he has not seen.
+- A cost protocol that works on the throttling laptop (locked clocks need an admin shell; or min-of-N rounds with cooling).
+- `tools/scorecard/regenerate.sh` and the calibration scripts still assume the Mac layout; not touched.

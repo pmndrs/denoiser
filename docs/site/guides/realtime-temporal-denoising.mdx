@@ -204,8 +204,9 @@ Input requirements:
 
 Options (`FfxReflectionDenoiserOptions`): `temporalStabilityFactor` (default 0.7;
 higher is more stable and more ghosting), `roughnessThreshold` (default 1),
-`roughnessIsPerceptual` (default true), `missDistance`, `currentFrameStatistics`
-(default true), `timestamps` (default true).
+`roughnessIsPerceptual` (default true), `missDistance`, `motionVectorScale`
+(default `[-0.5, 0.5]`), `currentFrameStatistics` (default true), `timestamps`
+(default true).
 
 `currentFrameStatistics` fixes a one-frame-off ping-pong in the v1.1.4 host code
 that blends zeroed history at disocclusions (dark speckles) and outputs a
@@ -216,7 +217,7 @@ near-black first frame after a reset. `false` reproduces the SDK exactly.
 
 | FFX concept | what you pass |
 |---|---|
-| motion vector scale (-0.5, 0.5) | motion as an NDC delta, current minus previous |
+| motion vector scale (-0.5, 0.5) | motion as an NDC delta, current minus previous; other conventions set `motionVectorScale` (`[-1, -1]` for uv-space motion, current minus previous) |
 | normals unpack mul/add 1 / 0 | world normals already in [-1, 1] |
 | inverted depth | `camera.reversedDepth` |
 | jitter | ignored: positions are reconstructed from the unjittered projection, and the sub-pixel error is within FFX's tolerances |
@@ -256,7 +257,8 @@ spatial-only result, at the price of about 1 dB PSNR under fast camera motion
 (ghosting on glossy surfaces, conservative disocclusion rejection), and the result
 is biased dark by about 0.04 (tonemapped). That bias is by design: the prefilter and
 resolve both pull toward a luminance-weighted 8x8 average that suppresses
-fireflies, and loosening `temporalStabilityFactor` does not change it. On the first
+fireflies, and loosening `temporalStabilityFactor` does not change it. `preserveEnergy: true`
+turns that suppression off, for surfaces where rare bright samples are the reflection. On the first
 frame after a reset the default scores 19.8 dB and the cut frame 30.4 dB, against
 4.8 dB and 10.1 dB for SDK-exact.
 
@@ -304,5 +306,5 @@ Sizes passed to `configure()` must match the signal and guides. Resize by callin
 `denoiser/three` wraps a `TemporalDenoiser` as a TSL node the way
 `@pmndrs/upscaler`'s `UpscalerNode` wraps the upscaler: `ffxShadows()`,
 `ffxReflections()` and the generic `temporalDenoise()`. The nodes only advance inside
-`renderer.setAnimationLoop`, and with FSR3 jitter enabled they currently show much
-higher residual flicker (open issue). See [three.js & TSL](./three-and-tsl).
+`renderer.setAnimationLoop`. They work under FSR3 jitter as they are: see
+[three.js & TSL](./three-and-tsl#with-fsr3-jitter).

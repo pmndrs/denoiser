@@ -42,7 +42,8 @@
     ],
     "scripts": {
         "build": "rm -rf dist && tsc && rollup --config rollup.config.mjs",
-        "dev": "vite --config dev/vite.config.ts --port 5240 --strictPort --host 127.0.0.1"
+        "dev": "vite --config dev/vite.config.ts --port 5240 --strictPort --host 127.0.0.1",
+        "test": "node test/run.mjs"
     },
     "dependencies": {
         "@pmndrs/denoiser-core": "workspace:*"

@@ -39,27 +39,78 @@ export function makePipeline(device: GPUDevice, label: string, code: string, lay
 
 export type Res = GPUBuffer | GPUTexture | GPUTextureView | GPUSampler;
 
+// Host overhead (track D, D5): the passes bind the same textures every other frame (ping-pong parity), so the
+// default view of each texture and the bind group of each resource list are made once and reused. A texture's
+// default view never changes; a bind group is reused only for the identical layout and resources, in order.
+const views = new WeakMap<GPUTexture, GPUTextureView>();
+/** The texture's default view, created once. */
+export function viewOf(t: GPUTexture): GPUTextureView {
+  let v = views.get(t);
+  if (!v) { v = t.createView(); views.set(t, v); }
+  return v;
+}
+
+/** Bind groups per layout, most recent first; a hit needs the same resources in the same order. */
+const groups = new WeakMap<GPUBindGroupLayout, { res: Res[]; group: GPUBindGroup }[]>();
+/** Entries kept per layout: enough for 2 parities x the dispatches sharing one layout (a-trous iterations, signals). */
+const GROUPS_PER_LAYOUT = 16;
+
 export function makeBindGroup(device: GPUDevice, layout: GPUBindGroupLayout, resources: Res[]): GPUBindGroup {
-  return device.createBindGroup({
+  let list = groups.get(layout);
+  if (!list) { list = []; groups.set(layout, list); }
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (e.res.length === resources.length && e.res.every((r, k) => r === resources[k])) {
+      if (i) { list.splice(i, 1); list.unshift(e); }
+      return e.group;
+    }
+  }
+  const group = device.createBindGroup({
     layout,
     entries: resources.map((r, binding): GPUBindGroupEntry => {
       if (r instanceof GPUBuffer) return { binding, resource: { buffer: r } };
-      if (r instanceof GPUTexture) return { binding, resource: r.createView() };
+      if (r instanceof GPUTexture) return { binding, resource: viewOf(r) };
       return { binding, resource: r };
     }),
   });
+  list.unshift({ res: resources.slice(), group });
+  if (list.length > GROUPS_PER_LAYOUT) list.pop();
+  return group;
 }
 
-/** Records one timed compute pass. */
+/** Shared (untimed) compute pass per command encoder, see beginSharedPass(). */
+const shared = new WeakMap<GPUCommandEncoder, GPUComputePassEncoder>();
+
+/**
+ * Opens one compute pass on `enc` that every untimed runPass() joins until endSharedPass() (D5: one compute pass per
+ * frame instead of one per dispatch). Dispatches in a compute pass run in order, each its own usage scope, so a later
+ * dispatch sees the earlier ones' storage writes exactly as across passes: the output is identical. Returns true when
+ * this call opened the pass (the caller then ends it); false when one is already open or `timed` (per-pass
+ * timestamps need their own passes). Nothing else may be recorded on `enc` while the pass is open.
+ */
+export function beginSharedPass(enc: GPUCommandEncoder, timed: boolean, label?: string): boolean {
+  if (timed || shared.has(enc)) return false;
+  shared.set(enc, enc.beginComputePass(label ? { label } : {}));
+  return true;
+}
+
+/** Ends the shared pass opened by beginSharedPass() (no-op when none is open). */
+export function endSharedPass(enc: GPUCommandEncoder) {
+  shared.get(enc)?.end();
+  shared.delete(enc);
+}
+
+/** Records one compute dispatch: in its own pass (timed when `timer` is set), or in the encoder's shared pass. */
 export function runPass(
   enc: GPUCommandEncoder, timer: PassTimer | undefined, name: string,
   pipeline: GPUComputePipeline, group: GPUBindGroup, x: number, y: number,
 ) {
-  const pass = enc.beginComputePass({ label: name, timestampWrites: timer?.pass(name) });
+  const open = timer ? undefined : shared.get(enc);
+  const pass = open ?? enc.beginComputePass({ label: name, timestampWrites: timer?.pass(name) });
   pass.setPipeline(pipeline);
   pass.setBindGroup(0, group);
   pass.dispatchWorkgroups(x, y);
-  pass.end();
+  if (!open) pass.end();
 }
 
 /** STORAGE_BINDING | TEXTURE_BINDING, read lazily so importing the module works without WebGPU (SSR / Node). */

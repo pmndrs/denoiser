@@ -65,7 +65,7 @@ for (const l of m.lights ?? []) {
   if (l.type === 'sphere' && !(Array.isArray(l.position) && l.radius >= 0)) err(`light ${l.id}: sphere needs position + radius`);
   if (l.type === 'directional' && !(Array.isArray(l.direction) && l.angularRadius >= 0)) err(`light ${l.id}: directional needs direction + angularRadius`);
 }
-if (m.demodulation?.specular && m.demodulation.specular !== 'karis2014-envbrdf-approx') warn(`unknown specular demodulation "${m.demodulation.specular}"`);
+if (m.demodulation?.specular && !['karis2014-envbrdf-approx', 'f0'].includes(m.demodulation.specular)) warn(`unknown specular demodulation "${m.demodulation.specular}"`);
 (m.frames ?? []).forEach((f, i) => {
   if (f.index !== i) err(`frames[${i}].index = ${f.index}`);
   if (i === 0 && !f.reset) err('frame 0 must have reset: true');

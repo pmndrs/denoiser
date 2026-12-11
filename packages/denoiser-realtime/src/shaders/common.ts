@@ -178,6 +178,34 @@ fn relNormalTol(p: vec2i, g: Geo, tol: f32) -> f32 {
 `;
 
 /**
+ * Option `jitterGuides` (issue #51, our design; results/JITTER-NATIVE-BENCH.md): how much the guides disagree inside pixel
+ * p's 3x3 neighbourhood, 0 (one surface) to 1 (several: a silhouette, or geometry finer than a pixel). Under a per-frame
+ * camera jitter the guides of such a pixel change surface from frame to frame, so the plane / normal test of the history
+ * says nothing about a disocclusion there. A neighbour counts as another surface by its distance to p's plane (relative
+ * to the view distance, against the history test's own tolerance) or by its normal. Expects F, geoCur.
+ */
+export const GUIDE_SPREAD_WGSL = /* wgsl */ `
+fn guideSpread(p: vec2i, g: Geo, planeTol: f32, normalTol: f32) -> f32 {
+  let V = unprojectZ(F.projInv, ndcOf(uvOf(p)), -g.z);
+  let nV = normalize((F.view * vec4f(g.n, 0.0)).xyz);
+  let dist = length(V);
+  var s = 0.0;
+  for (var k = 0; k < 9; k++) {
+    if (k == 4) { continue; }
+    let q = p + vec2i(k % 3 - 1, k / 3 - 1);
+    if (!inside(q)) { continue; }
+    let gq = geoTap(geoCur, q);
+    if (gq.z <= 0.0) { s = 1.0; continue; }
+    let Q = unprojectZ(F.projInv, ndcOf(uvOf(q)), -gq.z);
+    let pd = abs(dot(nV, Q - V)) / (planeTol * dist);
+    let nd = (1.0 - dot(g.n, gq.n)) / max(1.0 - normalTol, 1e-3);
+    s = max(s, max(smoothstep(1.0, 2.0, pd), smoothstep(0.5, 1.0, nd)));
+  }
+  return s;
+}
+`;
+
+/**
  * Shared temporal core. Expects in scope: `F: Frame`, `geoPrev:
  * texture_2d<u32>`, `motionTex`, `motionZTex: texture_2d<f32>`, and the tolerances
  * passed as arguments.

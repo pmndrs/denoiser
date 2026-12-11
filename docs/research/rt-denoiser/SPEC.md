@@ -1139,7 +1139,7 @@ but specular −0.27 / −0.15, so per signal) needs the full A/B.
 | feedback | **off** (v0.1; v0: on) | M1 §4 | measured: keep |
 | σ_z, σ_n, σ_l | 1, 128 (diffuse; specular uses the lobe cutoff), 4 | S1 p.5 | — |
 | anti-lag | **`'auto'`** v2 (since 64a1123, review item 2 decided; v0.1–v0.3: `'off'`); `OcclusionDenoiser`'s SVGF inherits it (`'off'` was its default for a day and was reverted, §8.3) | §4.6 | decided |
-| anti-lag v2 (`antiLagVersion` 2, default) | noise floor k: diffuse 2, specular 1 (`antiLagNoiseFloor` −1); `gradientIterations` 4; λ max radius 1 | §4.6 v0.2; M1 §12 | measured |
+| anti-lag v2 (`antiLagVersion` 2, default) | noise floor k: diffuse 8 since 2026-12-01 (was 2; 2 with the SH payload and for AO; results/JITTER-NATIVE-BENCH.md), specular 1 (`antiLagNoiseFloor` −1); `gradientIterations` 4; λ max radius 1 | §4.6 v0.2; M1 §12 | measured |
 | `varianceRampFrames` | 4 (spatial → temporal variance hand-over; also the young-pixel ramps below) | S1 p.5 | diffuse-only 8: a lead (§4.4 v0.5) |
 | `spatialHistoryWeight` (v0.5) | 0 = off | T1 §5.3 | null |
 | `youngNormalPower` (v0.5) | **16** (radiance payload since d168f7e, item 15 decided; `payload: 'sh'` since ebdfea8, T5); 0 for occlusion | T1 §5.1, E-1b §2, R3 §2, T5 §5 | meets rule 9 |

@@ -13,10 +13,10 @@ import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
-import { DebugView } from 'upscaler-src';
-import { reflectionProbes } from '../probes/ReflectionProbesNode';
+import { DebugView } from '@pmndrs/upscaler';
+import { reflectionProbes } from '@pmndrs/reflections/three';
 import { AO, DEFAULT_PRESETS, DIFF, PRESETS, RESOLVE, SPEC, TRACER, VIEWS, type View } from './catalog';
-import { loadFASTNoise } from './ben/index.js';
+import { benAvailable, loadFASTNoise } from './ben-optional';
 import { Pane, defaultPane, materialEnvSpecular, type PaneConfig, type Shared } from './pane';
 import { availableScenes, loadScene, type WorkbenchScene } from './scenes';
 
@@ -72,7 +72,8 @@ async function main() {
     const canvas = document.createElement('canvas');
     canvas.className = 'pane';
     stage.insertBefore(canvas, overlay);
-    const p = PRESETS[DEFAULT_PRESETS[i]];
+    // without Ben's nodes (not in the repository) his default pane shows our coverage input mode instead
+    const p = !benAvailable && PRESETS[DEFAULT_PRESETS[i]].tracer === 'ben' ? PRESETS['Ours: recurrent, coverage input + FSR3'] : PRESETS[DEFAULT_PRESETS[i]];
     panes[name] = new Pane(name, canvas, renderer, defaultPane(p));
   });
   const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.05, 200);
@@ -332,7 +333,6 @@ async function main() {
     f.add(live, 'table', { 'SSR (as configured)': 'ssr', 'planar reflector (exact reference)': 'reflector' }).name('table / flat mirror').onChange(changed);
     const missCtl = f.add(live, 'missZero').name('SSR misses pass hit distance 0').onChange(changed);
     // the guard tells a miss from a hit by hit distance 0, so ticking it ticks that too
-    f.add(live, 'dropoutGuard').name('recurrent: SSR dropout guard').onChange((v: boolean) => { if (v && !live.missZero) { live.missZero = true; missCtl.updateDisplay(); } changed(); });
     f.add(live, 'benTraversal', { 'Hi-Z adaptive (his default)': 'adaptive', 'Hi-Z conservative': 'conservative', 'linear march': 'linear' }).name('Ben tracer traversal');
     const cov = f.addFolder('Ben CoverageDenoiseNode').close();
     cov.add(live, 'covRadius', 0, 3, 0.05).name('SSR radius (texels)');

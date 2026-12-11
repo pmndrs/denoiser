@@ -13,9 +13,9 @@
 // plus shaders/sh.ts for the payload. Per-pass changes: SPEC M7-7 (our design).
 import { Bindings, type PassDef } from './bindings';
 import { FRAME_WGSL, REPROJECT_WGSL } from './common';
-import { SH_CORE_WGSL, SH_PACK64_WGSL, SH_RESOLVE_CORE_WGSL, shEncodeWgsl, type ShEncoding } from './sh';
+import { SH_CORE_WGSL, SH_PACK64_WGSL, SH_RESOLVE_CORE_WGSL, shEncodeWgsl } from './sh';
 import {
-  antilagWgsl, B3, baseBindings, capWgsl, f32s, header, PARAMS_STRUCT, weightsWgsl, type AtrousVariant, type SignalKind,
+  antilagWgsl, B3, baseBindings, capWgsl, DESPIKE_MAX_CUT, f32s, header, PARAMS_STRUCT, weightsWgsl, type AtrousVariant, type SignalKind,
 } from './svgf';
 
 /** How a signal's sample arrives: 'raw' = radiance + direction (encoded on load), 'enc' = an encoded payload texture. */
@@ -138,7 +138,7 @@ fn loadCur${i}(p: vec2i, v: vec3f, rough: f32) -> SH {
 
 // ---- temporal accumulation ------------------------------------------------------
 
-export function temporalPassSh(kinds: SignalKind[], forms: ShInputForm[], enc: ShEncoding): PassDef {
+export function temporalPassSh(kinds: SignalKind[], forms: ShInputForm[]): PassDef {
   const b = new Bindings();
   b.uniform('F', 'Frame');
   kinds.forEach((_, i) => b.uniform(`P${i}`, 'Params'));
@@ -227,7 +227,7 @@ ${PARAMS_STRUCT_SH}
 ${b.wgsl}
 ${REPROJECT_WGSL}
 ${SH_CORE_WGSL}
-${shEncodeWgsl(enc)}
+${shEncodeWgsl()}
 ${VIEW_DIR_WGSL}
 ${kinds.map((k, i) => capWgsl(k, i) + antilagWgsl(i) + shDirWgsl(k, i) + shLoaderWgsl(forms[i], i)).join('\n')}
 
@@ -258,6 +258,94 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
 ${kinds.map((_, i) => perSignal(i)).join('\n')}
+}
+`;
+  return { code, entries: b.entries };
+}
+
+// ---- input spike clamp (option `fireflyClamp`) -----------------------------------
+
+/**
+ * The spike clamp of shaders/svgf.ts `despikePass` for the directional payload (issue #54; our design). Same limit:
+ * mean + k[i] standard deviations, the larger of the temporal estimate (accumulated moments at the reprojected position)
+ * and the spatial one (this frame's 5x5 without the centre). The scalar is the one every SH pass uses (SPEC M7-5): the
+ * luminance of the payload evaluated at the filter's direction of the CENTRE pixel, which is what the moments hold.
+ * A sample over the limit has all six coefficients scaled by limit / luminance, so its direction and colour are kept.
+ * Output: the clamped sample as an encoded payload (rgba32uint), whatever the input form; the gradient and temporal
+ * passes then read it as form 'enc' (a 'raw' input is encoded once here instead of once in each of them).
+ * Not covered: a sample that is dark at the filter's direction but bright elsewhere passes unclamped.
+ */
+export function despikePassSh(kinds: SignalKind[], k: number[], forms: ShInputForm[]): PassDef {
+  const b = new Bindings();
+  b.uniform('F', 'Frame');
+  b.add('geoCur', 'texture_2d<u32>', 'i');
+  b.add('motionTex', 'texture_2d<f32>', 'f');
+  const I = kinds.map((_, i) => i).filter((i) => (k[i] ?? 0) > 0);
+  let detailBound = false;
+  I.forEach((i) => {
+    shLoaderBindings(b, forms[i], i, forms[i] === 'raw' && !detailBound);
+    if (forms[i] === 'raw') detailBound = true;
+    b.add(`accumPrev${i}`, 'texture_2d<u32>', 'i');
+    b.add(`momentsPrev${i}`, 'texture_2d<f32>', 'f');
+    b.add(`dst${i}`, 'texture_storage_2d<rgba32uint, write>', 'rgba32uint');
+  });
+  const code = /* wgsl */ `
+${FRAME_WGSL}
+${b.wgsl}
+${SH_CORE_WGSL}
+${shEncodeWgsl()}
+${VIEW_DIR_WGSL}
+${I.map((i) => shDirWgsl(kinds[i], i) + shLoaderWgsl(forms[i], i)).join('\n')}
+fn lumOk(l: f32) -> f32 { return select(0.0, l, l == l && l < 3.0e38); }
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let p = vec2i(gid.xy);
+  if (!inside(p)) { return; }
+  let g = geoTap(geoCur, p);
+  let sky = g.z <= 0.0;
+  let vC = ${hasSpec(I.map((i) => kinds[i])) ? 'viewDirAt(p, max(g.z, 1e-3))' : 'vec3f(0.0, 0.0, 1.0)'};
+  let mv = textureLoad(motionTex, p, 0).xy;   // NDC delta, current - previous, +y up
+  let q = vec2i(floor((uvOf(p) - vec2f(mv.x, -mv.y) * 0.5) * F.dims));
+  let useHist = !hasFlag(FRAME_RESET) && inside(q);
+  ${I.map((i) => /* wgsl */ `
+  {
+    let cur = loadCur${i}(p, vC, g.rough);
+    if (sky) {
+      textureStore(dst${i}, p, shPack(SH(cur.y, vec4f(cur.c.xy, 0.0, 0.0))));
+    } else {
+      let dC = shDir${i}(g.n, vC, g.rough);
+      let l = lumOk(shLum(cur, dC));
+      var s1 = 0.0;
+      var s2 = 0.0;
+      for (var dy = -2; dy <= 2; dy++) {
+        for (var dx = -2; dx <= 2; dx++) {
+          if (dx == 0 && dy == 0) { continue; }
+          let v = lumOk(shLum(loadCur${i}(clampPix(p + vec2i(dx, dy)), vC, g.rough), dC));
+          s1 += v;
+          s2 += v * v;
+        }
+      }
+      s1 /= 24.0;
+      var lim = s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0));
+      if (useHist) {
+        var m = vec2f(0.0);
+        var hn = 0.0;
+        for (var dy = -1; dy <= 1; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            let t = clampPix(q + vec2i(dx, dy));
+            if (shUnpack(textureLoad(accumPrev${i}, t, 0)).c.z >= 4.0) { m += textureLoad(momentsPrev${i}, t, 0).rg; hn += 1.0; }
+          }
+        }
+        if (hn > 0.0) {
+          m /= hn;
+          lim = max(lim, m.x + ${k[i]!.toFixed(6)} * sqrt(max(m.y - m.x * m.x, 0.0)));
+        }
+      }
+      lim = max(lim, l / ${DESPIKE_MAX_CUT.toFixed(1)});
+      let sc = select(1.0, lim / l, l > lim);
+      textureStore(dst${i}, p, shPack(SH(cur.y * sc, vec4f(cur.c.xy * sc, 0.0, 0.0))));
+    }
+  }`).join('')}
 }
 `;
   return { code, entries: b.entries };
@@ -359,12 +447,11 @@ export function atrousPassSh(kinds: SignalKind[], v: AtrousVariant, resolve: ShR
   if (fused || (anyDetail && !pk)) b.add('detailN', 'texture_2d<f32>', 'f');
   kinds.forEach((_, i) => {
     b.add(`src${i}`, 'texture_2d<u32>', 'i');
-    if (v.writeHist || xv?.youngN?.[i]) b.add(`accumCur${i}`, 'texture_2d<u32>', 'i');
+    if (xv?.youngN?.[i]) b.add(`accumCur${i}`, 'texture_2d<u32>', 'i');
     const outRgb = v.last && resolve[i] === 'fused';
     if (outRgb) b.add(`demod${i}`, 'texture_2d<f32>', 'f');
     const fmt: GPUTextureFormat = outRgb ? 'rgba16float' : v.last ? 'rgba32uint' : pingFmt(p64);
     b.add(`dst${i}`, `texture_storage_2d<${fmt}, write>`, fmt);
-    if (v.writeHist) b.add(`hist${i}`, 'texture_storage_2d<rgba32uint, write>', 'rgba32uint');
   });
   const I = kinds.map((_, i) => i);
   const inner: [number, number][] = [];
@@ -389,8 +476,6 @@ export function atrousPassSh(kinds: SignalKind[], v: AtrousVariant, resolve: ShR
     }
     return `textureStore(dst${i}, p, shPack(shOutputPayload(SH(${y}, vec4f(${c}, 0.0, 0.0)), ev${i}, P${i}.shGuard)));`;
   };
-  const hist = (i: number, y: string, c: string) => v.writeHist
-    ? `textureStore(hist${i}, p, shPack(SH(${y}, vec4f(${c}, shUnpack(textureLoad(accumCur${i}, p, 0)).c.z, 0.0))));` : '';
   // ndqOf: the statement defining the tap's detail normal ndq (packed: from signal 0's raw texel)
   const tap = (x: number, y: number, sample: (i: number) => string, ndqOf = DETAIL_Q) => /* wgsl */ `
   {
@@ -428,7 +513,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (g.z <= 0.0) {
     ${I.map((i) => (v.last
       ? (resolve[i] === 'fused' ? `textureStore(dst${i}, p, vec4f(0.0, 0.0, 0.0, 1.0));` : `textureStore(dst${i}, p, vec4u(0u));`)
-      : `textureStore(dst${i}, p, ${pingStore(p64, `c${i}`)});`) + ' ' + hist(i, `c${i}.y`, `c${i}.c.xy`)).join('\n    ')}
+      : `textureStore(dst${i}, p, ${pingStore(p64, `c${i}`)});`)).join('\n    ')}
     return;
   }
   let vC = ${hasSpec(kinds) ? 'viewDirAt(p, g.z)' : 'vec3f(0.0, 0.0, 1.0)'};${pk ? `
@@ -460,7 +545,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let outC = sumC${i} / sumW${i};
     let outS = sqrt(sumV${i}) / sumW${i};
     ${store(i, 'outY', 'outC', 'outS')}
-    ${hist(i, 'outY', 'outC')}
   }`).join('')}
 }
 `;

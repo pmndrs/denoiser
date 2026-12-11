@@ -1,0 +1,154 @@
+// The option defaults (#59). The defaults are the tuned behaviour of the package; a change to one must be on purpose:
+// update test/defaults.json in the same commit (print the current values with `node test/run.mjs --print-defaults`).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { clampOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
+import { resolveShadowOptions } from '../src/shadow';
+import { despikePassSh } from '../src/shaders/svgf-sh';
+import { stabilizePass, temporalPass } from '../src/shaders/svgf';
+import { resolveRecurrent } from '../src/recurrent';
+import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../src/denoisers';
+
+const current = () => ({ svgf: resolveOptions(), shadow: resolveShadowOptions(), rec: resolveRecurrent() });
+if (process.argv.includes('--print-defaults')) console.log(JSON.stringify(current(), null, 1));
+const want = JSON.parse(readFileSync(new URL('./defaults.json', import.meta.url), 'utf8'));
+
+test('defaults: SVGF, shadows and recurrent match test/defaults.json', () => {
+  const got = JSON.parse(JSON.stringify(current()));
+  for (const k of ['svgf', 'shadow', 'rec'] as const) assert.deepEqual(got[k], want[k], `${k} defaults changed`);
+});
+
+test('svgf: a given option wins and the rest keep their defaults', () => {
+  const d = resolveOptions(), r = resolveOptions({ maxHistory: 32, sigmaLuminance: 2 });
+  assert.equal(r.maxHistory, 32);
+  assert.equal(r.sigmaLuminance, 2);
+  assert.deepEqual({ ...r, maxHistory: d.maxHistory, sigmaLuminance: d.sigmaLuminance }, d);
+});
+
+test('svgf: temporalAlpha follows antiLag unless given', () => {
+  assert.equal(resolveOptions().temporalAlpha, 0.1);
+  assert.equal(resolveOptions({ antiLag: 'off' }).temporalAlpha, 0.2);
+  assert.equal(resolveOptions({ antiLag: 'off', temporalAlpha: 0.05 }).temporalAlpha, 0.05);
+});
+
+test("svgf: payload 'sh' changes the defaults that depend on it", () => {
+  const r = resolveOptions({ payload: 'sh' });
+  assert.equal(r.normalTest, 'center');
+  assert.equal(r.f16Rounding, 'store');
+  assert.equal(r.antiLagChroma, false);
+  assert.equal(resolveOptions({ antiLag: 'off' }).antiLagChroma, false);
+  assert.equal(resolveOptions({ payload: 'sh', normalTest: 'soft' }).normalTest, 'soft');
+});
+
+test('svgf: atrousIterations is a whole number, at least 1', () => {
+  assert.equal(resolveOptions({ atrousIterations: 0 }).atrousIterations, 1);
+  assert.equal(resolveOptions({ atrousIterations: 3.4 }).atrousIterations, 3);
+});
+
+test('svgf: an unknown filter throws', () => {
+  assert.throws(() => resolveOptions({ filter: 'nope' } as never), /unknown filter 'nope'/);
+});
+
+test('per-signal defaults: firefly clamp', () => {
+  const d = resolveOptions();
+  assert.equal(clampOf('diffuse', d), 16);
+  assert.equal(clampOf('specular', d), 0);
+  assert.equal(clampOf('diffuse', resolveOptions({ payload: 'sh' })), 0);
+  assert.equal(clampOf('diffuse', resolveOptions({ fireflyClamp: 0 })), 0);
+  assert.equal(clampOf('specular', resolveOptions({ fireflyClamp: 8 })), 8);
+});
+
+test('firefly clamp for the SH payload: one pass, bindings only for the clamped signals', () => {
+  const both = despikePassSh(['diffuse', 'specular'], [16, 0], ['raw', 'enc']);
+  const names = both.entries.map((e) => e.name);
+  for (const n of ['input0', 'dir0', 'detailN', 'accumPrev0', 'momentsPrev0', 'dst0']) assert.ok(names.includes(n), n);
+  assert.ok(!names.some((n) => n.endsWith('1')), 'the unclamped signal gets no bindings');
+  assert.match(both.code, /16\.000000 \* sqrt/);
+  const enc = despikePassSh(['diffuse'], [8], ['enc']);
+  assert.ok(enc.entries.some((e) => e.name === 'shIn0'));
+  assert.ok(!enc.entries.some((e) => e.name === 'detailN'));
+});
+
+test('jitterGuides: off leaves the passes alone, the anti-lag ring is compiled in only when asked', () => {
+  const g = { alphaScale: 0.3, motion: 1 };
+  const off = temporalPass(['diffuse']);
+  assert.ok(!off.code.includes('spreadTex') && !off.code.includes('antilagFar'));
+  const on = temporalPass(['diffuse'], { guides: g });
+  assert.ok(on.entries.some((e) => e.name === 'spreadTex'));
+  assert.ok(on.code.includes('lam *= 1.0 - js;') && !on.code.includes('antilagFar'));
+  const far = temporalPass(['diffuse'], { guides: { ...g, far: 2 } });
+  assert.match(far.code, /min\(lam, antilagFar0\(p\)\)/);
+  assert.match(far.code, /\* 2, vec2i\(0\)/);
+  const sv = { alpha: [0.1], clip: [1], maxHistory: [32] };
+  assert.ok(!stabilizePass(['diffuse'], sv).code.includes('antilagFar'));
+  assert.ok(stabilizePass(['diffuse'], { ...sv, guides: { ...g, far: 2 } }).code.includes('antilagFar0(p)'));
+  assert.equal(resolveOptions({ jitterGuides: 'auto' }).jitterGuides, 'auto');
+  assert.equal(resolveOptions({ jitterGuidesAntiLag: 3.4 }).jitterGuidesAntiLag, 3);
+});
+
+test('per-signal defaults: robust anti-lag', () => {
+  const d = resolveOptions();
+  assert.equal(robustOnOf('specular', d), true);
+  assert.equal(robustOnOf('diffuse', d), false);
+  assert.equal(robustOnOf('specular', resolveOptions({ antiLag: 'off' })), false);
+  assert.equal(robustOnOf('specular', resolveOptions({ payload: 'sh' })), false);
+  assert.equal(robustOnOf('diffuse', resolveOptions({ antiLagRobust: true })), true);
+  assert.equal(robustOnOf('specular', resolveOptions({ antiLagRobust: false })), false);
+  assert.deepEqual(robustOf('diffuse', d), { temporal: 0.25, persist: 0 });
+  assert.deepEqual(robustOf('specular', d), { temporal: 0, persist: 0.15 });
+  assert.deepEqual(robustOf('specular', resolveOptions({ antiLagTemporalNoise: 0.5, antiLagPersistence: 0.3 })), { temporal: 0.5, persist: 0.3 });
+});
+
+test('per-signal defaults: stabilize', () => {
+  const d = resolveOptions();
+  assert.equal(stabilizeOf('diffuse', d), true);
+  assert.equal(stabilizeOf('specular', d), false);
+  assert.equal(stabilizeOf('diffuse', resolveOptions({ payload: 'sh' })), false);
+  assert.equal(stabilizeOf('diffuse', resolveOptions({ remodulate: true })), false);
+  assert.equal(stabilizeOf('specular', resolveOptions({ stabilize: true })), true);
+  assert.equal(stabilizeOf('diffuse', resolveOptions({ stabilize: false })), false);
+});
+
+test('per-signal defaults: SH resolve and the specular variants', () => {
+  const d = resolveOptions();
+  assert.equal(shResolveOf('diffuse', d), 'none');
+  assert.equal(shResolveOf('specular', d), 'fused');
+  assert.equal(shResolveOf('diffuse', resolveOptions({ resolve: 'fused' })), 'fused');
+  assert.equal(mirrorOn('specular', d), false);
+  assert.equal(mirrorOn('specular', resolveOptions({ specularMinAlpha: 0.1 })), true);
+  assert.equal(mirrorOn('diffuse', resolveOptions({ specularMinAlpha: 0.1 })), false);
+  assert.equal(reflVariant('specular', d), false);
+  assert.equal(reflVariant('specular', resolveOptions({ reflectionHitTest: true })), true);
+  assert.equal(reflVariant('diffuse', resolveOptions({ reflectionHitTest: true })), false);
+});
+
+test('shadows: translucency changes the defaults that depend on it', () => {
+  const d = resolveShadowOptions(), t = resolveShadowOptions({ translucency: true });
+  assert.deepEqual([d.rotationStep, d.stepTest, d.edgeBox], [0, true, true]);
+  assert.deepEqual([t.rotationStep, t.stepTest, t.edgeBox], [0.6180339887, false, false]);
+  assert.equal(resolveShadowOptions({ translucency: true, stepTest: true }).stepTest, true);
+  const c = resolveShadowOptions({ clampSigma: 0.8, clampFloor: 0.1 });
+  assert.deepEqual([c.translucencyClampSigma, c.translucencyClampFloor], [0.8, 0.1]);
+  assert.equal(resolveShadowOptions({ clampSigma: 0.8, translucencyClampSigma: 0.2 }).translucencyClampSigma, 0.2);
+});
+
+test('recurrent: a given option wins and the rest keep their defaults', () => {
+  const d = resolveRecurrent(), r = resolveRecurrent({ maxAccumulatedFrames: 15 });
+  assert.equal(r.maxAccumulatedFrames, 15);
+  assert.deepEqual({ ...r, maxAccumulatedFrames: d.maxAccumulatedFrames }, d);
+});
+
+// The constructors resolve the options before they touch the device, so a bad option fails without a GPU.
+test('constructors: bad options throw before the device is used', () => {
+  const device = new Proxy({}, { get: (_t, k) => { throw new Error(`device.${String(k)} was read`); } }) as unknown as GPUDevice;
+  for (const C of [DiffuseDenoiser, SpecularDenoiser, DiffuseSpecularDenoiser]) {
+    assert.throws(() => new C(device, { filter: 'nope' } as never), /unknown filter 'nope'/, C.name);
+    assert.throws(() => new C(device, { filter: 'recurrent', payload: 'sh' } as never), /needs filter 'svgf'/, C.name);
+    // the coverage input mode (#23): a wrong value, and the SH payload, which has no coverage mode
+    assert.throws(() => new C(device, { input: 'nope' } as never), /unknown input 'nope'/, C.name);
+    assert.throws(() => new C(device, { input: 'coverage', payload: 'sh' } as never), /input 'coverage' needs payload 'radiance'/, C.name);
+  }
+  // per signal on the joint denoiser
+  assert.throws(() => new DiffuseSpecularDenoiser(device, { specular: { input: 'nope' } } as never), /unknown input 'nope'/);
+});

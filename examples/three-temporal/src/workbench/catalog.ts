@@ -1,7 +1,7 @@
 // What the workbench names and explains: the denoisers and resolvers a pane can run, the views, the presets.
 // Pure data (main.ts renders it). The "watch for" lines are things to look at on the bench, not measured results.
 
-export type SpecKind = 'raw' | 'spatial' | 'ffx' | 'svgf' | 'recurrent' | 'combined-svgf' | 'combined-recurrent' | 'coverage';
+export type SpecKind = 'raw' | 'spatial' | 'ffx' | 'svgf' | 'recurrent' | 'svgf-cov' | 'recurrent-cov' | 'combined-svgf' | 'combined-recurrent' | 'coverage';
 export type DiffKind = 'raw' | 'spatial' | 'svgf' | 'recurrent' | 'coverage';
 export type AoKind = 'raw' | 'spatial' | 'svgf' | 'coverage';
 export type Resolve = 'fsr' | 'traa' | 'none';
@@ -31,6 +31,16 @@ export const SPEC: Record<SpecKind, Blurb> = {
     label: 'Realtime recurrent (ours)',
     text: 'denoiser/realtime\'s recurrent filter: pre-blur, surface + virtual-motion history with a fast history for anti-lag, history fix, blur, post-blur, stabilize.',
     watch: 'Our reflection denoiser: virtual motion like FFX, wider spatial support than FFX.',
+  },
+  'svgf-cov': {
+    label: 'Realtime SVGF, coverage input (ours)',
+    text: 'The SVGF filter fed the SSR hits only, with coverage; the probes are composited after it (input: \'coverage\', issue #23).',
+    watch: 'Hit / miss flicker should drop; rough surfaces get the probes\' whole-lobe lookup instead of a probe sample per ray.',
+  },
+  'recurrent-cov': {
+    label: 'Realtime recurrent, coverage input (ours)',
+    text: 'The recurrent filter fed the SSR hits only, with coverage; the probes are composited after it (input: \'coverage\', issue #23).',
+    watch: 'Hit / miss flicker should drop; rough surfaces get the probes\' whole-lobe lookup instead of a probe sample per ray.',
   },
   'combined-svgf': {
     label: 'Realtime diffuse + specular, SVGF (ours)',
@@ -98,6 +108,8 @@ export const PRESETS: Record<string, { spec: SpecKind; diff: DiffKind; resolve: 
   'Ours, joint diffuse + specular + FSR3': { spec: 'combined-recurrent', diff: 'svgf', resolve: 'fsr' },
   'Ours: recurrent / SVGF, no resolver': { spec: 'recurrent', diff: 'svgf', resolve: 'none' },
   'Raw + FSR3': { spec: 'raw', diff: 'raw', aoDenoise: 'raw', resolve: 'fsr' },
+  'Ours: recurrent, coverage input + FSR3': { spec: 'recurrent-cov', diff: 'svgf', resolve: 'fsr' },
+  'Ours: SVGF, coverage input + FSR3': { spec: 'svgf-cov', diff: 'svgf', resolve: 'fsr' },
   'Ben PR #35228: his SSR + coverage denoise + TRAA': { tracer: 'ben', spec: 'coverage', diff: 'coverage', aoDenoise: 'coverage', resolve: 'traa' },
   'Ben PR #35228 + FSR3': { tracer: 'ben', spec: 'coverage', diff: 'coverage', aoDenoise: 'coverage', resolve: 'fsr' },
   'Ours + FSR3, Ben\'s tracer': { tracer: 'ben', spec: 'recurrent', diff: 'svgf', aoDenoise: 'svgf', resolve: 'fsr' },

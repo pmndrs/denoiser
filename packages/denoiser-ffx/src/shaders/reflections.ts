@@ -34,9 +34,12 @@
 //
 // Port notes (deviations from the source):
 // - The fp32 (non-FFX_HALF) paths are ported; LDS holds f32 instead of packed half.
-// - No tile list / indirect dispatch: the classifier that builds FFX's denoiser
-//   tile list belongs to SSSR / hybrid reflections, not the denoiser. Every 8x8
-//   tile is dispatched; the per-pixel roughness gates (IsGlossyReflection /
+// - The tile list is optional: the classifier that builds FFX's denoiser tile list
+//   belongs to SSSR / hybrid reflections, not the denoiser. Without one, every 8x8
+//   tile is dispatched. With one (tiledWgsl), reproject / prefilter / resolve run
+//   indirectly over the listed tiles only, as FFX does; the args may be 2-D (tile
+//   index = wg.y * nwg.x + wg.x, bounded by the tile count). The prepare pass stays
+//   full-screen. The per-pixel roughness gates (IsGlossyReflection /
 //   IsMirrorReflection) are unchanged.
 // - Ray length comes from a separate hit-distance texture instead of radiance.w;
 //   misses (0) map to Params.missDistance (environment ~ at infinity).
@@ -49,6 +52,21 @@
 // - OOB texel fetches at the screen border are clamped (FFX relies on robust
 //   buffer access returning 0).
 // - isnan/isinf are bit tests (WGSL lets compilers assume finite math).
+// - Port addition, off by default (P.sampleFlags = 0 runs the source's math unchanged): sample
+//   affinity in the prefilter's neighbour weights and the temporal resolve's local statistics.
+//   FFX filters one radiance signal with normal / depth / roughness weights only, so a dark
+//   ray-traced hit next to a bright screen-space hit on the same surface blends with it.
+//   Bits: 1 keeps samples of different hit sources apart (SpecularInputs.hitSource: miss / screen /
+//   traced); 2 weights by relative hit distance, exp(-k |t_p - t_q| / (t_p + t_q)); 4 applies them
+//   to the resolve's statistics too (else the prefilter only); 8 lets a miss match any source;
+//   16 keeps FFX's clip box width in the resolve, centred on the centre's own samples.
+// - Port addition, off by default (P.resolveFlags = 0): the temporal resolve's early-out for black
+//   radiance (output 0, history dropped) skipped, so a black sample accumulates like any other.
+// - Port addition, off by default (P.resolveFlags bits 2 and 4, preserveEnergy; issue #28). FFX suppresses
+//   fireflies in two places, and both take light away where rare bright samples are the signal: the 8x8
+//   average weights each sample by exp(-0.3 luminance) (bit 2 makes it a plain mean), and the prefilter
+//   weights every tap by its radiance distance to that average (bit 4 drops that weight; the normal,
+//   depth and variance weights stay).
 
 export const REFLECTION_PARAMS_WGSL = /* wgsl */ `
 struct Params {
@@ -64,6 +82,14 @@ struct Params {
   temporalStabilityFactor: f32,
   roughnessThreshold: f32,
   missDistance: f32,
+  tileCountIndex: u32,  // tiled passes: u32 index of the tile count in tile_count
+  tileListBase: u32,    // tiled passes: u32 index of the first tile in tile_list
+  sampleFlags: u32,    // port addition: sample affinity bits (0 = FFX as is)
+  hitDistanceWeight: f32,
+  resolveFlags: u32,   // port addition: 1 = black samples keep the history (keepHistoryOnBlack); 2 | 4 = preserveEnergy
+  paramsPad0: u32,
+  paramsPad1: u32,
+  paramsPad2: u32,
 };
 @group(0) @binding(0) var<uniform> P: Params;
 
@@ -82,6 +108,25 @@ const DISOCCLUSION_THRESHOLD: f32 = 0.9;
 const REPROJECTION_NORMAL_SIMILARITY_THRESHOLD: f32 = 0.9999;
 const LOCAL_NEIGHBORHOOD_RADIUS: i32 = 4;
 fn samplesForRoughness(r: f32) -> f32 { return 1.0 - exp(-r * 100.0); }
+
+// Port addition (off when P.sampleFlags == 0): how much sample q may stand in for p, from each
+// one's ray length (misses at P.missDistance) and hit source code.
+fn sampleAffinity(pt: f32, ps: f32, qt: f32, qs: f32) -> f32 {
+  var w = 1.0;
+  // bit 3: a miss (code 0) has affinity with any source; only two different hit sources are kept apart
+  if ((P.sampleFlags & 1u) != 0u && abs(ps - qs) > 0.5 && ((P.sampleFlags & 8u) == 0u || (ps > 0.5 && qs > 0.5))) { w = 0.0; }
+  if ((P.sampleFlags & 2u) != 0u) { w *= exp(-P.hitDistanceWeight * abs(pt - qt) / max(pt + qt, 1.0e-6)); }
+  return w;
+}
+fn rayLengthOrMiss(t: f32) -> f32 { return select(t, P.missDistance, t <= 0.0); }
+// Which hit sources a workgroup's 16x16 neighbourhood holds (one bit per code): where it holds one
+// (or, with bit 3, one hit source plus misses) and no hit-distance weight is on, every affinity is
+// 1 and the shaders take FFX's own path.
+fn sourceBit(code: f32) -> u32 { return 1u << min(u32(code), 31u); }
+fn groupNeedsAffinity(mask: u32) -> bool {
+  if ((P.sampleFlags & 2u) != 0u) { return true; }
+  return countOneBits(select(mask, mask & 6u, (P.sampleFlags & 8u) != 0u)) > 1u;
+}
 
 fn isGlossyReflection(roughness: f32) -> bool { return roughness < P.roughnessThreshold; }
 fn isMirrorReflection(roughness: f32) -> bool { return roughness < 0.0001; }
@@ -160,6 +205,29 @@ fn bilinear1(t: texture_2d<f32>, uv: vec2f) -> f32 {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 `;
+
+const FULL_SCREEN_MAIN = '@compute @workgroup_size(8, 8)\n' +
+  'fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id) gdid: vec3u) {';
+
+/**
+ * Tile-list variant of a reproject / prefilter / resolve shader: each 8x8 workgroup
+ * takes one tile from tile_list (FFX packing: the tile's origin in pixels, x | y << 16)
+ * instead of its grid position, as FFX's denoiser passes do. Workgroups past the tile count return before any barrier (the
+ * count comes from a read-only buffer, so the branch is workgroup-uniform).
+ */
+export function tiledWgsl(code: string): string {
+  if (!code.includes(FULL_SCREEN_MAIN)) throw new Error('tiledWgsl: entry point not found');
+  return code.replace(FULL_SCREEN_MAIN, /* wgsl */ `
+@group(1) @binding(0) var<storage, read> tile_list: array<u32>;
+@group(1) @binding(1) var<storage, read> tile_count: array<u32>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nwg: vec3u) {
+  let tile_index = wg.y * nwg.x + wg.x;
+  if (tile_index >= tile_count[P.tileCountIndex]) { return; }
+  let tile = tile_list[P.tileListBase + tile_index];
+  let gdid = vec3u(vec2u(tile & 0xffffu, tile >> 16u) + lid.xy, 0u);`);
+}
 
 /** Prepare: depth -> r32float, normal (unpacked) + roughness -> rgba16float (this frame's copies = next frame's history). */
 export function reflectionPrepareWgsl(depthIsDepthFormat: boolean) {
@@ -435,7 +503,7 @@ fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id)
   }
 
   // Downsample 8x8 -> 1 radiance using groupshared memory
-  var weight = getLuminanceWeight(radiance);
+  var weight = select(getLuminanceWeight(radiance), 1.0, (P.resolveFlags & 2u) != 0u);
   radiance *= weight;
   if (!inb || anyNotFinite3(radiance) || weight > 1.0e3) {
     radiance = vec3f(0.0);
@@ -474,10 +542,14 @@ ${REFLECTION_PARAMS_WGSL}
 @group(0) @binding(6) var s_linear: sampler;
 @group(0) @binding(7) var o_radiance: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var o_variance: texture_storage_2d<r32float, write>;
+@group(0) @binding(9) var t_raylength: texture_2d<f32>;
+@group(0) @binding(10) var t_hit_source: texture_2d<f32>;
 
 struct NS { radiance: vec3f, variance: f32, normal: vec3f, depth: f32 };
 var<workgroup> wg_rv: array<array<vec4f, 16>, 16>;  // radiance, variance
 var<workgroup> wg_nd: array<array<vec4f, 16>, 16>;  // normal, linear depth
+var<workgroup> wg_ts: array<array<vec2f, 16>, 16>;  // ray length, hit source (port addition)
+var<workgroup> wg_source_mask: atomic<u32>;          // port addition (sourceBit)
 
 fn loadNS(idx: vec2i) -> NS {
   let a = wg_rv[idx.y][idx.x];
@@ -498,12 +570,20 @@ fn initializeGroupSharedMemory(did_in: vec2i, gtid: vec2i) {
     let depth = getLinearDepth(uv, textureLoad(t_depth, p, 0).x);
     wg_rv[q.y][q.x] = vec4f(radiance, variance);
     wg_nd[q.y][q.x] = vec4f(normal, depth);
+    if (P.sampleFlags != 0u) {
+      let code = floor(textureLoad(t_hit_source, p, 0).r + 0.5);
+      var t = 0.0;
+      if ((P.sampleFlags & 2u) != 0u) { t = rayLengthOrMiss(textureLoad(t_raylength, p, 0).r); }
+      wg_ts[q.y][q.x] = vec2f(t, code);
+      atomicOr(&wg_source_mask, sourceBit(code));
+    }
   }
 }
 
 fn edgeStoppingNormalWeight(np: vec3f, nq: vec3f) -> f32 { return pow(max(dot(np, nq), 0.0), PREFILTER_NORMAL_SIGMA); }
 fn edgeStoppingDepthWeight(cd: f32, nd: f32) -> f32 { return exp(-abs(cd - nd) * cd * PREFILTER_DEPTH_SIGMA); }
 fn radianceWeight(cr: vec3f, nr: vec3f, variance: f32) -> f32 {
+  if ((P.resolveFlags & 4u) != 0u) { return 1.0; }
   return max(exp(-(RADIANCE_WEIGHT_BIAS + variance * RADIANCE_WEIGHT_VARIANCE_K) * length(cr - nr)), 1.0e-2);
 }
 
@@ -518,8 +598,13 @@ fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id)
   let inb = all(gdid.xy < P.renderSize);
   let pd = clampPx(did);
   let center_roughness = toLinearRoughness(textureLoad(t_normrough, pd, 0).w);
+  if (P.sampleFlags != 0u) {
+    if (all(lid.xy == vec2u(0u))) { atomicStore(&wg_source_mask, 0u); }
+    workgroupBarrier();
+  }
   initializeGroupSharedMemory(did, gtid);
   workgroupBarrier();
+  let affine = P.sampleFlags != 0u && groupNeedsAffinity(atomicLoad(&wg_source_mask));
   gtid += 4;
   let center = loadNS(gtid);
   var resolved_radiance = center.radiance;
@@ -540,6 +625,12 @@ fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id)
       w *= edgeStoppingDepthWeight(center.depth, nb.depth);
       w *= radianceWeight(avg_radiance, nb.radiance, center.variance);
       w *= variance_weight;
+      if (affine) {
+        let ct = wg_ts[gtid.y][gtid.x];
+        let nq = gtid + SAMPLE_OFFSETS[i];
+        let nt = wg_ts[nq.y][nq.x];
+        w *= sampleAffinity(ct.x, ct.y, nt.x, nt.y);
+      }
       accumulated_weight += w;
       accumulated_radiance += w * nb.radiance;
       accumulated_variance += w * w * nb.variance;
@@ -565,9 +656,13 @@ ${REFLECTION_PARAMS_WGSL}
 @group(0) @binding(7) var s_linear: sampler;
 @group(0) @binding(8) var o_radiance: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(9) var o_variance: texture_storage_2d<r32float, write>;
+@group(0) @binding(10) var t_raylength: texture_2d<f32>;
+@group(0) @binding(11) var t_hit_source: texture_2d<f32>;
 
 const RADIANCE_THRESHOLD: f32 = 0.0001;
 var<workgroup> wg_radiance: array<array<vec3f, 16>, 16>;
+var<workgroup> wg_ts: array<array<vec2f, 16>, 16>;  // ray length, hit source (port addition)
+var<workgroup> wg_source_mask: atomic<u32>;          // port addition (sourceBit)
 
 fn initializeGroupSharedMemory(did_in: vec2i, gtid: vec2i) {
   let did = did_in - 4;
@@ -575,6 +670,14 @@ fn initializeGroupSharedMemory(did_in: vec2i, gtid: vec2i) {
   for (var i = 0; i < 4; i++) {
     let q = gtid + offs[i];
     wg_radiance[q.y][q.x] = textureLoad(t_radiance, clampPx(did + offs[i]), 0).xyz;
+    if ((P.sampleFlags & 4u) != 0u) {
+      let p = clampPx(did + offs[i]);
+      let code = floor(textureLoad(t_hit_source, p, 0).r + 0.5);
+      var t = 0.0;
+      if ((P.sampleFlags & 2u) != 0u) { t = rayLengthOrMiss(textureLoad(t_raylength, p, 0).r); }
+      wg_ts[q.y][q.x] = vec2f(t, code);
+      atomicOr(&wg_source_mask, sourceBit(code));
+    }
   }
 }
 
@@ -598,6 +701,40 @@ fn estimateLocalNeighborhoodInGroup(gtid: vec2i) -> Moments {
   return m;
 }
 
+// Port addition: the same moments over the neighbours whose samples have affinity with the centre
+// (sampleAffinity), and over all of them (FFX's) in the same loop. mixed = some neighbour was
+// weighted down (the 8x8 average then mixes sources).
+struct AffineMoments { m: Moments, full: Moments, mixed: bool };
+fn estimateAffineNeighborhoodInGroup(gtid: vec2i) -> AffineMoments {
+  var m = Moments(vec3f(0.0), vec3f(0.0));
+  var f = Moments(vec3f(0.0), vec3f(0.0));
+  var acc = 0.0;
+  var full = 0.0;
+  let c = wg_ts[gtid.y][gtid.x];
+  for (var j = -LOCAL_NEIGHBORHOOD_RADIUS; j <= LOCAL_NEIGHBORHOOD_RADIUS; j++) {
+    for (var i = -LOCAL_NEIGHBORHOOD_RADIUS; i <= LOCAL_NEIGHBORHOOD_RADIUS; i++) {
+      let q = gtid + vec2i(i, j);
+      let radiance = wg_radiance[q.y][q.x];
+      let t = wg_ts[q.y][q.x];
+      let k = localNeighborhoodKernelWeight(f32(i)) * localNeighborhoodKernelWeight(f32(j));
+      let w = k * sampleAffinity(c.x, c.y, t.x, t.y);
+      full += k;
+      f.mean += radiance * k;
+      f.variance += radiance * radiance * k;
+      acc += w;
+      m.mean += radiance * w;
+      m.variance += radiance * radiance * w;
+    }
+  }
+  m.mean /= acc; // the centre has affinity 1 with itself, so acc > 0
+  m.variance /= acc;
+  m.variance = abs(m.variance - m.mean * m.mean);
+  f.mean /= full;
+  f.variance /= full;
+  f.variance = abs(f.variance - f.mean * f.mean);
+  return AffineMoments(m, f, acc < 0.999 * full);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id) gdid: vec3u) {
   let did = vec2i(gdid.xy);
@@ -605,11 +742,19 @@ fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id)
   let inb = all(gdid.xy < P.renderSize);
   let pd = clampPx(did);
   let history_clip_weight = P.temporalStabilityFactor;
+  if ((P.sampleFlags & 4u) != 0u) {
+    if (all(lid.xy == vec2u(0u))) { atomicStore(&wg_source_mask, 0u); }
+    workgroupBarrier();
+  }
   initializeGroupSharedMemory(did, gtid);
   workgroupBarrier();
+  let affine = (P.sampleFlags & 4u) != 0u && groupNeedsAffinity(atomicLoad(&wg_source_mask));
   gtid += 4;
   let radiance = wg_radiance[gtid.y][gtid.x];
-  if (radiance.x + radiance.y + radiance.z < RADIANCE_THRESHOLD) {
+  // Port addition (P.resolveFlags bit 1, off by default): FFX writes 0 (output and next frame's history)
+  // wherever this frame's prefiltered radiance is black. Where black is a sample (a dark environment, a
+  // sparse glossy reflection whose rays all missed this frame), that erases the history: keep going instead.
+  if (radiance.x + radiance.y + radiance.z < RADIANCE_THRESHOLD && (P.resolveFlags & 1u) == 0u) {
     if (inb) {
       textureStore(o_radiance, did, vec4f(0.0));
       textureStore(o_variance, did, vec4f(0.0));
@@ -622,9 +767,25 @@ fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(global_invocation_id)
   if (isGlossyReflection(roughness)) {
     let num_samples = textureLoad(t_sample_count, pd, 0).x;
     let uv8 = (vec2f(did) + 0.5) / vec2f(roundUp8(P.renderSize));
-    let avg_radiance = textureSampleLevel(t_avg_radiance, s_linear, uv8, 0.0).xyz;
+    var avg_radiance = textureSampleLevel(t_avg_radiance, s_linear, uv8, 0.0).xyz;
     let old_signal = textureLoad(t_reprojected, pd, 0).xyz;
-    var ln = estimateLocalNeighborhoodInGroup(gtid);
+    var ln: Moments;
+    if (!affine) {
+      ln = estimateLocalNeighborhoodInGroup(gtid);
+    } else {
+      // port addition: statistics of the centre's own samples; where the 8x8 average mixes in
+      // other ones, their local mean stands in for it
+      let a = estimateAffineNeighborhoodInGroup(gtid);
+      ln = a.m;
+      if (a.mixed) {
+        if ((P.sampleFlags & 16u) != 0u) {
+          // bit 4: centre the boxes on the centre's own samples, but keep FFX's box width
+          let w = sqrt(a.full.variance) + length(a.full.mean - avg_radiance);
+          ln = Moments(a.m.mean, w * w);
+        }
+        avg_radiance = a.m.mean;
+      }
+    }
     // Clip history based on the current local statistics
     let color_std = (sqrt(ln.variance) + length(ln.mean - avg_radiance)) * history_clip_weight * 1.4;
     ln.mean = mix(ln.mean, avg_radiance, vec3f(0.2));

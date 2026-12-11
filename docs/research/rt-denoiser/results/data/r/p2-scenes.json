@@ -1,0 +1,88 @@
+{
+ "_about": "Track R phase 2: the fast golden scenes scored on their specular signal only (scenes.json has specular on G2 / G5 only). rows: raw, ours = svgf-auto (the package defaults; the main scorecard's ours row is the pinned svgf id, antiLag off), ffx. Variants come with --rows-file. No gates, no native rows.",
+ "captureTimingScene": "synthetic-plane-1080p",
+ "native": {},
+ "cost": [],
+ "nativeCost": {
+  "ours:gi": "nrd-reblur",
+  "ours:visibility": "nrd-sigma"
+ },
+ "rows": {
+  "raw": {
+   "kind": "baseline",
+   "label": "raw 1-ray input"
+  },
+  "ours": {
+   "kind": "ours",
+   "label": "ours: svgf-auto (package defaults)",
+   "denoiser": {
+    "specular": "svgf-auto"
+   }
+  },
+  "ffx": {
+   "kind": "ffx",
+   "label": "FFX (MIT port)",
+   "denoiser": {
+    "specular": "ffx-reflections"
+   }
+  }
+ },
+ "scenes": [
+  {
+   "id": "G2-golden-occluder-spec",
+   "golden": "G2",
+   "status": "golden capture (T0-scenes, 4096 spp): knot over a floor, moving occluder",
+   "title": "G2 occluder: specular",
+   "capture": "golden-G2-occluder",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "specular"
+   ],
+   "gates": []
+  },
+  {
+   "id": "G3-golden-orbit-spec",
+   "golden": "G3",
+   "status": "golden capture (T0-scenes, 4096 spp): Sponza orbit",
+   "title": "G3 Sponza orbit: specular",
+   "capture": "golden-G3-orbit",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "specular"
+   ],
+   "gates": []
+  },
+  {
+   "id": "G4-golden-pan-light-on-spec",
+   "golden": "G4",
+   "status": "golden capture (T0-scenes, 4096 spp, fixed reference seeds): Bistro pan, lantern switches on at frame 32",
+   "title": "G4 Bistro pan + light switching on: specular",
+   "capture": "golden-G4-pan-light-on",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "specular"
+   ],
+   "gates": []
+  },
+  {
+   "id": "G5-golden-turntable-spec",
+   "golden": "G5",
+   "status": "golden capture (T0-scenes, 4096 spp): turntable, thin and glossy detail",
+   "title": "G5 turntable: specular",
+   "capture": "golden-G5-turntable",
+   "tonemap": "aces",
+   "native": null,
+   "fast": true,
+   "signals": [
+    "specular"
+   ],
+   "gates": []
+  }
+ ]
+}

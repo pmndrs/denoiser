@@ -13,7 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { color, screenUV } from 'three/tsl';
-import { ReflectionProbe, ReflectionProbes } from '../probes/ReflectionProbes';
+import { ReflectionProbe, ReflectionProbes } from '@pmndrs/reflections/three';
 
 export interface WorkbenchScene {
   scene: THREE.Scene;
@@ -136,6 +136,7 @@ function twoRooms(): WorkbenchScene {
   const ball = add(new THREE.Mesh(new THREE.SphereGeometry(0.54, 48, 32), std(0xffffff, 0, 1)));
 
   const probes = new ReflectionProbes();
+  probes.lodMapping = 'r187'; probes.distanceRoughness = false; // the local copies' behaviour (as reflections-rooms.ts)
   for (const s of [
     { p: [-4, 2.5, 0], influence: [8.4, 5.4, 8.4], projection: [8, 5, 8] },
     { p: [4, 2.5, 0], influence: [8.4, 5.4, 8.4], projection: [8, 5, 8] },
@@ -195,6 +196,7 @@ async function benSSRExample(renderer: THREE.WebGPURenderer): Promise<WorkbenchS
   floor.position.y = -0.8;
   scene.add(floor);
   const probes = new ReflectionProbes();
+  probes.lodMapping = 'r187'; probes.distanceRoughness = false; // the local copies' behaviour (as reflections-rooms.ts)
   scene.add(probes);
   return {
     scene, probes, dynamic: [], lights: [], size: 4, fov: 35,
@@ -240,6 +242,7 @@ async function model(name: string): Promise<WorkbenchScene> {
 
   // a row of probes along the longest horizontal axis, one per roughly cubic slice
   const probes = new ReflectionProbes();
+  probes.lodMapping = 'r187'; probes.distanceRoughness = false; // the local copies' behaviour (as reflections-rooms.ts)
   const axis = size.x >= size.z ? 'x' : 'z';
   const across = axis === 'x' ? size.z : size.x;
   const count = Math.max(1, Math.min(6, Math.round(size[axis] / Math.max(across, size.y))));

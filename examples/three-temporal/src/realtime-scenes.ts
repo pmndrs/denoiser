@@ -35,6 +35,7 @@ import { type N, blueNoise, AccumulateNode, readTexture, nonFiniteCount } from '
 import { loadAsset } from './realtime/assets';
 import { SCENES, assetScene, pathOf, makeSkyEnvironment } from './realtime/scenes';
 import { assetRays } from './realtime/rays';
+import { shOptionsFromUrl } from './realtime/sh-options';
 import { CaptureWriter } from '../../../tools/rt-capture/src/writer';
 
 const AO_A = 1, AO_B = 0.05; // OcclusionDenoiser's default hit-distance curve: h / (h + a + b * depth)
@@ -58,9 +59,8 @@ type ShPreset = keyof typeof SH_PRESETS;
 
 export async function main(log: (m: string) => void) {
   const q = new URLSearchParams(location.search);
-  // &sh.<option>=<value>: ShadowDenoiser options (numbers / true / false / strings), as on realtime-shadows.html
-  const shOptions: Record<string, unknown> = {};
-  for (const [k, v] of q) if (k.startsWith('sh.')) shOptions[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+  // &sh.<option>=<value>: ShadowDenoiser options (numbers / true / false / strings), as on realtime-shadows.html; unknown keys warn
+  const shOptions = shOptionsFromUrl(q);
   const W = Number(q.get('w') ?? 960), H = Number(q.get('h') ?? 540);
   const manual = q.has('manual');
   const sceneId = assetScene(q.get('scene'));

@@ -32,6 +32,7 @@ import {
   AccumulateNode, readTexture, nonFiniteCount,
 } from './realtime/scene';
 import { PATH_FRAMES, pathName, scenePose } from './realtime/path';
+import { shOptionsFromUrl } from './realtime/sh-options';
 
 // ?scene=sponza|bistro: the third-party scenes live on realtime-gi.html (src/realtime-scenes.ts), shadow view
 if (new URLSearchParams(location.search).get('scene')?.match(/^(sponza|bistro)$/)) location.replace(`realtime-gi.html${location.search}&signal=shadow`);
@@ -43,19 +44,22 @@ const manual = q.has('manual');
 const sampler = q.get('sampler') === 'white' ? 'white' : 'blue';
 // scripted path (src/realtime/path.ts): orbit (knot frozen), knot-static / knot-orbit (knot rotating)
 const pathMode = pathName(q.get('path'));
-// &sh.<option>=<value>: ShadowDenoiser options (numbers / true / false / strings), for experiments
-const shOptions: Record<string, unknown> = {};
-for (const [k, v] of q) if (k.startsWith('sh.')) shOptions[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+// &sh.<option>=<value>: ShadowDenoiser options (numbers / true / false / strings), for experiments; unknown keys warn
+const shOptions = shOptionsFromUrl(q);
 
 type View = 'split' | 'ffx' | 'ours' | 'noisy' | 'ref';
 type Show = 'lit' | 'mask';
-/** Shadow option presets for reviewing the open shadow decisions live (Shadow options buttons, keys 1-5; ?shp=<key>). */
+/** Shadow option presets for reviewing the open shadow decisions live (Shadow options buttons, keys 1-9; ?shp=<key>). */
 const SH_PRESETS = {
   shipped: { label: 'shipped (q21 flip in)', opts: {} },
   q23: { label: 'q23: stepTest + edgeBox + rotationStep 0', opts: { stepTest: true, edgeBox: true, rotationStep: 0 } },
   q24: { label: 'q24: terminatorAnalytic + horizonSnap', opts: { terminatorAnalytic: true, horizonSnap: true } },
   all: { label: 'q23 + q24 + floorE 0.05 (q29)', opts: { stepTest: true, edgeBox: true, rotationStep: 0, terminatorAnalytic: true, horizonSnap: true, floorE: 0.05 } },
   light: { label: 'q30: lightMotion 1 (moving lights)', opts: { lightMotion: 1 } },
+  sig: { label: 'antiLagSignificance 1 (fewer pops)', opts: { antiLagSignificance: 1 } },
+  box: { label: 'stabilizeBoxSigma 1 (noise-scaled stabilizer box)', opts: { stabilizeBoxSigma: 1 } },
+  p2: { label: 'phase 2: antiLagSignificance 1 + stabilizeBoxSigma 1', opts: { antiLagSignificance: 1, stabilizeBoxSigma: 1 } },
+  p3: { label: 'phase 3 candidate: antiLagSignificance 3 + stabilizeBoxSigma 1', opts: { antiLagSignificance: 3, stabilizeBoxSigma: 1 } },
 } as const;
 type ShPreset = keyof typeof SH_PRESETS;
 const VIEW_LABEL: Record<View, string> = {
@@ -338,7 +342,7 @@ async function main() {
   document.querySelector('#seg-view')?.closest('.dn-group')?.insertAdjacentHTML('afterend', `
     <div class="dn-group"><span class="dn-label">Shadow options (ours)</span><div class="dn-row">
       <div class="dn-seg" id="seg-shp">${(Object.keys(SH_PRESETS) as ShPreset[]).map((k, i) => `<button data-v="${k}" aria-pressed="false" title="key ${i + 1}">${i + 1} ${SH_PRESETS[k].label}</button>`).join('')}</div>
-      <span class="hint">keys 1-5</span></div></div>
+      <span class="hint">keys 1-${Object.keys(SH_PRESETS).length}</span></div></div>
     <div class="dn-group"><span class="dn-label">Split left side</span><div class="dn-row">
       <div class="dn-seg" id="seg-shleft"><button data-v="ffx" aria-pressed="false">FFX</button><button data-v="shipped" aria-pressed="false">ours, shipped</button></div>
       <span class="hint">key L; "ours, shipped" A/Bs the selected preset against today's default</span></div></div>`);

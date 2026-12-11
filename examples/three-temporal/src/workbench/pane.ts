@@ -24,13 +24,13 @@ import {
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
-import { DebugView, upscale } from 'upscaler-src';
+import { DebugView, upscale } from '@pmndrs/upscaler';
 import { ffxReflections, realtimeDiffuse, realtimeDiffuseSpecular, realtimeSpecular } from 'denoiser/three';
-import { sampleReflectionProbes } from '../probes/ReflectionProbesNode';
-import { clampSample, ggxLobeSample, pixelSeed } from '../reflections/common';
+import { sampleReflectionProbes } from '@pmndrs/reflections/three';
+import { clampSample, ggxLobeSample, pixelSeed } from '@pmndrs/reflections/three';
 import type { WorkbenchScene } from './scenes';
 import { paneVelocity } from './velocity';
-import { ENV_RAY_LENGTH, benSSR, benTRAA, coverageDenoise, fastNoise, hiZ, resolveSSRHitDistance } from './ben/index.js';
+import { ENV_RAY_LENGTH, benSSR, benTRAA, coverageDenoise, fastNoise, hiZ, resolveSSRHitDistance } from './ben-optional';
 import type { AoKind, DiffKind, Resolve, SpecKind, Tracer, View } from './catalog';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -54,11 +54,9 @@ export interface PaneConfig {
   ssgiRotate: boolean;
   rcasDenoise: boolean;
   fsrDebug: number;
-  /** Our recurrent specular filter's dropoutGuard option (hit / far-fill flicker on low-roughness surfaces). */
-  dropoutGuard: boolean;
   /**
    * Hit distance the probe / environment fills pass to the denoisers: false = 100 (a far hit, as reflections-rooms),
-   * true = 0 (denoiser-realtime's miss convention, which dropoutGuard needs to tell a miss from a hit).
+   * true = 0 (denoiser-realtime's miss convention).
    * Ben's tracer: a pixel counts as a miss below coverage 0.5.
    */
   missZero: boolean;
@@ -81,7 +79,7 @@ export interface PaneConfig {
 
 export const defaultPane = (o: Partial<PaneConfig> = {}): PaneConfig => ({
   tracer: 'three', spec: 'recurrent', diff: 'svgf', aoDenoise: 'svgf', resolve: 'fsr', ratio: 1.5, jitter: true, jitterAware: true,
-  ssgiRotate: true, rcasDenoise: true, fsrDebug: DebugView.None, covRadius: 3, covGiRadius: 1.5, covMaxFrames: 16, benTraversal: 'adaptive', dropoutGuard: false, missZero: false, table: 'ssr', ...o,
+  ssgiRotate: true, rcasDenoise: true, fsrDebug: DebugView.None, covRadius: 3, covGiRadius: 1.5, covMaxFrames: 16, benTraversal: 'adaptive', missZero: false, table: 'ssr', ...o,
 });
 
 /** Settings every pane shares (uniforms, so changing them rebuilds nothing). */
@@ -217,6 +215,7 @@ export class Pane {
     //   hit distance (ENV_RAY_LENGTH for a miss) separately. `covWeighted`: rgb already carries the BRDF (three's
     //   tracer, coverage 1 where traced) or not (Ben's tracer: incoming radiance, the BRDF is applied after denoising)
     let ssrNode: N, specIn: N, covIn: N, covHit: N, covWeighted: boolean;
+    let hitsIn: N = null; // three's tracer: the SSR hits alone (rgb x BRDF, 0 on a miss; a = 1 on a hit), for our coverage input mode
     let hiZNode: N = null;
     const sky = () => surface().sky.greaterThan(0.5);
     if (cfg.tracer === 'three') {
@@ -242,6 +241,14 @@ export class Pane {
       })());
       covWeighted = true;
       covIn = R(vec4(specIn.rgb, traced().select(float(1), float(0))));
+      if (cfg.spec === 'svgf-cov' || cfg.spec === 'recurrent-cov') {
+        hitsIn = R(Fn(() => {
+          const o = vec4(0).toVar();
+          if (!sh.ssr) return o;
+          If(traced().and(ssrNode.a.greaterThan(0)).and(ssrNode.a.lessThan(1e3)), () => { o.assign(vec4(ssrNode.rgb, 1)); });
+          return o;
+        })());
+      }
       const ssrTex = ssrNode.getTextureNode();
       covHit = sample((u: N) => {
         const a = ssrTex.sample(u).a;
@@ -323,9 +330,23 @@ export class Pane {
         case 'ffx': specOut = mine(ffxReflections(specIn, { ...guides, roughness: nTex.a, denoiser: timestamps as N })); break;
         case 'svgf': case 'recurrent':
           specOut = mine(realtimeSpecular(specIn, { ...guides, roughness: nTex.a, denoiser: {
-            filter: cfg.spec, ...timestamps, ...(cfg.spec === 'recurrent' && cfg.dropoutGuard ? { dropoutGuard: true } : {}), ...cfg.specExtra,
+            filter: cfg.spec, ...timestamps, ...cfg.specExtra,
           } as N })); break;
         case 'coverage': ben.spec = coverage(covIn, covHit, nTex); covOut = ben.spec.getTextureNode(); break;
+        // our filters with the coverage input mode (issue #23): radiance over the rays that hit, coverage and hit
+        // distance (0 = miss) in; the probes are composited after it, as for Ben's node below
+        case 'svgf-cov': case 'recurrent-cov': {
+          const rad = hitsIn ?? covIn;
+          const hd = R(Fn(() => {
+            const d = covHit.sample(uv());
+            return vec4(rad.a.greaterThan(0).and(d.lessThan(1e3)).select(d, float(0)), 0, 0, 1);
+          })());
+          const n = mine(realtimeSpecular(rad, { ...guides, roughness: nTex.a, hitDistance: hd, denoiser: {
+            filter: cfg.spec === 'svgf-cov' ? 'svgf' : 'recurrent', input: 'coverage', ...timestamps, ...cfg.specExtra,
+          } as N })) as N;
+          covOut = vec4(n.rgb, n.coverage);
+          break;
+        }
       }
       switch (cfg.diff) {
         case 'spatial': giOut = denoise(giIn, depth, viewNormal, cam); break;

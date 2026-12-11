@@ -12,6 +12,9 @@
 //   node run-realtime.mjs bench --page=realtime-gi --signal=specular --view=ours|other   (joint / FFX reflections)
 //        one denoiser per page load, per-pass ms (median / min of 120 frames)
 //   node run-realtime.mjs smoke --page=shadows.html     load any page, report errors only
+//   node run-realtime.mjs chain [--query=signal=reflections] [--phase=shots|still|moving] [--speed=1] [--t0=0]
+//        chain.html (signal -> denoiser -> @pmndrs/upscaler): screenshots of every view, or its scores against the
+//        display-resolution reference (results/UPSCALE-CHAIN.md); one phase per call keeps a call short
 //   node run-realtime.mjs review [--port=5262] [--scenes=corner,sponza]
 //        review.html (the review bench; serve it with `yarn review`, port 5262): per scene one page load; screenshots
 //        of every signal and view, options toggled on side B (incl. filter switches and the SH payload) with side A's
@@ -260,6 +263,29 @@ async function runBench(cdp) {
   for (const [k, m] of Object.entries(c)) if (Object.keys(m).length) console.log(`  ${k}: ${Object.entries(m).map(([p, s]) => `${p} ${s.median.toFixed(3)} (min ${s.min.toFixed(3)})`).join(', ')}`);
 }
 
+// chain.html: one phase per call. shots: every view after 48 frames, paused. still / moving: __t.still() / __t.moving().
+async function runChain(cdp) {
+  const T = makeT(cdp);
+  const info = await T('window.__t.info');
+  const phase = opt('phase', 'shots'), t0 = Number(opt('t0', 0));
+  results.data.info = info;
+  if (phase === 'shots') {
+    await T(`window.__t.setModes({ moving: false, t: ${t0} })`);
+    for (const v of [...info.views, 'ref']) {
+      await T(`window.__t.setModes({ view: '${v}' })`);
+      await T(`window.__t.step(${v === 'ref' ? 260 : 48})`);
+      savePng(`chain-${info.signal}-${v}.png`, await T('window.__t.capture()'));
+    }
+    return;
+  }
+  const r = phase === 'still'
+    ? await T(`window.__t.still({ t0: ${t0} })`)
+    : await T(`window.__t.moving({ t0: ${t0}, speed: ${Number(opt('speed', 1))} })`);
+  results.data[phase] = r;
+  console.log(`  ${info.signal} ${phase}${phase === 'moving' ? ` x${r.speed}` : ''}, mask ${(100 * r.maskShare).toFixed(1)} % of the frame`);
+  for (const [v, row] of Object.entries(r.rows)) console.log(`  ${v.padEnd(6)} ${JSON.stringify(row)}`);
+}
+
 // Screenshots along the scripted path (?path=orbit): the page starts at path frame 0 and advances one
 // path frame per rendered frame, so after k steps it shows path frame k.
 async function runPathShots(cdp) {
@@ -315,6 +341,20 @@ async function runReview(cdp, sceneName) {
   }
   // a decision preset: the q23 / q29 flip tests (A = without, B = with) must show a difference in the shadow signal
   await T('window.__t.setOption("B", "gi.payload", undefined)');
+  // #23: the coverage input on side B's specular (the joint denoiser), with each filter
+  for (const f of ['svgf', 'recurrent']) {
+    await T(`window.__t.setOption('B', 'gi.filter', '${f}')`);
+    await T('window.__t.setOption("B", "gi.input", "coverage")');
+    await T('window.__t.setModes({ signal: "specular", view: "split", moving: true })');
+    await T('window.__t.step(24)');
+    const diff = await T('window.__t.abDifference()');
+    const fin = await T('window.__t.finiteCheck()');
+    results.data[`${sceneName}-coverage-${f}`] = { meanAbsDiff: diff };
+    check(`${sceneName}: coverage input (${f}) is finite and differs from side A`, diff > 0 && Object.values(fin).every((r) => r.bad === 0), `mean |A - B| ${diff.toFixed(3)} / 255`);
+    savePng(`${tag}-coverage-${f}-split.png`, await cdp.evalJs('window.__t.capture()'));
+  }
+  await T('window.__t.setOption("B", "gi.input", undefined)');
+  await T('window.__t.setOption("B", "gi.filter", undefined)');
   for (const d of ['q23', 'q29']) {
     await T(`window.__t.loadDecision('${d}', true)`);
     await T('window.__t.setModes({ signal: "shadow", view: "split", moving: true })');
@@ -328,6 +368,24 @@ async function runReview(cdp, sceneName) {
     else console.log(`  (info) ${sceneName}: ${d} ${detail}`);
     savePng(`${tag}-${d}-split.png`, await cdp.evalJs('window.__t.capture()'));
   }
+  // E-2b: OIDN on side B (src/review/oidn.ts, lockstep): every signal gets a result, outputs are finite, A and B differ
+  await T('window.__t.loadDecision("E2b", true)');
+  await T('window.__t.setOption("B", "oidn.engine", "oidn-fast")');
+  for (const sig of ['lit', 'diffuse']) {
+    await T(`window.__t.setModes({ signal: '${sig}', view: 'split', moving: true })`);
+    await T('window.__t.step(3)');
+    savePng(`${tag}-oidn-${sig}-split.png`, await cdp.evalJs('window.__t.capture()'));
+  }
+  const os = await T('window.__t.oidnState()');
+  results.data[`${sceneName}-oidn`] = os;
+  check(`${sceneName}: OIDN (side B) denoised all four signals in lockstep`, os.sides.B && Object.values(os.sides.B.denoised).every(Boolean), JSON.stringify(os));
+  const fin3 = await T('window.__t.finiteCheck()');
+  check(`${sceneName}: no NaN/Inf with OIDN on side B`, Object.entries(fin3).every(([, r]) => r.bad === 0) && Object.keys(fin3).some((k) => k.startsWith('B.oidn-')), JSON.stringify(fin3));
+  const dOidn = await T('window.__t.abDifference()');
+  check(`${sceneName}: OIDN side differs from the real-time side`, dOidn > 0, `mean |A - B| ${dOidn.toFixed(3)} / 255`);
+  await T('window.__t.setOption("B", "oidn.engine", undefined)');
+  await T('window.__t.step(2)');
+  check(`${sceneName}: OIDN off again`, !(await T('window.__t.oidnState()')).sides.B);
   await T('window.__t.swap()');
   await T('window.__t.flip()');
   await T('window.__t.step(4)');
@@ -454,7 +512,7 @@ async function runChunkedCapture(url) {
 
 async function main() {
   setTimeout(() => { console.error('FAILED: timed out'); process.exit(3); }, Number(opt('timeout', 1_800_000))).unref();
-  const page = scenario === 'smoke' ? opt('page', 'shadows.html') : `${opt('page', scenario === 'gi' || scenario === 'capture' ? 'realtime-gi' : scenario === 'review' ? 'review' : 'realtime-shadows').replace(/\.html$/, '')}.html`;
+  const page = scenario === 'smoke' ? opt('page', 'shadows.html') : `${opt('page', scenario === 'gi' || scenario === 'capture' ? 'realtime-gi' : scenario === 'review' ? 'review' : scenario === 'chain' ? 'chain' : 'realtime-shadows').replace(/\.html$/, '')}.html`;
   const pathQ = `path=${opt('path', SET_PATHS[opt('set', 'moving')] ?? 'orbit')}${SET_SCENES[opt('set', 'moving')] ? `&scene=${SET_SCENES[opt('set', 'moving')]}` : ''}`;
   const extra = [scenario === 'capture' ? `${pathQ}&ref=1` : scenario === 'path' ? pathQ : '', opt('query', '')].filter(Boolean).join('&');
   const url = `http://127.0.0.1:${PORT}/${page}?manual=1${extra ? '&' + extra : ''}`;
@@ -505,6 +563,7 @@ async function main() {
       else if (scenario === 'bench') await runBench(cdp);
       else if (scenario === 'capture') await runCapture(cdp);
       else if (scenario === 'path') await runPathShots(cdp);
+      else if (scenario === 'chain') await runChain(cdp);
     }
     const validation = await validationOf(cdp);
     check('no WebGPU validation errors / exceptions', validation.length === 0, validation.slice(0, 3).join(' | '));
