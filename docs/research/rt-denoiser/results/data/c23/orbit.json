@@ -1,0 +1,221 @@
+{
+ "plan": {
+  "url": "http://127.0.0.1:5227/reflect-bench.html",
+  "base": {
+   "resolve": "1.5",
+   "view": "image"
+  },
+  "groups": [
+   {
+    "name": "ssr ben table 0",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0
+    },
+    "still": {
+     "warm": 64,
+     "frames": 16
+    },
+    "orbit": {
+     "at": [
+      60,
+      90,
+      120
+     ]
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   },
+   {
+    "name": "ssr ben table 0.25",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0.25
+    },
+    "still": {
+     "warm": 64,
+     "frames": 16
+    },
+    "orbit": {
+     "at": [
+      60,
+      90,
+      120
+     ]
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   },
+   {
+    "name": "ssr ben table 0.5",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0.5
+    },
+    "still": {
+     "warm": 64,
+     "frames": 16
+    },
+    "orbit": {
+     "at": [
+      60,
+      90,
+      120
+     ]
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "none",
+   "error": 4.717,
+   "bias": -0.131
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "ffx",
+   "error": 5.008,
+   "bias": -0.165
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "recurrent",
+   "error": 4.152,
+   "bias": -0.351
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "svgf",
+   "error": 4.724,
+   "bias": -0.159
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "recurrent-cov",
+   "error": 4.445,
+   "bias": -0.155
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "svgf-cov",
+   "error": 4.438,
+   "bias": -0.215
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "none",
+   "error": 5.655,
+   "bias": -1.339
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "ffx",
+   "error": 6.504,
+   "bias": -1.319
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "recurrent",
+   "error": 4.12,
+   "bias": -0.172
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "svgf",
+   "error": 4.727,
+   "bias": -0.206
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "recurrent-cov",
+   "error": 6.731,
+   "bias": 1.312
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "svgf-cov",
+   "error": 6.716,
+   "bias": 1.321
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "none",
+   "error": 8.764,
+   "bias": -3.681
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "ffx",
+   "error": 9.942,
+   "bias": -4.021
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "recurrent",
+   "error": 4.191,
+   "bias": 0.183
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "svgf",
+   "error": 4.998,
+   "bias": -0.104
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "recurrent-cov",
+   "error": 4.633,
+   "bias": 0.148
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "svgf-cov",
+   "error": 4.628,
+   "bias": 0.144
+  }
+ ],
+ "note": "orbit rows only: the still rows of this run were taken with the orbit left on (driver bug, fixed); still rows are in still.json"
+}

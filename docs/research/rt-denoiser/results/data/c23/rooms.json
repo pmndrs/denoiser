@@ -1,0 +1,257 @@
+{
+ "url": "http://127.0.0.1:5227/reflections-rooms.html?manual&notiming",
+ "rows": [
+  {
+   "source": "ssr",
+   "view": "left room, floor",
+   "den": "none",
+   "still": {
+    "flicker": 1.292,
+    "error": 0.915,
+    "bias": 0.023
+   },
+   "orbit": {
+    "error": 3.25,
+    "bias": 0.018
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, floor",
+   "den": "ffx",
+   "still": {
+    "flicker": 0.053,
+    "error": 0.515,
+    "bias": 0.002
+   },
+   "orbit": {
+    "error": 1.355,
+    "bias": -0.094
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, floor",
+   "den": "recurrent",
+   "still": {
+    "flicker": 0.089,
+    "error": 0.474,
+    "bias": 0.047
+   },
+   "orbit": {
+    "error": 0.623,
+    "bias": 0.043
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, floor",
+   "den": "svgf",
+   "still": {
+    "flicker": 0.035,
+    "error": 0.428,
+    "bias": 0.055
+   },
+   "orbit": {
+    "error": 0.593,
+    "bias": 0.041
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, floor",
+   "den": "recurrent-cov",
+   "still": {
+    "flicker": 0.031,
+    "error": 0.628,
+    "bias": 0.019
+   },
+   "orbit": {
+    "error": 0.937,
+    "bias": -0.014
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, floor",
+   "den": "svgf-cov",
+   "still": {
+    "flicker": 0.025,
+    "error": 0.616,
+    "bias": 0.021
+   },
+   "orbit": {
+    "error": 0.937,
+    "bias": -0.003
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, low",
+   "den": "none",
+   "still": {
+    "flicker": 2.159,
+    "error": 1.374,
+    "bias": -0.004
+   },
+   "orbit": {
+    "error": 4.587,
+    "bias": 0.001
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, low",
+   "den": "ffx",
+   "still": {
+    "flicker": 0.083,
+    "error": 0.656,
+    "bias": 0.043
+   },
+   "orbit": {
+    "error": 1.592,
+    "bias": -0.15
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, low",
+   "den": "recurrent",
+   "still": {
+    "flicker": 0.145,
+    "error": 0.536,
+    "bias": 0.066
+   },
+   "orbit": {
+    "error": 0.716,
+    "bias": 0.045
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, low",
+   "den": "svgf",
+   "still": {
+    "flicker": 0.039,
+    "error": 0.533,
+    "bias": 0.096
+   },
+   "orbit": {
+    "error": 0.831,
+    "bias": 0.054
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, low",
+   "den": "recurrent-cov",
+   "still": {
+    "flicker": 0.058,
+    "error": 0.626,
+    "bias": 0.108
+   },
+   "orbit": {
+    "error": 1.028,
+    "bias": -0.017
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "left room, low",
+   "den": "svgf-cov",
+   "still": {
+    "flicker": 0.039,
+    "error": 0.644,
+    "bias": 0.123
+   },
+   "orbit": {
+    "error": 1.051,
+    "bias": -0.003
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "across both rooms",
+   "den": "none",
+   "still": {
+    "flicker": 1.202,
+    "error": 1.358,
+    "bias": -0.046
+   },
+   "orbit": {
+    "error": 3.744,
+    "bias": -0.043
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "across both rooms",
+   "den": "ffx",
+   "still": {
+    "flicker": 0.061,
+    "error": 0.987,
+    "bias": -0.038
+   },
+   "orbit": {
+    "error": 2.723,
+    "bias": 0.008
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "across both rooms",
+   "den": "recurrent",
+   "still": {
+    "flicker": 0.116,
+    "error": 0.913,
+    "bias": 0.001
+   },
+   "orbit": {
+    "error": 1.776,
+    "bias": 0.041
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "across both rooms",
+   "den": "svgf",
+   "still": {
+    "flicker": 0.101,
+    "error": 0.956,
+    "bias": 0.026
+   },
+   "orbit": {
+    "error": 1.889,
+    "bias": 0.011
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "across both rooms",
+   "den": "recurrent-cov",
+   "still": {
+    "flicker": 0.051,
+    "error": 1.096,
+    "bias": 0.048
+   },
+   "orbit": {
+    "error": 1.438,
+    "bias": 0.037
+   }
+  },
+  {
+   "source": "ssr",
+   "view": "across both rooms",
+   "den": "svgf-cov",
+   "still": {
+    "flicker": 0.057,
+    "error": 1.047,
+    "bias": 0.059
+   },
+   "orbit": {
+    "error": 1.425,
+    "bias": 0.041
+   }
+  }
+ ]
+}

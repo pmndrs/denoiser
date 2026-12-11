@@ -1,0 +1,13 @@
+{
+ "pkg": {
+  "kind": "ours",
+  "label": "package defaults (svgf-auto, occlusion-svgf-auto, shadows)",
+  "note": "FINAL 2026-11-29: the scorecard's own 'ours' row is the pinned svgf / occlusion-svgf ids (the paper's SVGF), not what the package ships; this row is the package defaults",
+  "denoiser": {
+   "diffuse": "svgf-auto",
+   "specular": "svgf-auto",
+   "visibility": "shadows",
+   "ao": "occlusion-svgf-auto"
+  }
+ }
+}

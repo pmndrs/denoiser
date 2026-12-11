@@ -1,0 +1,56 @@
+{
+ "info": {
+  "three": "187",
+  "signal": "reflections",
+  "display": [
+   1280,
+   720
+  ],
+  "render": [
+   640,
+   360
+  ],
+  "views": [
+   "raw",
+   "ffx",
+   "ffxe",
+   "ours"
+  ]
+ },
+ "moving": {
+  "t0": 0,
+  "speed": 4,
+  "frames": 60,
+  "at": [
+   30,
+   40,
+   50,
+   60
+  ],
+  "poses": 4,
+  "maskShare": 0.9996,
+  "refFrames": 96,
+  "rows": {
+   "raw": {
+    "error": 6.207,
+    "errorAll": 6.229,
+    "bias": -0.128
+   },
+   "ffx": {
+    "error": 7.117,
+    "errorAll": 7.141,
+    "bias": 0.163
+   },
+   "ffxe": {
+    "error": 7.118,
+    "errorAll": 7.142,
+    "bias": 0.183
+   },
+   "ours": {
+    "error": 6.116,
+    "errorAll": 6.143,
+    "bias": 0.349
+   }
+  }
+ }
+}

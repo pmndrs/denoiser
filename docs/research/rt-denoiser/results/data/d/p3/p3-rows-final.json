@@ -1,0 +1,29 @@
+{
+ "base": {
+  "kind": "ours",
+  "label": "old package defaults (a8edca5: svgf-auto, occlusion-svgf-auto)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto",
+   "specular": "svgf-auto",
+   "ao": "occlusion-svgf-auto"
+  }
+ },
+ "new": {
+  "kind": "ours",
+  "label": "new package defaults (phase 3)",
+  "base": "ours",
+  "denoiser": {
+   "diffuse": "svgf-auto?timestamps=1",
+   "specular": "svgf-auto?timestamps=1",
+   "ao": "occlusion-svgf-auto?timestamps=1"
+  }
+ },
+ "ffx": {
+  "kind": "ffx",
+  "label": "FFX (MIT port)",
+  "denoiser": {
+   "specular": "ffx-reflections"
+  }
+ }
+}

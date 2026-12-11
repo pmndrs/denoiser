@@ -1,0 +1,5 @@
+golden-G2-occluder debug i2-box1dbg / all: covered 0.315 mean 0.315 >=0.99 0.067 <0.25 0.000
+golden-G2-occluder debug i2-box1dbg / moving: covered 1.000 mean 0.737 >=0.99 0.607 <0.25 0.000
+golden-G2-occluder debug i2-box1dbg / penumbra: covered 1.000 mean 0.374 >=0.99 0.131 <0.25 0.000
+golden-G2-occluder debug i2-box1dbg / disocc: covered 0.992 mean 0.740 >=0.99 0.640 <0.25 0.000
+golden-G2-occluder debug i2-box1dbg / object: covered 1.000 mean 0.400 >=0.99 0.130 <0.25 0.000
