@@ -8,8 +8,11 @@
 //                 reference) + flicker, results in window.__ffx
 //   &mode=bench   denoiser GPU time per frame (timestamps) + wall time w/ queue sync
 //   &w=1920&h=1080&frames=120&refspp=256&stopAt=N (view: freeze at frame N)
+//   &motion=uv    (reflections) hand the denoiser uv-space motion (current - previous,
+//                 y down) with motionVectorScale [-1, -1] instead of the NDC delta;
+//                 the results must match the default bit for bit
 import * as FFX from '@pmndrs/denoiser-ffx';
-import type { FrameCamera, TemporalDenoiser } from '@pmndrs/denoiser-ffx';
+import type { FfxReflectionTileList, FrameCamera, TemporalDenoiser } from '@pmndrs/denoiser-ffx';
 import { camState, CUT, FAR, NEAR, VIEW_CUT, VIEW_FRAMES, viewPathFrame, mul, invert } from './camera';
 import { METRICS_WGSL, VIEW_WGSL } from './eval';
 import { REFLECTION_SCENE_WGSL, SHADOW_SCENE_WGSL } from './scene';
@@ -92,6 +95,30 @@ async function main() {
     entries: [{ binding: 0, resource: { buffer: sceneU } }, { binding: 7, resource: reference.createView() }],
   });
 
+  // &motion=uv: uv-space copy of the scene's NDC motion (x * 0.5, y * -0.5, exact in fp32)
+  const MOTION_UV = signal === 'reflections' && q.get('motion') === 'uv';
+  const motionUv = MOTION_UV ? tex('rg32float', 'motion (uv)') : undefined;
+  const motionUvPipe = MOTION_UV ? device.createComputePipeline({
+    layout: 'auto',
+    compute: {
+      entryPoint: 'main',
+      module: device.createShaderModule({
+        code: /* wgsl */ `
+@group(0) @binding(0) var t_ndc: texture_2d<f32>;
+@group(0) @binding(1) var o_uv: texture_storage_2d<rg32float, write>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= textureDimensions(t_ndc))) { return; }
+  textureStore(o_uv, id.xy, vec4f(textureLoad(t_ndc, id.xy, 0).xy * vec2f(0.5, -0.5), 0.0, 0.0));
+}`,
+      }),
+    },
+  }) : undefined;
+  const motionUvBG = motionUvPipe && device.createBindGroup({
+    layout: motionUvPipe.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: motion.createView() }, { binding: 1, resource: motionUv!.createView() }],
+  });
+
   // ---- denoiser
   let denoiser: TemporalDenoiser<object>;
   if (signal === 'shadows') {
@@ -99,14 +126,31 @@ async function main() {
   } else {
     // &stats=current|ffx (see FfxReflectionDenoiserOptions.currentFrameStatistics), &tsf=0.7
     const stats = q.get('stats');
+    // &hitDistW=<k> (hitDistanceWeight), &hitSource=split (separateHitSources with a synthetic
+    // source: screen-space hits on the left half, ray-traced on the right; the seam must stay sharp),
     denoiser = new FFX.FfxReflectionDenoiser(device, {
       ...(stats ? { currentFrameStatistics: stats === 'current' } : {}),
+      ...(MOTION_UV ? { motionVectorScale: [-1, -1] as const } : {}),
       ...(q.has('tsf') ? { temporalStabilityFactor: Number(q.get('tsf')) } : {}),
+      ...(q.has('hitDistW') ? { hitDistanceWeight: Number(q.get('hitDistW')) } : {}),
+      ...(q.get('hitSource') === 'split' ? { separateHitSources: true } : {}),
+      // &keepBlack=1 (keepHistoryOnBlack, W78): black samples keep the resolve's history
+      ...(q.get('keepBlack') === '1' ? { keepHistoryOnBlack: true } : {}),
+      // &energy=1 (preserveEnergy, #28): plain 8x8 average, no radiance weight in the prefilter
+      ...(q.get('energy') === '1' ? { preserveEnergy: true } : {}),
     });
   }
   denoiser.configure({ width: W, height: H });
-  const inputs = signal === 'shadows' ? { visibility: noisy, hitDistance: hitDist } : { radiance: noisy, hitDistance: hitDist };
-  const guides = { depth, normal, motion, roughness: rough };
+  let hitSource: GPUTexture | undefined;
+  if (signal === 'reflections' && q.get('hitSource') === 'split') {
+    hitSource = device.createTexture({ size: [W, H], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    const row = new Float32Array(W).map((_, x) => (x < W / 2 ? 1 : 2));
+    const all = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) all.set(row, y * W);
+    device.queue.writeTexture({ texture: hitSource }, all, { bytesPerRow: W * 4 }, [W, H]);
+  }
+  const inputs = signal === 'shadows' ? { visibility: noisy, hitDistance: hitDist } : { radiance: noisy, hitDistance: hitDist, ...(hitSource ? { hitSource } : {}) };
+  const guides = { depth, normal, motion: motionUv ?? motion, roughness: rough };
 
   const aspect = W / H;
   // `frame` = displayed/noise-seed frame; the camera path frame defaults to it (eval/bench),
@@ -136,6 +180,11 @@ async function main() {
     pass.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));
     if (withRef) { pass.setPipeline(refPipe); pass.setBindGroup(0, refBG); pass.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8)); }
     pass.end();
+    if (motionUvPipe) {
+      const mp = enc.beginComputePass();
+      mp.setPipeline(motionUvPipe); mp.setBindGroup(0, motionUvBG!); mp.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));
+      mp.end();
+    }
     device.queue.submit([enc.finish()]);
     return cam;
   };
@@ -150,6 +199,43 @@ async function main() {
     if (frame === 0 || frame === (view ? VIEW_CUT : CUT) || NO_HISTORY || forceReset) denoiser.resetHistory();
     return denoiser.dispatch(inputs as never, guides, cam);
   };
+
+  // &tiles=all|checker (reflections): dispatch through an indirect tile list (FFX layout,
+  // 2-D args 37 wide, count and args at byte 12 as @pmndrs/reflections lays them out).
+  // all: every tile, in shuffled order; the results must match the default bit for bit.
+  // checker: every other tile (the rest stays black). &shuffle=0 keeps raster order.
+  function tileList(): FfxReflectionTileList | undefined {
+    const which = q.get('tiles');
+    if (!which) return undefined;
+    const tx = Math.ceil(W / 8), ty = Math.ceil(H / 8);
+    const tiles: number[] = [];
+    for (let y = 0; y < ty; y++) for (let x = 0; x < tx; x++) {
+      if (which === 'all' || (x + y) % 2 === 0) tiles.push(((y * 8) << 16) | (x * 8));
+    }
+    // shuffle (fixed seed): the denoiser must not depend on the tile order; &shuffle=0
+    // keeps raster order (better cache locality, closer to a classifier's list for timing)
+    let seed = 12345;
+    for (let i = q.get('shuffle') === '0' ? 0 : tiles.length - 1; i > 0; i--) {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      const j = seed % (i + 1);
+      [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
+    }
+    const n = tiles.length;
+    const gx = 37, gy = Math.ceil(n / gx); // 2-D args that overshoot the count
+    const buf = (data: Uint32Array<ArrayBuffer>, usage: number) => {
+      const b = device.createBuffer({ size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(b, 0, data);
+      return b;
+    };
+    const list = buf(new Uint32Array([0, 0, 0, 0, ...tiles]), GPUBufferUsage.STORAGE);
+    const count = buf(new Uint32Array([0, 0, 0, n]), GPUBufferUsage.STORAGE);
+    const indirect = buf(new Uint32Array([0, 0, 0, gx, gy, 1]), GPUBufferUsage.INDIRECT);
+    log(`tile list: ${n} of ${tx * ty} tiles, args ${gx} x ${gy}`);
+    return { list, listOffset: 16, count, countOffset: 12, indirect, indirectOffset: 12 };
+  }
+
+  const tiles = signal === 'reflections' ? tileList() : undefined;
+  if (tiles) Object.assign(inputs, { tiles });
 
   // ---- metrics
   const metricsPipe = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: METRICS_WGSL }), entryPoint: 'main' } });
@@ -205,7 +291,8 @@ async function main() {
     fragment: { module: viewModule, entryPoint: 'fs', targets: [{ format: fmt }] },
   });
   const viewUs = canvases.map(() => device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
-  // debug: replace the middle panel with a denoiser internal (e.g. debug=sampleCount.0&dscale=0.1)
+  // debug: replace the middle panel with a denoiser internal (e.g. debug=sampleCount.0&dscale=0.1),
+  // or a public texture (reflections: debug=variance, the last dispatch's variance)
   const DEBUG = q.get('debug');
   const DSCALE = Number(q.get('dscale') ?? 1);
   const internal = (): GPUTexture | undefined => {

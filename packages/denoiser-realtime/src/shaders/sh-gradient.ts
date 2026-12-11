@@ -9,11 +9,11 @@
 import { Bindings, type PassDef } from './bindings';
 import { FRAME_WGSL, REPROJECT_WGSL } from './common';
 import { PACK_WGSL } from './gradient';
-import { SH_CORE_WGSL, shEncodeWgsl, type ShEncoding } from './sh';
+import { SH_CORE_WGSL, shEncodeWgsl } from './sh';
 import { shDirWgsl, shLoaderBindings, shLoaderWgsl, VIEW_DIR_WGSL, type ShInputForm } from './svgf-sh';
 import { PARAMS_STRUCT, type SignalKind } from './svgf';
 
-export function gradientCreatePassSh(kinds: SignalKind[], fromInput: boolean, forms: ShInputForm[], enc: ShEncoding): PassDef {
+export function gradientCreatePassSh(kinds: SignalKind[], fromInput: boolean, forms: ShInputForm[]): PassDef {
   const I = kinds.map((_, i) => i);
   const spec = kinds.includes('specular');
   const b = new Bindings();
@@ -42,7 +42,7 @@ ${b.wgsl}
 ${REPROJECT_WGSL}
 ${PACK_WGSL}
 ${SH_CORE_WGSL}
-${shEncodeWgsl(enc)}
+${shEncodeWgsl()}
 ${VIEW_DIR_WGSL}
 ${I.map((i) => shDirWgsl(kinds[i], i) + shLoaderWgsl(forms[i], i)).join('\n')}
 

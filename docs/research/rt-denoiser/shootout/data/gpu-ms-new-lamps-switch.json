@@ -1,0 +1,11 @@
+{
+ "asvgf-new--svgf-auto": {
+  "gpuMs": 6.428672,
+  "wallMs": 16.100000023841858,
+  "signals": [
+   "diffuse",
+   "specular"
+  ],
+  "frames": 48
+ }
+}

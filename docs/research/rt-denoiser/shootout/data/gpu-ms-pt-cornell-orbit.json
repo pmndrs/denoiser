@@ -1,0 +1,42 @@
+{
+ "accumulate-32": {
+  "gpuMs": null,
+  "wallMs": 4.899999976158142,
+  "signals": [
+   "diffuse"
+  ],
+  "frames": 48
+ },
+ "svgf": {
+  "gpuMs": 0.406528,
+  "wallMs": 6.600000023841858,
+  "signals": [
+   "diffuse"
+  ],
+  "frames": 48
+ },
+ "svgf-auto": {
+  "gpuMs": 0.55808,
+  "wallMs": 14.299999952316284,
+  "signals": [
+   "diffuse"
+  ],
+  "frames": 48
+ },
+ "recurrent-diffuse": {
+  "gpuMs": 1.431552,
+  "wallMs": 17.300000071525574,
+  "signals": [
+   "diffuse"
+  ],
+  "frames": 48
+ },
+ "gi1": {
+  "gpuMs": 0.48435200000000006,
+  "wallMs": 5.100000023841858,
+  "signals": [
+   "diffuse"
+  ],
+  "frames": 48
+ }
+}

@@ -115,7 +115,7 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 
 | Use case | Works? | Example today | Gap |
 |---|---|---|---|
-| three.js WebGPU path tracing (progressive) | ✅ flagship; zero-copy, shared device | `three-pathtracer-webgpu`, `ldraw-eiffel` | pathtracer dep is early-stage upstream main (SHA-pinned, 0.0.27) |
+| three.js WebGPU path tracing (progressive) | ✅ flagship; zero-copy, shared device | `three-pathtracer-webgpu`, `ldraw-eiffel` | pathtracer dep is early-stage upstream (npm 0.0.28, three r187) |
 | Real-time shadows / reflections in a raster or hybrid renderer | ✅ `denoiser/ffx` (raw WebGPU) | `examples/ffx-denoiser` | TSL node wrappers in progress; no comparison against three's `recurrentDenoise()` yet |
 | Denoise a static render (image/canvas → image) | ✅ simplest API path | Phase B hello-world / gallery | — |
 | In-pipeline for ANY WebGPU renderer (Babylon, wgpu/WASM, custom) | ✅ engine-agnostic | raw-WebGPU demo | — |
@@ -168,7 +168,10 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 - **Validate on non-Apple GPUs (open decision, blocking the default question).**
   NVIDIA, AMD, Intel, Qualcomm, mobile. WGSL tuning (tiling, f16 sums, subgroup
   size 32), the subgroup-matrix kernel and the WebNN backends on other platforms are
-  all untested. Expect re-tuning, or per-vendor tiling presets.
+  all untested. Expect re-tuning, or per-vendor tiling presets. The subgroup-matrix
+  kernel is config-generic since 2026-11-18 (NVIDIA's f16 -> f32 16x16x16 checked by
+  emulation); its RTX 3060 run through dawn.node / Vulkan is the next step
+  (`examples/wgsl-bench/dawn-net.mjs`; Chrome on Windows has no subgroup matrices).
 - **Fix ORT's `*_alb` / `*_alb_nrm` models via split artifacts (open decision).**
   `splitAux` covers only clean-aux models. Options: extend the split (enc_conv0 in
   WGSL, tail graph on ORT) to the 6-channel and dirty-aux models, which means new
@@ -238,6 +241,20 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
    a refusal/redirect, or wait for upstream.
 4. **Publishing** — scope of the 2.0 public API, experimental labels, the
    `@huggingface/kernels` peer dependency, the launch checklist.
+
+## Watching (not open issues)
+
+Things that wait on someone else, or that nobody has asked for. They were issues until 2026-12-06; the closed
+issues keep the detail. Reopen one, or open a new issue, when its trigger happens.
+
+| What | Trigger | When it happens | Detail |
+|---|---|---|---|
+| OIDN 3 | Intel ships it. Upstream milestones on 2026-12-06: alpha 2026-12-14, beta 2027-01-18, release 2027-03-31. | Port the real-time model, measure 1080p on WGSL / WebNN. Too heavy, or Intel stalls: retrain OIDN's architecture on open data. | #18, #16, `docs/research/nppd-fssa.md` |
+| FSSA | Weights, training data and script are published. | Scope FSSA Mini if adaptive sampling is wanted in the path tracer. | #18 |
+| Weights over about 20 MB | A non-OIDN or large model is about to ship. | Pick the host (leaning Hugging Face Hub), publish fp16 inference weights only, clear the license chain first. | #19 |
+| Learned filter weights for one realtime signal | OIDN 3's real-time model is measured, and the hand-tuned shadow filter still boils. | Run the bounded experiment on shadows. | #46, `docs/research/learned-filter-weights.md` |
+| RTLightmap models | Someone needs lightmap denoising. | Convert both with `tools/onnx-convert`, check parity, push a new weights tag. | #6 |
+| 27 transitive audit advisories | One of them reaches a runtime dependency of the published package. | Pin with `resolutions`. Today all are dev-only. | #4 |
 
 ## Non-goals (documented so we stop re-litigating)
 - Photo denoising (wrong training domain).

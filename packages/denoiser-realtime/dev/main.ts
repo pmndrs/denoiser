@@ -7,7 +7,7 @@
 //   switch=N (a light turns on at frame N)  noise=1  ff=0.001 (firefly rate)
 //   noHistory=1 (reset every frame: spatial only)  antiLag=off|auto|gradient (page default 'off';
 //   the package default is 'auto')
-//   kernel=5x5|3x3  iters=5  feedback=0|1  history=catmull-rom|bilinear
+//   kernel=5x5|3x3  iters=5  history=catmull-rom|bilinear
 //   alpha=  motionZ=0|1  viewZ=0|1  view=out|noisy|ref|err  gain=  stopAt=N
 //   filter=svgf|recurrent  r.<option>=number|bool (recurrent options, e.g. r.blurRadius=20)
 //   t.<tune>=number (recurrent weight tolerances)  skeleton=1 (recurrent: trivial kernels)
@@ -15,7 +15,7 @@
 //   specularFilter=svgf|recurrent (signal=both with filter=recurrent: specular's filter;
 //   default both signals recurrent, as DiffuseSpecularDenoiser({ filter: 'recurrent' }) since 6be4f23;
 //   svgf = recurrent diffuse + SVGF specular with this page's SVGF options, e.g. &antiLag=auto)
-//   SH (M7, diffuse): payload=sh  resolve=none|fused  sharpen=0..1  guard=k  enc=normal-exact|textbook
+//   SH (M7, diffuse): payload=sh  resolve=none|fused  sharpen=0..1
 //   bumps=deg (detail-normal bumps on floor + wall; the reference is the irradiance at the
 //   detail normal)  dirs=1 (directional diffuse samples; on with payload=sh or bumps)
 //   guideNormal=geom|detail (the filter's guides.normal; SH always filters with geom)
@@ -121,15 +121,12 @@ async function main() {
     antiLag,
     kernel: (q.get('kernel') ?? '3x3') as '5x5' | '3x3',
     atrousIterations: num('iters', 5),
-    ...(q.has('feedback') ? { feedback: q.get('feedback') !== '0' } : {}),
     historyFilter: (q.get('history') ?? 'bilinear') as 'catmull-rom' | 'bilinear',
     ...(q.has('lumVar') ? { luminanceVariance: q.get('lumVar') as 'sample' | 'mean' } : {}),
     ...(q.has('sigmaL') ? { sigmaLuminance: num('sigmaL', 4) } : {}),
     ...(q.get('remod') === '1' ? { remodulate: true } : {}),
-    ...(q.has('specNormal') ? { specularNormalWeight: q.get('specNormal') as 'lobe' | 'power' } : {}),
     ...(q.has('radius') ? { radiusScale: num('radius', 1) } : {}),
     ...(q.has('specScale') ? { specularHistoryScale: num('specScale', 1) } : {}),
-    ...(q.has('boost') ? { spatialVarianceBoost: num('boost', 3) } : {}),
     ...(q.has('cosN') ? { normalThreshold: num('cosN', 0.95) } : {}),
     ...(q.has('plane') ? { planeDistance: num('plane', 0.01) } : {}),
     ...(q.has('alpha') ? { temporalAlpha: num('alpha', 0.2) } : {}),
@@ -138,10 +135,6 @@ async function main() {
     ...(q.get('payload') === 'sh' ? { payload: 'sh' as const } : {}),
     ...(q.has('resolve') ? { resolve: q.get('resolve') as 'none' | 'fused' } : {}),
     ...(q.has('sharpen') ? { shSharpen: num('sharpen', 0) } : {}),
-    ...(q.has('guard') ? { shGuard: num('guard', 1) } : {}),
-    ...(q.has('enc') ? { shEncoding: q.get('enc') as 'normal-exact' | 'textbook' } : {}),
-    ...(q.has('lightSharp') ? { shLightSharpness: num('lightSharp', 8) } : {}),
-    ...(q.has('specRatio') ? { shSpecularRatio: q.get('specRatio') as 'sg' | 'l1' } : {}),
     ...(q.has('ping') ? { shPingPacking: q.get('ping') as 'f16' | 'u8' } : {}),
     ...(q.has('maxRatio') ? { shMaxRatio: num('maxRatio', 4) } : {}),
     ...(q.has('fadeR') ? { shFadeRoughness: num('fadeR', 0.2) } : {}),

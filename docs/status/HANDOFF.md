@@ -1,8 +1,102 @@
 # Handoff — 2026-10-14
 
+## 2026-11-26: reflection pages on `@pmndrs/reflections` 0.1.0-alpha.0 (branch `reflections-package-release`, replaces #27)
+
+- **Not to merge until `@pmndrs/reflections@0.1.0-alpha.0` is on npm.** `three-temporal` depends on it like any
+  npm package (`"@pmndrs/reflections": "0.1.0-alpha.0"`); the vite alias / tsconfig paths to a local `reflections`
+  checkout and the ambient `@pmndrs/raytracer` declaration are gone. `yarn.lock` gets the entry after the publish
+  (`yarn install`, commit `yarn.lock`); until then `yarn install --immutable` fails.
+- reflection-probes, reflections-rooms, reflections-hybrid and reflect-bench import the probes and the GGX sampling from
+  `@pmndrs/reflections/three` (`src/probes`, `src/reflections/common.ts` deleted). They pin the probes' old behaviour
+  (`lodMapping = 'r187'`, `distanceRoughness = false`, `bake({ bounces: 1 })`); the package's newer defaults are a look
+  change left for the maintainer. They don't use the package's ray tracing (their rays are three-mesh-bvh's), so
+  `@pmndrs/raytracer` / `@pmndrs/bvh` are not installed.
+- Checked against the packed tarball (`npm pack` of reflections `3e1efbd`): `run-headless.mjs reflections probes|rooms|hybrid
+  --ref` vs the pages on main: probes mean <= 0.036/255 (max 1, one 33 that is run-to-run noise in the 'warp' lookup;
+  main's 'hw' lookup throws "hw cube has 4 mips, need 5" on r187, the package's cube array works), rooms <= 0.031 (max 10
+  on a few px), hybrid <= 0.008 (max 1). Frame-to-frame change over 8 frames per scenario x mode: identical to main
+  to 3 decimals. `ssr`, `shadows` checks pass; three-temporal `tsc` and `vite build` pass.
+
+## 2026-11-20: three r187 (`chore/three-r187`, merged 2026-11-25)
+
+- **three 0.187.0, @types/three ^0.187.0; peer range `>=0.187.0`** (was `>=0.185.0`) in `denoiser` and `denoiser-three`.
+  Raised because the nodes now extend `Node` (three r187 deprecates `TempNode`, and `Node` as a base only exists
+  with the r187 node core); the sibling stack (@pmndrs/reflections, @pmndrs/bvh) is on r187 as well.
+- **three-gpu-pathtracer: npm `0.0.28`** (first release built for r187) replaces the SHA pin `1e206d8` in
+  `ldraw-eiffel`, `three-pathtracer-webgpu`, `oidn-web-compare`, `pipeline-lab`; `three-mesh-bvh ^0.9.17` (its peer). This closes #11.
+- **Code changes:** `DenoiseNode`, `TemporalDenoiseNode` and the example nodes extend `Node`, not `TempNode`
+  (no "THREE.TempNode deprecated" warning from our code; the one left comes from `@pmndrs/upscaler` 0.5.0). No
+  VelocityNode or TAA-registration code lives in this repo, so nothing to change there.
+  `pipeline-lab`'s `DenoiserPass` is now an `EventDispatcher` with `useAuxiliaryBuffers = false` (0.0.28's
+  `setDenoiser` calls `addEventListener('progress')`; before that it threw "denoiser.addEventListener is not a function").
+  `pipeline-lab/src/types.d.ts` (the GradientEquirectTexture module declaration; `*.d.ts` is gitignored, force-added).
+- **#21 (compileAsync back faces) does not reproduce on r187**: the issue's repro reads 0.331 plain and 0.331 after
+  `compileAsync` (r186.1: 0.331 / 0.078). The impostors workaround is no longer needed on r187; close the issue
+  once the stack is on r187 (not closed here).
+- **Checks (real GPU, headless Chrome/WebGPU, loaded machine, correctness only):** `yarn build:lib`, the full `yarn build`,
+  the CI typecheck list plus `denoiser-three`, `denoiser-ffx`, `denoiser-realtime`, `three-temporal`, `pipeline-lab`: clean.
+  There are no unit tests (`yarn test` is `vitest run` and vitest isn't a dependency, as on main).
+  `three-temporal` pages (`run-realtime.mjs smoke`): index, shadows, shadows-split, realtime-shadows, realtime-gi,
+  realtime-glass, reflections-hybrid, reflections-rooms, golden: pass. `reflect-bench` and `reflection-probes` render
+  ("60 fps", "three r187, 3 probes") but fail the smoke runner's ready probe, exactly as on r186 (the probe expects a status
+  text those pages don't write). `run-realtime.mjs shadows` and `gi`, `run-headless.mjs ssr` and `shadows`: all checks pass, 0 NaN.
+  ffx-denoiser `mode=eval` (shadows + reflections): every non-timing field identical to r186.
+  Screenshots r187 vs r186 (realtime-shadows, 9 images): the FFX/ours/noisy/reference all differ by mean 0.6/255,
+  0.07% of pixels over 8/255, max 40: the same on the noisy and the reference image, so it is r187's scene render, not the denoiser.
+  Path tracer pages (`three-pathtracer-webgpu`, `ldraw-eiffel`, `oidn-web-compare`, `pipeline-lab`) load, accumulate and denoise.
+- **Not changed:** the reflection-probe stand-in (`three-temporal/src/probes`) still is the r186-era port (cube arrays in a
+  2D array texture, own prefilter); r187 has native cube-array binding and cube-mip PMREM, so it can be dropped for the
+  real `ReflectionProbes` when #35046 lands. Asset URLs in `ssr.ts` / `reflect-bench` still point at the three `r186` tag.
+  Remaining `THREE.TempNode` warning is `@pmndrs/upscaler` 0.5.0. New warning from the tracer: "adaptiveFrameBudget needs
+  timestamp queries" (harmless; create the renderer with `trackTimestamp: true` to silence).
+
 Where the project is and what's left, written for a fresh session in this folder.
 Older history: [STATUS.md](STATUS.md) (next actions, known issues), [ROADMAP.md](ROADMAP.md),
 eval numbers in [eval-2026-10-08-quiet.md](eval-2026-10-08-quiet.md).
+
+## 2026-11-12: branches consolidated onto main
+
+- **FFX reflections:** #24 (`motionVectorScale`), #25 (read-only `variance`) and #26 (optional indirect tile list) merged.
+  The `ffx-denoiser` reflections eval is identical to the old baseline on every path (default, `motion=uv`, `tiles=all`,
+  both): 23.4556 dB, flicker 0.00803.
+- **`denoiser/realtime` (the clean-room GI / per-signal denoisers) is on main, experimental.** It came in through
+  `feat/rt-denoiser-cleanroom`, with the phase-1 diagnosis tracks D, S and R and the native results folded in first.
+  The next npm release ships `denoiser/realtime` and the `realtime*` nodes in `denoiser/three`, unless the release
+  drops them. The project's own status is in `docs/research/rt-denoiser/STOCKTAKE-2026-11-06.md`: experimental,
+  about 200 options still to prune, and visually behind FFX on the reflection bench. Phase-2 work branches from main now.
+- **Retired (superseded, kept on origin as a record):** `feat/interior-lab`, `feat/shadow-bench`, `track/t0-scenes`,
+  `track/t0-scorecard`, the track branches above.
+- **#29 merged 2026-11-13** (hit-source / hit-distance affinity: `separateHitSources`, `missesMatchAnySource`,
+  `hitDistanceWeight`, all off by default). Defaults match the old baseline on every path; the look with them on
+  is not judged on the bench yet. It uses the last `Params` slot (`f[63]`), so the next reflections option has to
+  grow `PARAMS_SIZE`.
+- **Still open:** #27 (reflection pages on `@pmndrs/reflections`; do not merge until that package is released). #15 (jitter study) was closed. The denoiser → upscaler chain is tracked in #30,
+  and the branch `exp/jitter-study` is kept.
+
+## 2026-11-18: subgroup-matrix kernel v2 (branch `feat/wgsl-sgm-v2`, not merged)
+
+For the pathtracer's P5 "coop-matrix denoiser". The WGSL runtime already had an f32 8x8
+subgroup-matrix kernel (`mma.ts`, Oct 7); its two blockers are now gone:
+
+- **Generic kernel:** any `subgroupMatrixConfigs` entry (M x N x K, f32 / f16 operands,
+  f32 / f16 sums), several subgroups per workgroup through `@builtin(subgroup_id)` (accepted
+  by the matrix uniformity rule on Chrome 157 / Metal), an emulated twin for configs this GPU
+  lacks (NVIDIA's 16x16x16 checked here), per-layer fallback to the portable kernel. New
+  options: `subgroupMatrixType`, `subgroupMatrixShape`, `subgroupMatrixEmulate`,
+  `mmaTiling.nso`; `WgslRuntime.layerKernels`.
+- **Defaults:** fp16 and non-Apple devices unchanged. fp32 'auto' on Apple got two measured
+  tweaks: 2 subgroups over the output channels (bit-identical) and enc_conv0 / dec_conv0 back
+  on the portable kernel (≤ 1.3e-6): ~4 % faster (720p 16.8 -> 16.1 ms, 1080p 44.3 -> 42.5,
+  mins at load ~30). Facade parity unchanged (fp32 1 LSB vs ORT, fp16 1 LSB vs ORT fp32).
+- **fp16 on Apple stays on the portable kernel:** it beats every matrix form by 10-15 %
+  (f16 MMA ~4.1 TMAC/s < f16 FMA 6.6); Apple's f16 matrices also sum in f16 (3x the error).
+- **Windows / RTX 3060 is the open half:** Chrome on Windows has no subgroup matrices; dawn.node
+  on Vulkan does (f16 -> f32 tensor cores). `examples/wgsl-bench/dawn-net.mjs` runs the network
+  there (smoke-tested here on Metal). Not run on the 3060 yet; steps in
+  `docs/specs/runtimes.md` "Subgroup matrices on Windows", task on the rt-denoiser TASKS board.
+- How to try it in Chrome (flag, Pipeline Lab toggles): `docs/guides/subgroup-matrices.md`.
+- Numbers, tolerances, per-layer tables: `docs/specs/runtimes.md` "Subgroup matrices v2". All
+  timings best-effort (shared Mac, other agents' GPU jobs running), under the rule-11 lock.
 
 ## Where the repo lives
 
@@ -62,7 +156,7 @@ The user wanted to hold the push until they had looked things over, so ask befor
   probe 3.3, SSR 3.9, hybrid 4.2, ray traced 4.5 ms; no reflections 3.1 ms (re-measured 2026-10-19: `?manual`, "Explore" view,
   median of 6 × 60 frames, ±0.4 ms). Probe bake: ~1.8 ms since 2026-10-19 (see below).
 - **Shadow split experiment** merged (`three-temporal/shadows-split.html`).
-- **three-gpu-pathtracer** pinned to upstream main `1e206d8` (after 0.0.27). three is 0.186.1 (latest).
+- **three-gpu-pathtracer** pinned to upstream main `1e206d8` (after 0.0.27). three is 0.186.1 (latest as of then; 0.187.0 since 2026-11-20, see above).
   @pmndrs/upscaler 0.5.0 is the latest release; its merged #89/#90 fixes need a 0.5.1.
 
 ## 2026-10-19
@@ -102,7 +196,9 @@ Main was pushed to `origin/main` on this date, including everything above.
   - His PR needs `CubeArrayTexture` (#35053, open) and cube-array sampling (#35045, merged after r186).
 - **Ben's probes on r186, as example code (merged 2026-10-20).** `three-temporal/src/probes` stands in
   for three.js #35046 until it lands (same API; swap the imports for three's then). Not part of the published
-  `denoiser` package. A 2D array of 6 × N faces with roughness mips, our own cube lookup with a 'warp' seam fix,
+  `denoiser` package. **Moved to `@pmndrs/reflections`** (branch `reflections-package-release`, not to merge
+  until that package is on npm; see the 2026-11-26 entry): the three reflection pages import the probes and the GGX sampling
+  (`src/reflections/common.ts`) from it, `src/probes` and `common.ts` are deleted, three-temporal is on r187. A 2D array of 6 × N faces with roughness mips, our own cube lookup with a 'warp' seam fix,
   and a compute prefilter. Extensions over #35046: `sampleReflectionProbes(probes, P, dir, rough)` (any shader;
   the environment node uses the same lookup), `ReflectionProbe.originOffset`, `bake({ environment: false })`.
   - **`reflection-probes.html`:** Ben's two-room example on that code. Matches his PR build within 8-bit noise;
@@ -154,7 +250,7 @@ Main was pushed to `origin/main` on this date, including everything above.
 - **Close #13** (maxRunPixels): already fixed in `packages/denoiser-core/src/engine.ts:195`.
 - **#14:** move the docs build to `npx -y @pmndrs/docs@latest build docs out --format website`.
   The frozen `ghcr.io/pmndrs/docs:3` image still works.
-- **#11:** update the text. The pathtracer is pinned to upstream main 0.0.27, awaiting an npm release.
+- **#11:** done on `chore/three-r187` (pathtracer from npm 0.0.28); close it when that merges.
 - **`examples/realtime-compare`:** fix its 5 TS errors under r186 TSL types. It builds and runs, and isn't in CI.
 - **A "Runtimes" side-by-side comparison demo page.**
 - **FFX demo perf:** about 3 ms of shadow rays at 960×540. three-mesh-bvh only has closest-hit; a custom

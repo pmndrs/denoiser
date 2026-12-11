@@ -30,7 +30,7 @@
 //   variance prefilter from the inner taps at stride > 1; depth slope from the
 //   prepass; per-tap angle ratio in cosine space.
 import { Bindings, type PassDef } from './bindings';
-import { FRAME_WGSL, REL_NORMAL_WGSL, REPROJECT_WGSL } from './common';
+import { FRAME_WGSL, GUIDE_SPREAD_WGSL, REL_NORMAL_WGSL, REPROJECT_WGSL } from './common';
 
 export type SignalKind = 'diffuse' | 'specular';
 
@@ -41,7 +41,6 @@ export const P_REMODULATE = 4;
 export const P_GRADIENT_INPUT = 8;
 export const P_KERNEL_BOX3 = 16;
 export const P_VAR_OF_MEAN = 32;
-export const P_SPEC_NORMAL_POWER = 64;
 
 export const PARAMS_SIZE = 256;
 
@@ -60,7 +59,6 @@ const P_REMODULATE = ${P_REMODULATE}u;
 const P_GRADIENT_INPUT = ${P_GRADIENT_INPUT}u;
 const P_KERNEL_BOX3 = ${P_KERNEL_BOX3}u;
 const P_VAR_OF_MEAN = ${P_VAR_OF_MEAN}u;
-const P_SPEC_NORMAL_POWER = ${P_SPEC_NORMAL_POWER}u;
 fn finite3(c: vec3f) -> vec3f {
   let b = bitcast<vec3u>(c) & vec3u(0x7f800000u);
   return select(c, vec3f(0.0), b == vec3u(0x7f800000u));
@@ -80,7 +78,7 @@ fn wNormal${i}(g: Geo, gq: Geo) -> f32 { return pow(max(0.0, dot(g.n, gq.n)), ${
     : /* wgsl */ `
 // Specular normal edge-stop: cutoff at the GGX lobe half-angle theta_L + 1 deg,
 // linear in the angle; per tap the angle ratio is sqrt((1 - cos)/(1 - cos0)),
-// = theta/theta0 to second order (no acos per tap). Or SVGF's power form.
+// = theta/theta0 to second order (no acos per tap).
 var<private> cosLimit${i}: f32 = 0.0;
 ${decl}fn setCenter${i}(g: Geo) {
   let a = g.rough * g.rough;
@@ -88,7 +86,6 @@ ${decl}fn setCenter${i}(g: Geo) {
 }
 fn wNormal${i}(g: Geo, gq: Geo) -> f32 {
   let d = dot(g.n, gq.n);
-  if ((${P}.flags & P_SPEC_NORMAL_POWER) != 0u) { return pow(max(0.0, d), ${sN}); }
   return clamp(1.0 - sqrt(max(0.0, 1.0 - d) / max(1.0 - cosLimit${i}, 1e-7)), 0.0, 1.0);
 }
 // RTG ch. 32 eq. 14-15: f_w(a, b, x) = 1 - smoothstep(a, b, x)
@@ -141,7 +138,12 @@ export function baseBindings(kinds: SignalKind[]) {
 
 // ---- temporal accumulation ------------------------------------------------------
 
-export function capWgsl(kind: SignalKind, i: number): string {
+/**
+ * `minAlpha` (option specularMinAlpha, track R F2, our design): the cap's GGX alpha is max(r^2, minAlpha). three's GGX
+ * sampler never traces a perfect mirror (it clamps alpha to 0.001), so a guide roughness of 0 is a small lobe; at 0
+ * the cap is 1 frame whatever the motion. 0 = today's text.
+ */
+export function capWgsl(kind: SignalKind, i: number, minAlpha = 0): string {
   const P = `P${i}`;
   if (kind === 'diffuse') return `fn historyCap${i}(g: Geo, world: vec3f, expPrev: vec3f) -> f32 { return ${P}.maxHistory; }`;
   return /* wgsl */ `
@@ -156,7 +158,7 @@ fn historyCap${i}(g: Geo, world: vec3f, expPrev: vec3f) -> f32 {
   let c = clamp(dot(vCur, vPrev), -1.0, 1.0);
   let parallax = sqrt(max(0.0, 1.0 - c * c)) / max(c, 1e-4);
   let NoV = max(dot(g.n, -vCur), 1e-4);
-  let a = g.rough * g.rough;
+  let a = ${minAlpha > 0 ? `max(g.rough * g.rough, ${minAlpha.toFixed(6)});   // specularMinAlpha` : 'g.rough * g.rough;'}
   let thetaL = atan(a * sqrt(${P}.lobeFraction / (1.0 - ${P}.lobeFraction)));
   let aSpec = ${P}.specScale * thetaL * pow(NoV, ${P}.specKappa) / max(parallax, 1e-4);
   return clamp(aSpec + 1.0, 1.0, ${P}.maxHistory);
@@ -167,6 +169,61 @@ export function antilagWgsl(i: number): string {
   // lambda per stratum, already max-filtered (gradient.ts gradientLambdaPass)
   return `fn antilagLambda${i}(p: vec2i) -> f32 {
   return textureLoad(grad${i}, min(p / P${i}.gradDown, P${i}.gradDims - 1), 0).r;
+}`;
+}
+
+/**
+ * Option `jitterGuidesAntiLag` (issue #58, our design): the smallest lambda on a ring of 8 strata, `far` strata away
+ * from pixel p's stratum. A light change raises lambda over a whole area, so the ring reads it too; a jitter switch at a
+ * silhouette raises it only near that silhouette, so at least one ring stratum stays low.
+ */
+export function antilagFarWgsl(i: number, far: number): string {
+  const R = Math.max(1, Math.round(far));
+  return `fn antilagFar${i}(p: vec2i) -> f32 {
+  let s = min(p / P${i}.gradDown, P${i}.gradDims - 1);
+  var m = 1.0;
+  for (var k = 0; k < 9; k++) {
+    if (k == 4) { continue; }
+    let q = clamp(s + vec2i(k % 3 - 1, k / 3 - 1) * ${R}, vec2i(0), P${i}.gradDims - 1);
+    m = min(m, textureLoad(grad${i}, q, 0).r);
+  }
+  return m;
+}`;
+}
+
+/** jitterGuides: the anti-lag lambda at a pixel of guide spread js (TemporalVariant.guides); empty text when off. */
+function guideLambdaWgsl(i: number, g: { far?: number } | undefined): string {
+  if (!g) return '';
+  return g.far ? `
+          if (js > 0.0) { lam = max(lam * (1.0 - js), min(lam, antilagFar${i}(p))); }   // jitterGuidesAntiLag` : `
+          lam *= 1.0 - js;`;
+}
+
+/** Clip width of the mirror-history guard, in standard deviations of this frame's 3x3 input (tune list). */
+export const MIRROR_CLIP_GAMMA = 1;
+
+/**
+ * Clamp guard of the minimum mirror history (option specularMirrorHistory, track R F2, our design after the TAA
+ * literature: Karis 2014, "High-Quality Temporal Supersampling", SIGGRAPH Advances, clamp the reprojected history to the
+ * current neighbourhood; Salvi 2016, "An Excursion in Temporal Supersampling", GDC, clip to mean +- gamma sigma). Used only
+ * where the floor keeps more history than the R-8 cap would: there the history may hold a slid reflection or an SSR hit /
+ * miss flip, and the clip pulls it back to what this frame's 3x3 shows.
+ */
+export function mirrorClipWgsl(i: number): string {
+  return /* wgsl */ `
+fn mirrorClip${i}(p: vec2i, h: vec3f) -> vec3f {
+  var s1 = vec3f(0.0);
+  var s2 = vec3f(0.0);
+  for (var dy = -1; dy <= 1; dy++) {
+    for (var dx = -1; dx <= 1; dx++) {
+      let c = finite3(max(textureLoad(input${i}, clampPix(p + vec2i(dx, dy)), 0).rgb, vec3f(0.0)));
+      s1 += c;
+      s2 += c * c;
+    }
+  }
+  let mu = s1 / 9.0;
+  let sd = sqrt(max(s2 / 9.0 - mu * mu, vec3f(0.0)));
+  return clamp(h, mu - ${MIRROR_CLIP_GAMMA.toFixed(6)} * sd, mu + ${MIRROR_CLIP_GAMMA.toFixed(6)} * sd);
 }`;
 }
 
@@ -224,7 +281,52 @@ export interface TemporalVariant {
    * next frames.
    */
   lamScale?: boolean[];
+  /**
+   * Per signal, specular only (track R F2, our design; options specularMinAlpha / specularMirrorHistory): minAlpha floors
+   * the R-8 cap's GGX alpha (capWgsl); minHistory > 1 lets the history reach at least that many frames where the cap is
+   * shorter, the history then clipped to this frame's 3x3 (mirrorClipWgsl). Compiled in only when set.
+   */
+  mirror?: { minAlpha: number[]; minHistory: number[] };
+  /**
+   * Option `jitterHistory` (issue #51 candidate, our design; results/JITTER-NATIVE-BENCH.md): a footprint tap that fails
+   * the history test against this pixel's surface is accepted when its previous-frame surface is the one a 3x3
+   * neighbour of this pixel shows this frame (same plane / normal test, the neighbour's point taken to the previous
+   * view with the camera matrices). A sub-pixel jitter then no longer restarts an edge pixel; a disocclusion that moved
+   * more than a pixel still does.
+   */
+  jitter?: boolean;
+  /**
+   * Option `jitterGuides` (issue #51, our design): where the guides disagree inside the pixel's 3x3 neighbourhood
+   * (GUIDE_SPREAD_WGSL, js in 0..1) the history is fetched without the plane / normal test, the anti-lag lambda is scaled
+   * by 1 - js and the blend floors alpha / momentsAlpha by 1 - (1 - alphaScale) js. js fades to 0 between motion / 3 and
+   * `motion` pixels of image motion per frame. Elsewhere the text is today's. far > 0 (option `jitterGuidesAntiLag`):
+   * lambda is scaled down only as far as the ring `far` strata away allows (antilagFarWgsl).
+   */
+  guides?: { alphaScale: number; motion: number; far?: number };
 }
+
+/** `jitterHistory`: needs F, geoCur, geoPrev. */
+const JITTER_TAP_WGSL = /* wgsl */ `
+fn jitterTapValid(q: vec2i, p: vec2i, planeTol: f32, normalTol: f32) -> bool {
+  if (!inside(q)) { return false; }
+  let gq = geoTap(geoPrev, q);
+  if (gq.z <= 0.0) { return false; }
+  let Q = unprojectZ(F.prevProjInv, ndcOf(uvOf(q)), -gq.z);
+  for (var k = 0; k < 9; k++) {
+    if (k == 4) { continue; }
+    let c = p + vec2i(k % 3 - 1, k / 3 - 1);
+    if (!inside(c)) { continue; }
+    let gc = geoTap(geoCur, c);
+    if (gc.z <= 0.0) { continue; }
+    let ndn = dot(gc.n, gq.n);
+    if (ndn <= 0.0 || ndn < normalTol) { continue; }
+    let X = (F.prevView * (F.viewInv * vec4f(unprojectZ(F.projInv, ndcOf(uvOf(c)), -gc.z), 1.0))).xyz;
+    let nAvg = normalize((F.prevView * vec4f(gc.n + gq.n, 0.0)).xyz);
+    if (abs(dot(nAvg, Q - X)) <= planeTol * length(X)) { return true; }
+  }
+  return false;
+}
+`;
 
 /** Octahedral 16 + 16-bit packing of the geometric normal (historyNormal 'geometric'); (0, 0) = no surface. */
 export const GEO_NORMAL_PACK_WGSL = /* wgsl */ `
@@ -412,8 +514,15 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
   // reprojection / tap test calls of the shared geometry test (geometric-normal variant: the G forms)
   const RP = (tol: string) => (geoN ? `reprojectG(p, g, gnC, P0.planeTol, ${tol})` : `reproject(p, g, P0.planeTol, ${tol})`);
   const TV = (q: string, tol: string) => (geoN ? `tapValidG(${q}, gnC, r.expPrev, P0.planeTol, ${tol})` : `tapValid(${q}, g, r.expPrev, P0.planeTol, ${tol})`);
+  // jitterGuides: blend floor and anti-lag lambda scaled where the guides disagree (empty text when off)
+  const GA = tv.guides ? ` * (1.0 - ${(1 - tv.guides.alphaScale).toFixed(6)} * js)` : '';
   const softN = (i: number) => (soft ? `
         if (sAgree <= 1.0) { n = min(n, 1.0 + ${((soft.frames[i] ?? 1) - 1).toFixed(6)} * sAgree); }   // normalTest 'soft'` : '');
+  // track R F2 (specularMinAlpha / specularMirrorHistory): per specular signal, compiled in only when set
+  const mA = (i: number) => (kinds[i] === 'specular' ? tv.mirror?.minAlpha[i] ?? 0 : 0);
+  const mH = (i: number) => (kinds[i] === 'specular' ? tv.mirror?.minHistory[i] ?? 1 : 1);
+  const mClip = (i: number) => (mH(i) > 1 ? `
+        if (n > capR) { hist = mirrorClip${i}(p, hist); }   // specularMirrorHistory: the floor's extra history, clipped` : '');
   const b = new Bindings();
   b.uniform('F', 'Frame');
   kinds.forEach((_, i) => b.uniform(`P${i}`, 'Params'));
@@ -423,6 +532,7 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
   b.add('motionZTex', 'texture_2d<f32>', 'f');
   b.add('smp', 'sampler', 's');
   if (geoN) { b.add('gnCur', 'texture_2d<u32>', 'i'); b.add('gnPrev', 'texture_2d<u32>', 'i'); }
+  if (tv.guides) b.add('spreadTex', 'texture_2d<f32>', 'f');   // guideSpreadPass
   kinds.forEach((_, i) => {
     b.add(`input${i}`, 'texture_2d<f32>', 'f');
     b.add(`colorHist${i}`, 'texture_2d<f32>', 'F');
@@ -484,7 +594,8 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
         }
         if (sumW > 0.0) { hist /= sumW; }
       }
-      let cap = historyCap${i}(g, r.world, r.expPrev);
+      ${mH(i) > 1 ? `let capR = historyCap${i}(g, r.world, r.expPrev);
+      let cap = max(capR, ${mH(i).toFixed(6)});   // specularMirrorHistory` : `let cap = historyCap${i}(g, r.world, r.expPrev);`}
       var nS = 0.0;
       if (sumW > 0.0) {
         nPrev /= sumW;
@@ -557,7 +668,7 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
       } else if (sumW > 0.0) {
         n = nS;
       }`}
-      if (sumW > 0.0 || okV) {${softN(i)}
+      if (sumW > 0.0 || okV) {${softN(i)}${mClip(i)}
         var a = max(${P}.alpha, 1.0 / n);
         var am = max(${P}.momentsAlpha, 1.0 / n);
         if ((${P}.flags & P_ANTILAG) != 0u) {
@@ -626,11 +737,12 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
       if (sumW > 0.0) {
         nPrev /= sumW;
         mHist /= sumW;
-        n = min(nPrev + 1.0, historyCap${i}(g, r.world, r.expPrev));${softN(i)}
-        var a = max(${P}.alpha, 1.0 / n);
-        var am = max(${P}.momentsAlpha, 1.0 / n);
+        ${mH(i) > 1 ? `let capR = historyCap${i}(g, r.world, r.expPrev);
+        n = min(nPrev + 1.0, max(capR, ${mH(i).toFixed(6)}));   // specularMirrorHistory` : `n = min(nPrev + 1.0, historyCap${i}(g, r.world, r.expPrev));`}${softN(i)}${mClip(i)}
+        var a = max(${P}.alpha${GA}, 1.0 / n);
+        var am = max(${P}.momentsAlpha${GA}, 1.0 / n);
         if ((${P}.flags & P_ANTILAG) != 0u) {
-          let lam = antilagLambda${i}(p);
+          ${tv.guides ? 'var' : 'let'} lam = antilagLambda${i}(p);${guideLambdaWgsl(i, tv.guides)}
           a = mix(a, 1.0, lam);
           am = mix(am, 1.0, lam);
           // A-SVGF code: n = 1/alpha. Compounded every frame, a persistent lambda settles at
@@ -651,8 +763,8 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
 ${FRAME_WGSL}
 ${PARAMS_STRUCT}
 ${b.wgsl}
-${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}
-${kinds.map((k, i) => capWgsl(k, i) + antilagWgsl(i)).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
+${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}${tv.jitter ? JITTER_TAP_WGSL : ''}
+${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (tv.guides?.far ? antilagFarWgsl(i, tv.guides.far) : '') + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
@@ -668,7 +780,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let reset = hasFlag(FRAME_RESET);
   var r: Reproj;
   var fbMask = 0u;
-  var fb0 = vec2i(0);${soft ? `
+  var fb0 = vec2i(0);${tv.guides ? `
+  var js = 0.0;   // jitterGuides: guide spread of this pixel` : ''}${soft ? `
   var sAgree = 2.0;   // normalTest 'soft': normal agreement of a soft-accepted footprint (2: not soft)` : ''}
   if (!reset) {${geoN ? `
     let gnC = unpackGN(textureLoad(gnCur, p, 0).x);   // historyNormal 'geometric'` : ''}
@@ -679,7 +792,21 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     if (!r.allValid) {
       nTol = relNormalTol(p, g, P0.normalTol);
       if (nTol < P0.normalTol) { r = reproject(p, g, P0.planeTol, nTol); }
-    }` : ''}${fallback === '3x3' ? `
+    }` : ''}${tv.jitter ? `
+    // jitterHistory: taps on a surface that a neighbour of p shows this frame
+    if (!r.allValid) {
+      for (var k = 0; k < 4; k++) {
+        if (r.valid[k] < 0.5 && r.bil[k] > 0.0 && jitterTapValid(r.base + TAP_OFFS[k], p, P0.planeTol, ${NT})) { r.valid[k] = 1.0; }
+      }
+      r.w = r.bil * r.valid;
+      r.sumW = r.w.x + r.w.y + r.w.z + r.w.w;
+      r.allValid = all(r.valid > vec4f(0.5));
+    }` : ''}${tv.guides ? `
+    // jitterGuides: several surfaces inside this pixel's neighbourhood: the test cannot tell a jitter switch from a
+    // disocclusion here, so the footprint is taken as it is (a blend of those surfaces, as the pixel area holds)
+    // (faded out as the image moves: a moving silhouette's disocclusion looks the same and would bleed)
+    js = textureLoad(spreadTex, p, 0).r * (1.0 - smoothstep(${(tv.guides.motion / 3).toFixed(6)}, ${tv.guides.motion.toFixed(6)}, length((uvOf(p) - r.prevUV) * F.dims)));
+    if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }` : ''}${fallback === '3x3' ? `
     if (r.sumW <= 0.01) {
       // SVGF sec. 4.1: 3x3 fallback (thin geometry), equal weights.
       fb0 = vec2i(floor(r.prevUV * F.dims));
@@ -714,21 +841,227 @@ ${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i)
   return { code, entries: b.entries };
 }
 
-// ---- variance estimation --------------------------------------------------------
+// ---- input spike clamp (option `fireflyClamp`) -------------------------------------------------------
 
 /**
- * Options of the variance pass. `historyWeight[i]` (target 1 candidate `spatialHistoryWeight`, our design;
- * results/T1-recovery.md): in the young-history spatial estimate, weight each neighbour also by its own
- * history length n_q, capped at bitcast<f32>(Params.pad0) (inverse-variance weighting of neighbours that
- * average n_q samples), so a young pixel next to valid history takes its colour and moments mostly from
- * there. Compiled in only when on (default path unchanged).
+ * Option `fireflyClamp` (our design; results/JITTER-NATIVE-BENCH.md, "Flashes"): a pre-pass that limits how far one input
+ * sample may stand out before anything else reads it (the anti-lag gradient and the temporal pass both take the clamped
+ * copy, so a spike can neither enter the history nor be read as a lighting change). At 1 spp a rare path returns a sample
+ * hundreds of times the local mean; the history takes a tenth of it and the a-trous filter spreads that over the surface: a
+ * flash of one or two frames.
+ * The limit is mean + k[i] standard deviations of the luminance the spot normally sees, the larger of two estimates:
+ *   - temporal: the accumulated first and second moments at the pixel's reprojected position (3x3, where there is history);
+ *   - spatial: this frame's input around the pixel (5x5 without the centre).
+ * A spread, not a multiple of the mean: where light normally arrives in a few bright samples (small lamps, a sky opening)
+ * the spread is large and those samples pass, which a mean-based limit would cut (it cost a third of the light on the lamp
+ * scenes). A sample is never cut below 1 / DESPIKE_MAX_CUT of itself, so new light in a dark, history-less spot still
+ * raises the statistics and passes after a few samples. The sample keeps its colour and is scaled down. k[i] = 0: that
+ * signal is passed through untouched and gets no bindings.
  */
+export const DESPIKE_MAX_CUT = 64;
+export function despikePass(kinds: SignalKind[], k: number[]): PassDef {
+  const b = new Bindings();
+  b.uniform('F', 'Frame');
+  b.add('motionTex', 'texture_2d<f32>', 'f');
+  const I = kinds.map((_, i) => i).filter((i) => (k[i] ?? 0) > 0);
+  I.forEach((i) => {
+    b.add(`input${i}`, 'texture_2d<f32>', 'f');
+    b.add(`accumPrev${i}`, 'texture_2d<f32>', 'F');
+    b.add(`momentsPrev${i}`, 'texture_2d<f32>', 'f');
+    b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
+  });
+  const code = /* wgsl */ `
+${FRAME_WGSL}
+${b.wgsl}
+fn lumIn(c: vec3f) -> f32 {
+  let l = luma(max(c, vec3f(0.0)));
+  return select(0.0, l, l == l && l < 3.0e38);
+}
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let p = vec2i(gid.xy);
+  if (!inside(p)) { return; }
+  let mv = textureLoad(motionTex, p, 0).xy;   // NDC delta, current - previous, +y up
+  let q = vec2i(floor((uvOf(p) - vec2f(mv.x, -mv.y) * 0.5) * F.dims));
+  let useHist = !hasFlag(FRAME_RESET) && inside(q);
+  ${I.map((i) => /* wgsl */ `
+  {
+    let c = textureLoad(input${i}, p, 0);
+    let l = lumIn(c.rgb);
+    var s1 = 0.0;
+    var s2 = 0.0;
+    for (var dy = -2; dy <= 2; dy++) {
+      for (var dx = -2; dx <= 2; dx++) {
+        if (dx == 0 && dy == 0) { continue; }
+        let v = lumIn(textureLoad(input${i}, clampPix(p + vec2i(dx, dy)), 0).rgb);
+        s1 += v;
+        s2 += v * v;
+      }
+    }
+    s1 /= 24.0;
+    var lim = s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0));
+    if (useHist) {
+      var m = vec2f(0.0);
+      var hn = 0.0;
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          let t = clampPix(q + vec2i(dx, dy));
+          if (textureLoad(accumPrev${i}, t, 0).a >= 4.0) { m += textureLoad(momentsPrev${i}, t, 0).rg; hn += 1.0; }
+        }
+      }
+      if (hn > 0.0) {
+        m /= hn;
+        lim = max(lim, m.x + ${k[i]!.toFixed(6)} * sqrt(max(m.y - m.x * m.x, 0.0)));
+      }
+    }
+    lim = max(lim, l / ${DESPIKE_MAX_CUT.toFixed(1)});
+    textureStore(dst${i}, p, vec4f(c.rgb * select(1.0, lim / l, l > lim), c.a));
+  }`).join('')}
+}
+`;
+  return { code, entries: b.entries };
+}
+
+// ---- guide spread (option `jitterGuides`) ----------------------------------------------------------------
+
+/**
+ * Option `jitterGuides`: GUIDE_SPREAD_WGSL once per frame into an r32float texture (`spreadTex` of the temporal, a-trous
+ * and stabilize passes). Each of those seven passes computed it per pixel before (9 guide taps): +2.5 ms at 1080p for
+ * one signal (results/JITTER-NATIVE-BENCH.md). Sky pixels store 0 (no pass reads them). +4 B / px.
+ */
+export function guideSpreadPass(kinds: SignalKind[]): PassDef {
+  const b = baseBindings(kinds);
+  b.add('spreadOut', 'texture_storage_2d<r32float, write>', 'r32float');
+  const code = /* wgsl */ `
+${header(b)}
+${GUIDE_SPREAD_WGSL}
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let p = vec2i(gid.xy);
+  if (!inside(p)) { return; }
+  let g = geoTap(geoCur, p);
+  var s = 0.0;
+  if (g.z > 0.0) { s = guideSpread(p, g, P0.planeTol, P0.normalTol); }
+  textureStore(spreadOut, p, vec4f(s, 0.0, 0.0, 0.0));
+}
+`;
+  return { code, entries: b.entries };
+}
+
+// ---- output stabilization (track D, option `stabilize`: D1 / D6) ----------------------------------
+
+/**
+ * Per signal: blend floor (stabilizeAlpha), clip width in standard deviations (stabilizeClip), history cap
+ * (STABILIZE_MAX_HISTORY in svgf.ts) and the anti-lag lambda's gain (stabilizeAntiLagGain; 1 or absent = lambda as is).
+ */
+export interface StabilizeVariant {
+  alpha: number[]; clip: number[]; maxHistory: number[]; lambdaGain?: number[];
+  /** Per signal: stabilize this one (default all). A signal that is off gets no bindings and no code in the pass. */
+  on?: boolean[];
+  /** Option `jitterGuides`: as in the temporal pass (TemporalVariant.guides): untested footprint, lambda and blend floor scaled, where the guides disagree. */
+  guides?: { alphaScale: number; motion: number; far?: number };
+}
+
+/**
+ * Temporal stabilization of the filtered output (track D experiment, tracks/d.md; our design after the TAA literature:
+ * Karis 2014, "High-Quality Temporal Supersampling", SIGGRAPH Advances: reproject the previous output and clamp it to the
+ * current neighbourhood; Salvi 2016, "An Excursion in Temporal Supersampling", GDC: clip to the neighbourhood mean +-
+ * gamma sigma instead of the min / max box). The previous stabilized output is fetched through the same 2x2 plane / normal
+ * test as the temporal pass (bilinear over valid taps), clipped in YCoCg to the 3x3 mean +- clip x sigma of this frame's
+ * filtered output, and blended with weight max(alpha, 1 / n) (n its own history length, capped), raised to 1 by the
+ * anti-lag lambda. A-SVGF's own history is untouched (the stabilized image is never fed back into the filter).
+ */
+export function stabilizePass(kinds: SignalKind[], sv: StabilizeVariant): PassDef {
+  const b = baseBindings(kinds);
+  b.add('geoPrev', 'texture_2d<u32>', 'i');
+  b.add('motionTex', 'texture_2d<f32>', 'f');
+  b.add('motionZTex', 'texture_2d<f32>', 'f');
+  if (sv.guides) b.add('spreadTex', 'texture_2d<f32>', 'f');   // guideSpreadPass
+  const on = (i: number) => sv.on?.[i] ?? true;
+  kinds.forEach((_, i) => {
+    if (!on(i)) return;
+    b.add(`cur${i}`, 'texture_2d<f32>', 'f');
+    b.add(`hist${i}`, 'texture_2d<f32>', 'f');
+    b.add(`grad${i}`, 'texture_2d<f32>', 'f');
+    b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
+  });
+  const I = kinds.map((_, i) => i).filter(on);
+  const k6 = (x: number) => x.toFixed(6);
+  const code = /* wgsl */ `
+${header(b)}
+${REPROJECT_WGSL}
+${I.map((i) => antilagWgsl(i) + (sv.guides?.far ? antilagFarWgsl(i, sv.guides.far) : '')).join('\n')}
+fn toYCoCg(c: vec3f) -> vec3f { return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
+fn fromYCoCg(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let p = vec2i(gid.xy);
+  if (!inside(p)) { return; }
+  let g = geoCenter(p);
+  ${I.map((i) => `let c${i} = finite3(max(textureLoad(cur${i}, p, 0).rgb, vec3f(0.0)));`).join('\n  ')}
+  if (g.z <= 0.0 || hasFlag(FRAME_RESET)) {
+    ${I.map((i) => `textureStore(dst${i}, p, vec4f(c${i}, 1.0));`).join('\n    ')}
+    return;
+  }
+  ${sv.guides ? `var r = reproject(p, g, P0.planeTol, P0.normalTol);
+  let js = textureLoad(spreadTex, p, 0).r * (1.0 - smoothstep(${k6(sv.guides.motion / 3)}, ${k6(sv.guides.motion)}, length((uvOf(p) - r.prevUV) * F.dims)));
+  if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }` : 'let r = reproject(p, g, P0.planeTol, P0.normalTol);'}
+  ${I.map((i) => /* wgsl */ `
+  {
+    var m1 = vec3f(0.0);
+    var m2 = vec3f(0.0);
+    for (var dy = -1; dy <= 1; dy++) {
+      for (var dx = -1; dx <= 1; dx++) {
+        let y = toYCoCg(finite3(max(textureLoad(cur${i}, clampPix(p + vec2i(dx, dy)), 0).rgb, vec3f(0.0))));
+        m1 += y;
+        m2 += y * y;
+      }
+    }
+    m1 /= 9.0;
+    let sd = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
+    var col = c${i};
+    var n = 1.0;
+    if (r.sumW > 0.01) {
+      var h = vec3f(0.0);
+      var hn = 0.0;
+      for (var k = 0; k < 4; k++) {
+        let w = r.w[k];
+        let t = textureLoad(hist${i}, clampPix(r.base + TAP_OFFS[k]), 0);
+        h += t.rgb * w;
+        hn += t.a * w;
+      }
+      h /= r.sumW;
+      hn /= r.sumW;
+      // variance clipping toward the mean (Salvi 2016)
+      let yh = toYCoCg(h);
+      let ext = ${k6(sv.clip[i])} * sd + vec3f(1e-6);
+      let d = yh - m1;
+      let s = max(max(abs(d.x) / ext.x, abs(d.y) / ext.y), abs(d.z) / ext.z);
+      let hc = fromYCoCg(select(yh, m1 + d / s, s > 1.0));
+      n = min(hn + 1.0, ${k6(sv.maxHistory[i])});
+      var a = max(${k6(sv.alpha[i])}${sv.guides ? ` * (1.0 - ${k6(1 - sv.guides.alphaScale)} * js)` : ''}, 1.0 / n);
+      if ((P${i}.flags & P_ANTILAG) != 0u) {
+        ${sv.guides ? 'var' : 'let'} lam = ${(sv.lambdaGain?.[i] ?? 1) !== 1 ? `min(1.0, ${k6(sv.lambdaGain![i])} * antilagLambda${i}(p))` : `antilagLambda${i}(p)`};${guideLambdaWgsl(i, sv.guides)}
+        a = mix(a, 1.0, lam);
+        n = min(n, 1.0 / a);
+      }
+      col = mix(max(hc, vec3f(0.0)), c${i}, a);
+    }
+    textureStore(dst${i}, p, vec4f(col, n));
+  }`).join('')}
+}
+`;
+  return { code, entries: b.entries };
+}
+
+// ---- variance estimation --------------------------------------------------------
+
+/** Options of the variance pass. */
 export interface VarianceVariant {
-  historyWeight?: boolean[];
   /**
    * Workgroup-shared tile for the young-history spatial estimate (results/SVGF-COST.md): the workgroup's largest
    * radius R (0-3) is found with a workgroup max; when R > 0 the (8 + 2R)^2 neighbourhood is loaded and decoded
-   * once into workgroup memory and the loop reads it from there. Same arithmetic per pixel. Not with historyWeight.
+   * once into workgroup memory and the loop reads it from there. Same arithmetic per pixel.
    */
   tile?: boolean;
   /**
@@ -747,7 +1080,6 @@ export function variancePass(kinds: SignalKind[], vv: VarianceVariant = {}): Pas
   });
   const I = kinds.map((_, i) => i);
   const tile = !!vv.tile;
-  if (tile && vv.historyWeight?.some(Boolean)) throw new Error('variancePass: tile does not support historyWeight');
   const yf = tile && !!vv.youngFlag?.some(Boolean);
   if (yf) b.add('youngOut', 'texture_storage_2d<r32uint, write>', 'r32uint');
   const anySpec = kinds.includes('specular');
@@ -850,10 +1182,7 @@ ${prologue}
       let off = vec2f(f32(dx), f32(dy));
       let ring = max(abs(dx), abs(dy));
       ${I.map((i) => /* wgsl */ `
-      if (ring <= rad${i}) {${vv.historyWeight?.[i] ? `
-        let aq${i} = textureLoad(accumCur${i}, q, 0);
-        let w = wGeo${i}(g, gq, off) * min(aq${i}.a, bitcast<f32>(P${i}.pad0));
-        sc${i} += aq${i}.rgb * w;` : tile ? `
+      if (ring <= rad${i}) {${tile ? `
         let w = wGeo${i}(g, gq, off);
         let aq = vA${i}[tq];
         sc${i} += vec3f(unpack2x16float(aq.x), unpack2x16float(aq.y).x) * w;
@@ -885,24 +1214,22 @@ ${prologue}
 // ---- a-trous ----------------------------------------------------------------------
 
 export interface AtrousVariant {
-  /** Write the result as next frame's color history (feedback, iteration 0). */
-  writeHist: boolean;
   /** Last iteration: write the output texture (optionally remodulated). */
   last: boolean;
   /** 3x3 box (A-SVGF) instead of the 5x5 B3 spline. */
   box: boolean;
   /**
-   * Per signal (target 1 candidate `youngLuminanceWeight`, our design; results/T1-recovery.md): relax the
-   * luminance edge-stop of young pixels. t = (n - 1) / (rampFrames - 1) clamped, n the centre's history length;
-   * the luminance exponent is scaled by mix(k, 1, t), k = bitcast<f32>(pad1). Compiled in only when on.
-   */
-  youngLum?: boolean[];
-  /**
    * Per signal (`youngNormalPower`, same t): the normal power form's exponent is exp2(mix(log2 s, log2 sigmaN, t)),
-   * s = bitcast<f32>(pad2) when > 0. Compiled in only where the power form can run (diffuse, or specular with
-   * `specularNormalWeight: 'power'`); the specular lobe cutoff never reads it.
+   * s = bitcast<f32>(pad2) when > 0. Compiled in only where the power form runs (diffuse-kind signals); the specular
+   * lobe cutoff never reads it.
    */
   youngNormal?: boolean[];
+  /**
+   * Option `jitterGuides`: per signal, the normal power form's exponent where the guides disagree inside the centre's 3x3
+   * neighbourhood (GUIDE_SPREAD_WGSL): exponent = mix(e, min(e, this), js). 0 = off. Diffuse-kind signals only. The normals of
+   * such a pixel are one sample of several surfaces, so a sharp normal stop only keeps noise.
+   */
+  guides?: number[];
   /** The young variants read the history length only in 8x8 tiles that the variance pass flagged (`youngTile`). */
   youngTile?: boolean;
   /**
@@ -913,6 +1240,12 @@ export interface AtrousVariant {
   tile?: number;
   /** The signals share sigmaZ: compute the depth weight once per tap (signal 0's) for all of them. */
   sharedDepth?: boolean;
+  /**
+   * `youngHistoryFeedback` (iteration 0 only; issue #51 candidate): per signal, the ramp length in frames (0 = off).
+   * The pass also writes next frame's colour history `feed`: this iteration's output for a pixel with history length 1,
+   * blended linearly to the unfiltered accumulation at `frames`; alpha = the history length, as in `accum`.
+   */
+  feed?: number[];
 }
 
 export const B3 = [0.0625, 0.25, 0.375, 0.25, 0.0625];
@@ -926,17 +1259,20 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
     b.add(`accumCur${i}`, 'texture_2d<f32>', 'f');
     b.add(`demod${i}`, 'texture_2d<f32>', 'f');
     b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
-    if (v.writeHist) b.add(`hist${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
   });
   const I = kinds.map((_, i) => i);
+  const fd = (i: number) => v.feed?.[i] ?? 0;
+  I.forEach((i) => { if (fd(i) > 0) b.add(`feed${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float'); });
   const sd = !!v.sharedDepth && kinds.length > 1;
   const ts = v.tile ?? 0;   // tile stride
   const tile = ts > 0;
   if (tile && !v.box) throw new Error('atrousPass: tile needs the 3x3 box kernel');
   const TW = 8 + 2 * ts, TN = TW * TW;   // tile side and texel count
-  const yL = (i: number) => !!v.youngLum?.[i];
   const yN = (i: number) => !!v.youngNormal?.[i];
-  const young = (i: number) => yL(i) || yN(i);
+  const gN = (i: number) => (kinds[i] === 'diffuse' ? v.guides?.[i] ?? 0 : 0);
+  const anyG = I.some((i) => gN(i) > 0);
+  if (anyG) b.add('spreadTex', 'texture_2d<f32>', 'f');   // guideSpreadPass
+  const young = yN;
   const yTile = !!v.youngTile && I.some(young);
   if (yTile) b.add('youngTile', 'texture_2d<u32>', 'i');
   const inner: [number, number][] = [];
@@ -947,7 +1283,6 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
   const store = (i: number, c: string, sd: string) => v.last
     ? `textureStore(dst${i}, p, vec4f(${c} * select(vec3f(1.0), textureLoad(demod${i}, p, 0).rgb, (P${i}.flags & P_REMODULATE) != 0u), 1.0));`
     : `textureStore(dst${i}, p, vec4f(${c}, ${sd}));`;
-  const hist = (i: number, c: string) => v.writeHist ? `textureStore(hist${i}, p, vec4f(${c}, textureLoad(accumCur${i}, p, 0).a));` : '';
   // tile index of the tap at (x, y) (in units of the stride) relative to the centre texel ci
   const ti = (x: number, y: number) => (x === 0 && y === 0 ? 'ci' : `ci + ${(y * TW + x) * ts}`);
   // one tap: geometry once, then per signal
@@ -961,7 +1296,7 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
         let wz = wDepth0(g, gq, vec2f(off));` : ''}
         ${I.map((i) => /* wgsl */ `{
           let s = ${sample(i)};
-          let w = ${f32s(h(x, y))} * ${sd ? `wGeoZ${i}(g, gq, vec2f(off), wz)` : `wGeo${i}(g, gq, vec2f(off))`} * exp(-abs(luma(s.rgb) - lc${i}) ${yL(i) ? `* lumK${i} ` : ''}/ lumDenom${i});
+          let w = ${f32s(h(x, y))} * ${sd ? `wGeoZ${i}(g, gq, vec2f(off), wz)` : `wGeo${i}(g, gq, vec2f(off))`} * exp(-abs(luma(s.rgb) - lc${i}) / lumDenom${i});
           sumC${i} += s.rgb * w;
           sumV${i} += s.a * s.a * w * w;
           sumW${i} += w;
@@ -1021,14 +1356,16 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   const code = /* wgsl */ `
 ${header(b)}
 struct Iter { stride: i32, iteration: i32, pad0: i32, pad1: i32 }
-${kinds.map((k, i) => weightsWgsl(k, i, yN(i))).join('\n')}
+${kinds.map((k, i) => weightsWgsl(k, i, yN(i) || gN(i) > 0)).join('\n')}
 ${tileWgsl}
 ${prologue}
   if (g.z <= 0.0) {
-    ${I.map((i) => `${store(i, `c${i}.rgb`, `c${i}.a`)} ${hist(i, `c${i}.rgb`)}`).join('\n    ')}
+    ${I.map((i) => `${store(i, `c${i}.rgb`, `c${i}.a`)}${fd(i) > 0 ? `
+    textureStore(feed${i}, p, textureLoad(accumCur${i}, p, 0));` : ''}`).join('\n    ')}
     return;
   }
 ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
+` : ''}${anyG ? `  let jsA = textureLoad(spreadTex, p, 0).r;   // jitterGuides
 ` : ''}  // SVGF sec. 4.4: a 3x3 Gaussian of the variance drives the luminance weight
   // only. The 3x3 taps are the inner taps of this iteration's kernel, loaded once
   // and reused (exactly the paper's prefilter at stride 1; wider at larger
@@ -1041,10 +1378,11 @@ ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
   let lumDenom${i} = P${i}.sigmaL * sqrt(max(gVar${i}, 0.0)) + 1e-10;${young(i) ? `
   ${yTile ? `var tY${i} = 1.0;   // settled tile: every pixel's t is 1
   if (youngHere) { tY${i} = clamp((textureLoad(accumCur${i}, p, 0).a - 1.0) / max(P${i}.rampFrames - 1.0, 1e-3), 0.0, 1.0); }`
-    : `let tY${i} = clamp((textureLoad(accumCur${i}, p, 0).a - 1.0) / max(P${i}.rampFrames - 1.0, 1e-3), 0.0, 1.0);`}` : ''}${yL(i) ? `
-  let lumK${i} = mix(bitcast<f32>(P${i}.pad1), 1.0, tY${i});` : ''}${yN(i) ? `
+    : `let tY${i} = clamp((textureLoad(accumCur${i}, p, 0).a - 1.0) / max(P${i}.rampFrames - 1.0, 1e-3), 0.0, 1.0);`}` : ''}${yN(i) ? `
   let sY${i} = bitcast<f32>(P${i}.pad2);
-  sigmaNEff${i} = select(P${i}.sigmaN, exp2(mix(log2(max(sY${i}, 1e-3)), log2(P${i}.sigmaN), tY${i})), sY${i} > 0.0);` : ''}
+  sigmaNEff${i} = select(P${i}.sigmaN, exp2(mix(log2(max(sY${i}, 1e-3)), log2(P${i}.sigmaN), tY${i})), sY${i} > 0.0);` : ''}${gN(i) > 0 ? `${yN(i) ? '' : `
+  sigmaNEff${i} = P${i}.sigmaN;`}
+  sigmaNEff${i} = mix(sigmaNEff${i}, min(sigmaNEff${i}, ${f32s(gN(i))}), jsA);   // jitterGuides` : ''}
   let hc${i} = ${f32s(h(0, 0))};
   var sumC${i} = c${i}.rgb * hc${i};
   var sumV${i} = c${i}.a * c${i}.a * hc${i} * hc${i};
@@ -1055,8 +1393,9 @@ ${yTile ? `  let youngHere = textureLoad(youngTile, p / 8, 0).r != 0u;
   {
     let outC = sumC${i} / sumW${i};
     let outS = sqrt(sumV${i}) / sumW${i};   // standard deviation
-    ${store(i, 'outC', 'outS')}
-    ${hist(i, 'outC')}
+    ${store(i, 'outC', 'outS')}${fd(i) > 0 ? `
+    let aF = textureLoad(accumCur${i}, p, 0);   // youngHistoryFeedback
+    textureStore(feed${i}, p, vec4f(mix(outC, aF.rgb, clamp((aF.a - 1.0) / ${f32s(Math.max(fd(i) - 1, 1e-3))}, 0.0, 1.0)), aF.a));` : ''}
   }`).join('')}
 }
 `;

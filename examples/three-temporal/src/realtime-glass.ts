@@ -28,14 +28,15 @@ import {
   type N, LIGHT_C, LIGHT_N, LIGHT_U, LIGHT_V, LIGHT_ASPECT, buildScene, equivalentSphereRadius, blueNoise,
   AccumulateNode, readTexture, nonFiniteCount,
 } from './realtime/scene';
+import { shOptionsFromUrl } from './realtime/sh-options';
 
 mountShell({ id: 'three-temporal-realtime-glass' });
 
 const q = new URLSearchParams(location.search);
 const W = Number(q.get('w') ?? 960), H = Number(q.get('h') ?? 540);
 const manual = q.has('manual');
-const shOptions: Record<string, unknown> = {};
-for (const [k, v] of q) if (k.startsWith('sh.')) shOptions[k.slice(3)] = v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v);
+// &sh.<option>=<value>: ShadowDenoiser options for both shadow nodes; unknown keys warn (console and a red line)
+const shOptions = shOptionsFromUrl(q);
 
 type View = 'split' | 'grey' | 'ours' | 'noisy' | 'ref';
 type Show = 'lit' | 'mask';

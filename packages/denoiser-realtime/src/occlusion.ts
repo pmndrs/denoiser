@@ -18,12 +18,13 @@
 import { withF16Rounding, type F16Rounding } from './f16';
 import type { FrameCamera, FrameGuides, TemporalConfig, TemporalDenoiser } from '@pmndrs/denoiser-core';
 import { PassTimer } from './common';
-import { makeBindGroup, makeLayout, makePipeline, runPass, storageTex } from './gpu';
+import { beginSharedPass, endSharedPass, makeBindGroup, makeLayout, makePipeline, runPass, storageTex } from './gpu';
 import { GuidePass } from './guides';
 import {
   recurrentPassCount, RecurrentPipeline, resolveRecurrent, usesDeprecatedAntiLag, warnDeprecatedAntiLag, type RecurrentOptions,
   type ResolvedRecurrent,
 } from './recurrent';
+import { GRADIENT_ITERATIONS } from './shaders/gradient';
 import { normalizeHitWgsl, OCC_NORM_SIZE } from './shaders/occlusion';
 import { resolveOptions, SvgfPipeline, type ResolvedOptions, type SpecularSvgfOptions } from './svgf';
 
@@ -50,7 +51,11 @@ interface OcclusionCommon {
   hitDistanceScale?: number;
   /** b, per unit of view depth. Default 0.05 (0 = a world-space AO radius, SPEC O-3). */
   hitDistanceViewScale?: number;
-  /** Per-pass GPU timestamps into `gpuTimings` when supported. Default true. */
+  /**
+   * Per-pass GPU timestamps into `gpuTimings` when supported (a profiling aid). Default false for filter 'svgf' since
+   * track D's D5 (without them the frame runs in one compute pass; same output), the recurrent filter's own default
+   * (true) for 'recurrent'.
+   */
   timestamps?: boolean;
 }
 
@@ -89,9 +94,18 @@ function resolveOcclusion(options: OcclusionDenoiserOptions): ResolvedOcclusion 
   // antiLag inherits SVGF's default 'auto': 'off' was tried as the occlusion default and reverted
   // (results/OCCLUSION-ANTILAG.md: AO contact -0.6 dB, AO flicker +15 %, SO -0.9 dB for -0.2 / -0.8 ms)
   // youngNormalPower: unmeasured on occlusion (TASKS T1 follow-ups); antiLagChroma: q26's A/B (T3) didn't cover AO / SO, and ĥ is
-  // grey. Inherited from SVGF's defaults (measured on AO / SO too): f16Rounding 'nearest' (q25), normalTest 'soft' (q31)
-  const base = { sigmaLuminance: 1.5, atrousIterations: 3, youngNormalPower: 0, antiLagChroma: false, outputAliasing: false, ...svgf, remodulate: false };
-  const perSignal = signals.map((k) => resolveOptions(k === 'specular' && svgf.temporalAlpha === undefined ? { ...base, temporalAlpha: 0.3 } : base));
+  // grey. Inherited from SVGF's defaults (measured on AO / SO too): f16Rounding 'nearest' (q25), normalTest 'soft' (q31).
+  // Track D phase 2 options pass through: stabilize (D6, output stabilization of ĥ; off unless asked: phase 3 measured
+  // AO -0.7 to -1.4 dB at every value tried, tracks/d.md "Phase 3") and antiLagRobust (D2; off unless asked: unmeasured
+  // on SO, neutral on AO in phase 2; per-signal values: AO as diffuse, SO as specular)
+  // The diffuse antiLagNoiseFloor 8 (2026-12-01) was measured on path-traced radiance only: AO / SO keep the floors 2 / 1
+  // unless asked. fireflyClamp stays off: the input is bounded (0..1), so one sample cannot flash a surface, and with the
+  // clamp at 16 the AO output of golden-G3-hold is the same to 4 digits (issue #54)
+  const base = { sigmaLuminance: 1.5, atrousIterations: 3, youngNormalPower: 0, antiLagChroma: false, outputAliasing: false, stabilize: false, antiLagRobust: false, fireflyClamp: 0, ...svgf, remodulate: false };
+  const perSignal = signals.map((k) => resolveOptions({
+    ...base, ...(svgf.antiLagNoiseFloor === undefined ? { antiLagNoiseFloor: k === 'diffuse' ? 2 : 1 } : {}),
+    ...(k === 'specular' && svgf.temporalAlpha === undefined ? { temporalAlpha: 0.3 } : {}),
+  }));
   return { filter, signals, o: perSignal[0], perSignal, hitDistanceScale, hitDistanceViewScale };
 }
 
@@ -194,7 +208,7 @@ export class OcclusionDenoiser implements TemporalDenoiser<OcclusionInputs> {
       this.svgf = new SvgfPipeline(device, r.signals.map((k, i) => ({ kind: k, opts: r.perSignal[i] })), this.name);
       this.norm = new HitDistanceNormalizer(device, 'geo', `${this.name} normalize`, r.o.f16Rounding);
       this.norm.setCurve(r.hitDistanceScale, r.hitDistanceViewScale);
-      passes = 3 + r.o.atrousIterations + (r.o.antiLag !== 'off' ? 2 + r.o.gradientIterations : 0);
+      passes = 3 + r.o.atrousIterations + (r.o.antiLag !== 'off' ? 2 + GRADIENT_ITERATIONS : 0) + (this.svgf.stabilizes ? 1 : 0);
     }
     const ts = r.o.timestamps;
     this.timer = ts && PassTimer.supported(device) ? new PassTimer(device, passes + 2) : undefined;
@@ -238,6 +252,8 @@ export class OcclusionDenoiser implements TemporalDenoiser<OcclusionInputs> {
     }
     const enc = this.device.createCommandEncoder({ label: this.name });
     this.timer?.begin();
+    // D5: untimed, the prepass, the normalization and the filter share one compute pass (same output)
+    const own = beginSharedPass(enc, !!this.timer, this.name);
     this.gp.encode(enc, this.timer, guides, camera, this.needsReset);
     if (this.rec) {
       this.rec.encode(enc, this.timer, this.gp, hits.map((h) => ({ hitDistance: h })), guides.motion, guides.motionZ,
@@ -248,6 +264,7 @@ export class OcclusionDenoiser implements TemporalDenoiser<OcclusionInputs> {
         // historyNormal 'geometric' reads the extra guide (results/SVGF-FOLLOWUPS.md); undefined otherwise
         { normal: guides.normal, geometricNormal: (guides as { geometricNormal?: GPUTexture }).geometricNormal });
     }
+    if (own) endSharedPass(enc);
     const after = this.timer?.end(enc);
     this.device.queue.submit([enc.finish()]);
     after?.();
