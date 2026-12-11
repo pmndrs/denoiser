@@ -7,6 +7,7 @@ import type {
   TemporalConfig, TemporalDenoiser,
 } from '@pmndrs/denoiser-core';
 import { PassTimer } from './common';
+import { COVERAGE_PASSES, CoverageFront, type CoverageInputOptions } from './coverage';
 import { GRADIENT_ITERATIONS } from './shaders/gradient';
 import { GuidePass } from './guides';
 import {
@@ -32,6 +33,11 @@ export interface SignalExtras {
    * sample re-shaded this frame with the same random numbers, b > 0 = valid.
    */
   gradient?: GPUTexture;
+  /**
+   * `input: 'coverage'`: the fraction of this pixel's rays that hit, 0..1, in .r (1 ray: 0 or 1). Without it
+   * the radiance texture's alpha is read as coverage.
+   */
+  coverage?: GPUTexture;
 }
 
 export type RealtimeDiffuseInputs = DiffuseInputs & SignalExtras;
@@ -42,8 +48,8 @@ export interface RealtimeDiffuseSpecularInputs extends DiffuseSpecularInputs {
 }
 
 /** `filter: 'svgf'` (default) or `filter: 'recurrent'` (opt-in, memory-lean; SPEC §5). */
-export type DiffuseDenoiserOptions = SvgfOptions | RecurrentOptions;
-export type SpecularDenoiserOptions = SpecularSvgfOptions | RecurrentOptions;
+export type DiffuseDenoiserOptions = (SvgfOptions | RecurrentOptions) & CoverageInputOptions;
+export type SpecularDenoiserOptions = (SpecularSvgfOptions | RecurrentOptions) & CoverageInputOptions;
 export type DiffuseSpecularDenoiserOptions = (SpecularSvgfOptions | RecurrentOptions) & {
   /**
    * Overrides for the diffuse signal only (may switch its filter). The shared options apply
@@ -146,12 +152,45 @@ class Single {
   readonly base: Base;
   readonly pipe: Pipe;
   readonly r: Resolved;
-  constructor(device: GPUDevice, kind: Kind, options: Partial<SpecularSvgfOptions> | Partial<RecurrentOptions>, readonly name: string) {
+  /** The coverage front end (`input: 'coverage'`), else undefined: the default path records nothing extra. */
+  readonly cov?: CoverageFront;
+  constructor(device: GPUDevice, kind: Kind, all: (Partial<SpecularSvgfOptions> | Partial<RecurrentOptions>) & CoverageInputOptions, readonly name: string) {
+    const { input, coverageFrames, coverageRadius, ...options } = all;
+    if (input !== undefined && input !== 'radiance' && input !== 'coverage') throw new Error(`${name}: unknown input '${input as string}'`);
     this.r = resolve(options, kind);
     if (this.r.filter === 'recurrent' && usesDeprecatedAntiLag(options)) warnDeprecatedAntiLag(name);
+    if (input === 'coverage' && this.r.filter === 'svgf' && this.r.o.payload !== 'radiance') {
+      throw new Error(`${name}: input 'coverage' needs payload 'radiance'`);
+    }
     this.base = new Base(device, name, this.r.o.timestamps, 0, this.r.filter !== 'recurrent');
     this.pipe = makePipe(device, [{ kind, r: this.r }], name);
-    this.base.setTimer(this.r.o.timestamps, this.pipe.passes + 1);
+    if (input === 'coverage') this.cov = new CoverageFront(device, name, kind, { coverageFrames, coverageRadius });
+    this.base.setTimer(this.r.o.timestamps, this.pipe.passes + 1 + (this.cov ? COVERAGE_PASSES : 0));
+  }
+
+  configure(config: TemporalConfig) {
+    this.base.configure(config);
+    this.pipe.configure(config.width, config.height);
+    this.cov?.configure(config.width, config.height);
+  }
+
+  /** One frame: the coverage front end (when on), then the signal's filter. */
+  dispatch(frame: InputFrame, coverage: GPUTexture | undefined, guides: FrameGuides, camera: FrameCamera, sizes: [string, GPUTexture | undefined][]): GPUTexture {
+    this.base.run(this.name, guides, camera, [...sizes, ['coverage', coverage]], (enc, timer, gp) => {
+      const f = this.cov
+        ? { ...frame, ...this.cov.encode(enc, timer, gp, { radiance: frame.radiance, coverage, hitDistance: frame.hitDistance }, guides.motion, guides.motionZ) }
+        : frame;
+      this.pipe.encode(enc, timer, gp, [f], guides, camera, '');
+    });
+    this.pipe.endFrame();
+    this.cov?.endFrame();
+    return this.pipe.outputs[0]!;
+  }
+
+  dispose() {
+    this.cov?.dispose();
+    this.pipe.dispose();
+    this.base.dispose();
   }
 }
 
@@ -176,23 +215,22 @@ export class DiffuseDenoiser implements TemporalDenoiser<RealtimeDiffuseInputs> 
   get device() { return this.s.base.device; }
   get gpuTimings() { return this.s.base.gpuTimings; }
 
-  configure(config: TemporalConfig): void {
-    this.s.base.configure(config);
-    this.s.pipe.configure(config.width, config.height);
-  }
+  configure(config: TemporalConfig): void { this.s.configure(config); }
 
   dispatch(inputs: RealtimeDiffuseInputs, guides: FrameGuides, camera: FrameCamera): GPUTexture {
     const frame: InputFrame = {
       radiance: inputs.radiance, hitDistance: inputs.hitDistance, demodulation: inputs.demodulation ?? guides.albedo, gradient: inputs.gradient,
       direction: inputs.direction, sh: inputs.sh,
     };
-    this.s.base.run(this.name, guides, camera, [['radiance', inputs.radiance], ['hitDistance', inputs.hitDistance],
-      ['albedo', guides.albedo], ['demodulation', inputs.demodulation], ['direction', inputs.direction], ['sh', inputs.sh]], (enc, timer, gp) => {
-      this.s.pipe.encode(enc, timer, gp, [frame], guides, camera, '');
-    });
-    this.s.pipe.endFrame();
-    return this.s.pipe.outputs[0]!;
+    return this.s.dispatch(frame, inputs.coverage, guides, camera, [['radiance', inputs.radiance], ['hitDistance', inputs.hitDistance],
+      ['albedo', guides.albedo], ['demodulation', inputs.demodulation], ['direction', inputs.direction], ['sh', inputs.sh]]);
   }
+
+  /**
+   * `input: 'coverage'`: the denoised coverage of the last dispatch in .r (rgba16float; valid until the next
+   * dispatch / configure / dispose). Composite with `rgb · C + (1 − C) · fallback`. Undefined otherwise.
+   */
+  get coverage(): GPUTexture | undefined { return this.s.cov?.output; }
 
   resetHistory(): void { this.s.base.resetHistory(); }
 
@@ -202,10 +240,7 @@ export class DiffuseDenoiser implements TemporalDenoiser<RealtimeDiffuseInputs> 
    */
   debugTexture(name: string) { return this.s.pipe.debugTexture(name); }
 
-  dispose(): void {
-    this.s.pipe.dispose();
-    this.s.base.dispose();
-  }
+  dispose(): void { this.s.dispose(); }
 }
 
 /**
@@ -230,10 +265,7 @@ export class SpecularDenoiser implements TemporalDenoiser<RealtimeSpecularInputs
   get device() { return this.s.base.device; }
   get gpuTimings() { return this.s.base.gpuTimings; }
 
-  configure(config: TemporalConfig): void {
-    this.s.base.configure(config);
-    this.s.pipe.configure(config.width, config.height);
-  }
+  configure(config: TemporalConfig): void { this.s.configure(config); }
 
   dispatch(inputs: RealtimeSpecularInputs, guides: FrameGuides, camera: FrameCamera): GPUTexture {
     if (!guides.roughness) throw new Error(`${this.name}: guides.roughness is required`);
@@ -241,23 +273,19 @@ export class SpecularDenoiser implements TemporalDenoiser<RealtimeSpecularInputs
       radiance: inputs.radiance, hitDistance: inputs.hitDistance, demodulation: inputs.demodulation, gradient: inputs.gradient,
       direction: inputs.direction, sh: inputs.sh,
     };
-    this.s.base.run(this.name, guides, camera, [['radiance', inputs.radiance], ['hitDistance', inputs.hitDistance], ['demodulation', inputs.demodulation],
-      ['direction', inputs.direction], ['sh', inputs.sh]], (enc, timer, gp) => {
-      this.s.pipe.encode(enc, timer, gp, [frame], guides, camera, '');
-    });
-    this.s.pipe.endFrame();
-    return this.s.pipe.outputs[0]!;
+    return this.s.dispatch(frame, inputs.coverage, guides, camera, [['radiance', inputs.radiance], ['hitDistance', inputs.hitDistance],
+      ['demodulation', inputs.demodulation], ['direction', inputs.direction], ['sh', inputs.sh]]);
   }
+
+  /** `input: 'coverage'`: the denoised coverage of the last dispatch in .r, see DiffuseDenoiser. Undefined otherwise. */
+  get coverage(): GPUTexture | undefined { return this.s.cov?.output; }
 
   resetHistory(): void { this.s.base.resetHistory(); }
 
   /** @internal Debug textures of the last frame (dev page), see DiffuseDenoiser. */
   debugTexture(name: string) { return this.s.pipe.debugTexture(name); }
 
-  dispose(): void {
-    this.s.pipe.dispose();
-    this.s.base.dispose();
-  }
+  dispose(): void { this.s.dispose(); }
 }
 
 /**
@@ -282,6 +310,11 @@ export class DiffuseSpecularDenoiser implements TemporalDenoiser<RealtimeDiffuse
 
   constructor(device: GPUDevice, options: DiffuseSpecularDenoiserOptions = {}) {
     const { diffuse: dOpts, specular: sOpts, ...shared } = options;
+    for (const o of [shared, dOpts, sOpts]) {
+      if ((o as CoverageInputOptions | undefined)?.input === 'coverage') {
+        throw new Error("DiffuseSpecularDenoiser: input 'coverage' is not available here yet; use DiffuseDenoiser / SpecularDenoiser");
+      }
+    }
     // the shared options (incl. `filter`) apply to both signals; per-signal ones override.
     // Until 2026-10-25 `filter: 'recurrent'` alone meant recurrent diffuse + A-SVGF specular
     // (SPEC §12 item 1: dominated by SVGF on both, now explicit via `specular: { filter: 'svgf', antiLag: 'auto' }`).

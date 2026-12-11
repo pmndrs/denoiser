@@ -11,7 +11,11 @@ environment, and the pipeline of `reflections-hybrid.html`, not the workbench's.
   on a miss / hybrid (SSR, a ray traced against the scene BVH where SSR misses) / ray traced every pixel / an
   accumulated traced reference.
 - **Split:** one noisy signal; the left and right of the divider run it through a denoiser each (raw, FFX reflections,
-  our recurrent, our SVGF).
+  our recurrent, our SVGF, and both of ours with the coverage input mode: hits only into the filter, the prefiltered
+  environment composited after it; results/COVERAGE-INPUT.md).
+- **Accumulated sources:** "SSR + environment, accumulated" and "hybrid, accumulated" average the source's own
+  estimator in linear HDR (what a denoiser of that source should converge to); the "hits + environment" variants do
+  the same under the coverage contract.
 - **Resolver:** FSR3 temporal (`upscaler-src`) at 2x / 1.5x / native (as a TAA) or none.
 - **Traced hits** are shaded cheaply, as hybrid renderers do: albedo and metalness sampled from the model's textures
   per vertex, with vertex normals, both interpolated at the hit; diffuse from the environment's irradiance, metals

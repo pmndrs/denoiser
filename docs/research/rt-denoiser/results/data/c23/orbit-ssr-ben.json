@@ -1,0 +1,208 @@
+{
+ "plan": {
+  "url": "http://127.0.0.1:5227/reflect-bench.html",
+  "base": {
+   "resolve": "1.5",
+   "view": "image"
+  },
+  "groups": [
+   {
+    "name": "ssr ben table 0",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0
+    },
+    "orbit": {
+     "at": [
+      60,
+      90,
+      120
+     ]
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   },
+   {
+    "name": "ssr ben table 0.25",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0.25
+    },
+    "orbit": {
+     "at": [
+      60,
+      90,
+      120
+     ]
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   },
+   {
+    "name": "ssr ben table 0.5",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0.5
+    },
+    "orbit": {
+     "at": [
+      60,
+      90,
+      120
+     ]
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "none",
+   "error": 4.706,
+   "bias": -0.032
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "ffx",
+   "error": 5.004,
+   "bias": -0.177
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "recurrent",
+   "error": 4.148,
+   "bias": -0.341
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "svgf",
+   "error": 4.73,
+   "bias": -0.203
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "recurrent-cov",
+   "error": 4.438,
+   "bias": -0.227
+  },
+  {
+   "group": "ssr ben table 0",
+   "phase": "orbit",
+   "den": "svgf-cov",
+   "error": 4.436,
+   "bias": -0.216
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "none",
+   "error": 5.647,
+   "bias": -1.355
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "ffx",
+   "error": 6.501,
+   "bias": -1.282
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "recurrent",
+   "error": 4.139,
+   "bias": -0.354
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "svgf",
+   "error": 4.713,
+   "bias": -0.203
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "recurrent-cov",
+   "error": 6.718,
+   "bias": 1.322
+  },
+  {
+   "group": "ssr ben table 0.25",
+   "phase": "orbit",
+   "den": "svgf-cov",
+   "error": 6.705,
+   "bias": 1.324
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "none",
+   "error": 8.825,
+   "bias": -3.755
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "ffx",
+   "error": 9.949,
+   "bias": -4.015
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "recurrent",
+   "error": 4.19,
+   "bias": 0.162
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "svgf",
+   "error": 5.002,
+   "bias": -0.125
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "recurrent-cov",
+   "error": 4.628,
+   "bias": 0.119
+  },
+  {
+   "group": "ssr ben table 0.5",
+   "phase": "orbit",
+   "den": "svgf-cov",
+   "error": 4.623,
+   "bias": 0.115
+  }
+ ]
+}

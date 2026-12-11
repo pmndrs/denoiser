@@ -1,0 +1,436 @@
+{
+ "plan": {
+  "url": "http://127.0.0.1:5227/reflect-bench.html",
+  "base": {
+   "resolve": "1.5",
+   "view": "image"
+  },
+  "groups": [
+   {
+    "name": "ssr defaults",
+    "cfg": {
+     "preset": "defaults",
+     "refl": "ssr",
+     "tableRough": 0
+    },
+    "still": {
+     "warm": 64,
+     "frames": 16
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   },
+   {
+    "name": "hybrid ben table 0",
+    "cfg": {
+     "preset": "ben",
+     "refl": "hybrid",
+     "tableRough": 0
+    },
+    "still": {
+     "warm": 64,
+     "frames": 16
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   },
+   {
+    "name": "hybrid defaults",
+    "cfg": {
+     "preset": "defaults",
+     "refl": "hybrid",
+     "tableRough": 0
+    },
+    "still": {
+     "warm": 64,
+     "frames": 16
+    },
+    "dens": [
+     "none",
+     "ffx",
+     "recurrent",
+     "svgf",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   },
+   {
+    "name": "timing ssr ben 0.25",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0.25
+    },
+    "timing": {
+     "frames": 80
+    },
+    "dens": [
+     "recurrent",
+     "recurrent-cov",
+     "svgf",
+     "svgf-cov",
+     "ffx"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "group": "ssr defaults",
+   "phase": "still",
+   "den": "contract",
+   "error": 5.811,
+   "bias": -1.066
+  },
+  {
+   "group": "ssr defaults",
+   "phase": "still",
+   "den": "none",
+   "flicker": 0.573,
+   "error": 6.851,
+   "bias": -1.231,
+   "frameError": 7.019
+  },
+  {
+   "group": "ssr defaults",
+   "phase": "still",
+   "den": "ffx",
+   "flicker": 0.274,
+   "error": 6.881,
+   "bias": -1.821,
+   "frameError": 6.976,
+   "ms": 5.118,
+   "passes": {
+    "prepare": 0.06144,
+    "reproject": 2.417664,
+    "prefilter": 0.375808,
+    "resolve_temporal": 2.26304,
+    "total": 5.117952000000001
+   }
+  },
+  {
+   "group": "ssr defaults",
+   "phase": "still",
+   "den": "recurrent",
+   "flicker": 0.3,
+   "error": 4.48,
+   "bias": -0.187,
+   "frameError": 4.546,
+   "ms": 7.469,
+   "passes": {
+    "prepass": 0.078848,
+    "pre_blur": 0.166912,
+    "temporal": 2.403328,
+    "history_fix": 2.326528,
+    "blur": 0.330752,
+    "post_blur": 0.229376,
+    "stabilize": 1.933312,
+    "total": 7.469056000000001
+   }
+  },
+  {
+   "group": "ssr defaults",
+   "phase": "still",
+   "den": "svgf",
+   "flicker": 0.314,
+   "error": 4.768,
+   "bias": 0.257,
+   "frameError": 4.878
+  },
+  {
+   "group": "ssr defaults",
+   "phase": "still",
+   "den": "recurrent-cov",
+   "flicker": 0.068,
+   "error": 4.496,
+   "bias": -0.105,
+   "frameError": 4.506,
+   "ms": 6.577,
+   "passes": {
+    "prepass": 0.080896,
+    "cov_fill": 1.588224,
+    "cov_temporal": 0.866304,
+    "cov_blur": 0.19968,
+    "pre_blur": 0.166912,
+    "temporal": 0.707584,
+    "history_fix": 2.101248,
+    "blur": 0.335872,
+    "post_blur": 0.231424,
+    "stabilize": 0.299008,
+    "total": 6.577151999999999
+   }
+  },
+  {
+   "group": "ssr defaults",
+   "phase": "still",
+   "den": "svgf-cov",
+   "flicker": 0.072,
+   "error": 4.468,
+   "bias": -0.105,
+   "frameError": 4.482
+  },
+  {
+   "group": "hybrid ben table 0",
+   "phase": "still",
+   "den": "contract",
+   "error": 3.789,
+   "bias": -0.32
+  },
+  {
+   "group": "hybrid ben table 0",
+   "phase": "still",
+   "den": "none",
+   "flicker": 0.286,
+   "error": 8.27,
+   "bias": -1.032,
+   "frameError": 8.35
+  },
+  {
+   "group": "hybrid ben table 0",
+   "phase": "still",
+   "den": "ffx",
+   "flicker": 0.191,
+   "error": 7.016,
+   "bias": -0.795,
+   "frameError": 6.979,
+   "ms": 4.955,
+   "passes": {
+    "prepare": 0.06144,
+    "reproject": 2.463744,
+    "prefilter": 0.300032,
+    "resolve_temporal": 2.12992,
+    "total": 4.9551359999999995
+   }
+  },
+  {
+   "group": "hybrid ben table 0",
+   "phase": "still",
+   "den": "recurrent",
+   "flicker": 0.248,
+   "error": 6.255,
+   "bias": -0.69,
+   "frameError": 6.269,
+   "ms": 2.225,
+   "passes": {
+    "prepass": 0.079872,
+    "pre_blur": 0.106496,
+    "temporal": 0.707584,
+    "history_fix": 0.479232,
+    "blur": 0.325632,
+    "post_blur": 0.226304,
+    "stabilize": 0.300032,
+    "total": 2.225152
+   }
+  },
+  {
+   "group": "hybrid ben table 0",
+   "phase": "still",
+   "den": "svgf",
+   "flicker": 0.283,
+   "error": 8.285,
+   "bias": -1.05,
+   "frameError": 8.359
+  },
+  {
+   "group": "hybrid ben table 0",
+   "phase": "still",
+   "den": "recurrent-cov",
+   "flicker": 0.22,
+   "error": 6.341,
+   "bias": -0.614,
+   "frameError": 6.339,
+   "ms": 11.008,
+   "passes": {
+    "prepass": 0.078848,
+    "cov_fill": 2.397184,
+    "cov_temporal": 2.605056,
+    "cov_blur": 0.160768,
+    "pre_blur": 0.106496,
+    "temporal": 0.703488,
+    "history_fix": 2.290688,
+    "blur": 0.323584,
+    "post_blur": 0.22528,
+    "stabilize": 2.116608,
+    "total": 11.008
+   }
+  },
+  {
+   "group": "hybrid ben table 0",
+   "phase": "still",
+   "den": "svgf-cov",
+   "flicker": 0.26,
+   "error": 7.882,
+   "bias": -0.842,
+   "frameError": 7.964
+  },
+  {
+   "group": "hybrid defaults",
+   "phase": "still",
+   "den": "contract",
+   "error": 4.885,
+   "bias": -0.686
+  },
+  {
+   "group": "hybrid defaults",
+   "phase": "still",
+   "den": "none",
+   "flicker": 0.5,
+   "error": 9.328,
+   "bias": -2.134,
+   "frameError": 9.366
+  },
+  {
+   "group": "hybrid defaults",
+   "phase": "still",
+   "den": "ffx",
+   "flicker": 0.186,
+   "error": 10.111,
+   "bias": -2.682,
+   "frameError": 10.153,
+   "ms": 5.106,
+   "passes": {
+    "prepare": 0.06144,
+    "reproject": 2.464768,
+    "prefilter": 0.372736,
+    "resolve_temporal": 2.20672,
+    "total": 5.105664
+   }
+  },
+  {
+   "group": "hybrid defaults",
+   "phase": "still",
+   "den": "recurrent",
+   "flicker": 0.211,
+   "error": 5.553,
+   "bias": -0.378,
+   "frameError": 5.557,
+   "ms": 6.128,
+   "passes": {
+    "prepass": 0.078848,
+    "pre_blur": 0.166912,
+    "temporal": 2.569216,
+    "history_fix": 0.607232,
+    "blur": 2.178048,
+    "post_blur": 0.229376,
+    "stabilize": 0.297984,
+    "total": 6.127616
+   }
+  },
+  {
+   "group": "hybrid defaults",
+   "phase": "still",
+   "den": "svgf",
+   "flicker": 0.281,
+   "error": 5.79,
+   "bias": -0.266,
+   "frameError": 5.82
+  },
+  {
+   "group": "hybrid defaults",
+   "phase": "still",
+   "den": "recurrent-cov",
+   "flicker": 0.182,
+   "error": 6.105,
+   "bias": -0.514,
+   "frameError": 6.148,
+   "ms": 10.599,
+   "passes": {
+    "prepass": 0.08192,
+    "cov_fill": 2.562048,
+    "cov_temporal": 2.582528,
+    "cov_blur": 0.19968,
+    "pre_blur": 0.167936,
+    "temporal": 2.392064,
+    "history_fix": 0.603136,
+    "blur": 1.47968,
+    "post_blur": 0.233472,
+    "stabilize": 0.29696,
+    "total": 10.599424
+   }
+  },
+  {
+   "group": "hybrid defaults",
+   "phase": "still",
+   "den": "svgf-cov",
+   "flicker": 0.23,
+   "error": 6.3,
+   "bias": -0.264,
+   "frameError": 6.337
+  },
+  {
+   "group": "timing ssr ben 0.25",
+   "phase": "timing",
+   "den": "recurrent",
+   "passes": {
+    "recurrent": {
+     "prepass": 0.079,
+     "pre_blur": 0.203,
+     "temporal": 2.304,
+     "history_fix": 2.186,
+     "blur": 0.337,
+     "post_blur": 0.229,
+     "stabilize": 0.297,
+     "total": 5.714
+    }
+   }
+  },
+  {
+   "group": "timing ssr ben 0.25",
+   "phase": "timing",
+   "den": "recurrent-cov",
+   "passes": {
+    "recurrent-cov": {
+     "prepass": 0.079,
+     "cov_fill": 2.61,
+     "cov_temporal": 2.582,
+     "cov_blur": 0.298,
+     "pre_blur": 0.202,
+     "temporal": 2.385,
+     "history_fix": 0.499,
+     "blur": 1.965,
+     "post_blur": 0.228,
+     "stabilize": 0.297,
+     "total": 11.169
+    }
+   }
+  },
+  {
+   "group": "timing ssr ben 0.25",
+   "phase": "timing",
+   "den": "svgf",
+   "passes": {}
+  },
+  {
+   "group": "timing ssr ben 0.25",
+   "phase": "timing",
+   "den": "svgf-cov",
+   "passes": {}
+  },
+  {
+   "group": "timing ssr ben 0.25",
+   "phase": "timing",
+   "den": "ffx",
+   "passes": {
+    "ffx": {
+     "prepare": 0.061,
+     "reproject": 2.432,
+     "prefilter": 0.431,
+     "resolve_temporal": 2.207,
+     "total": 5.151
+    }
+   }
+  }
+ ]
+}

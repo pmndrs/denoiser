@@ -42,15 +42,20 @@ const manual = q.has('manual');
 type Signal = 'shadows' | 'reflections';
 const signal: Signal = q.get('signal') === 'reflections' ? 'reflections' : 'shadows';
 /** What feeds the upscaler; `ref` is the display-resolution reference (no upscaler). */
-type View = 'raw' | 'ffx' | 'ffxe' | 'ours' | 'clean' | 'ref';
-const VIEWS: Record<Signal, View[]> = { shadows: ['raw', 'ffx', 'ours', 'clean', 'ref'], reflections: ['raw', 'ffx', 'ffxe', 'ours', 'ref'] };
+type View = 'raw' | 'ffx' | 'ffxe' | 'ours' | 'cov' | 'clean' | 'ref';
+const VIEWS: Record<Signal, View[]> = { shadows: ['raw', 'ffx', 'ours', 'clean', 'ref'], reflections: ['raw', 'ffx', 'ffxe', 'ours', 'cov', 'ref'] };
+/** `?filter=recurrent`: the filter of both realtimeSpecular() views (default: the package's, SVGF). */
+const FILTER = q.get('filter') === 'recurrent' ? { filter: 'recurrent' as const } : {};
+/** three's SSR writes this ray length for an environment miss (SpecularHelpers.js ENV_RAY_LENGTH). */
+const SSR_ENV_RAY_LENGTH = 1e4;
 const LABEL: Record<Signal, Record<View, string>> = {
   shadows: {
-    raw: '1 ray/pixel, raw', ffx: 'ffxShadows()', ffxe: '', ours: 'realtimeShadows()',
+    raw: '1 ray/pixel, raw', ffx: 'ffxShadows()', ffxe: '', ours: 'realtimeShadows()', cov: '',
     clean: 'noise-free shadow (64 rays/pixel)', ref: 'reference',
   },
   reflections: {
     raw: 'SSR, raw', ffx: 'ffxReflections()', ffxe: 'ffxReflections(), preserveEnergy', ours: 'realtimeSpecular()',
+    cov: 'realtimeSpecular(), coverage input',
     clean: '', ref: 'reference',
   },
 };
@@ -243,12 +248,26 @@ async function main() {
     const ssrNode = C.reflect(base);
     const mask = ssrNode.a.greaterThan(0).select(float(1), float(0));
     const spec = { ...C.guides, roughness: C.nTex.a };
+    // Coverage input (issue #23): the same rays, but a miss carries no radiance. Hits-only radiance and coverage
+    // go through the denoiser; the fallback (the environment alone, every ray a miss, denoised on its own) is
+    // composited after it.
+    const coverage = (): N => {
+      const hit = ssrNode.a.greaterThan(0).and(ssrNode.a.lessThan(SSR_ENV_RAY_LENGTH * 0.5)).select(float(1), float(0));
+      const sig = C.rtt(vec4(ssrNode.rgb.mul(hit), hit));
+      const dist = C.rtt(vec4(ssrNode.a.mul(hit), 0, 0, 1));
+      const den = keep(realtimeSpecular(sig, { ...spec, hitDistance: dist, denoiser: { ...FILTER, input: 'coverage' } }));
+      const envOnly = C.reflect(base);
+      envOnly.maxDistance.value = 1e-4;
+      const fallback = keep(realtimeSpecular(envOnly, { ...spec, denoiser: FILTER }));
+      return den.rgb.mul(den.coverage).add(fallback.rgb.mul(den.coverage.oneMinus()));
+    };
     compose = (v) => {
       switch (v) {
         case 'raw': return base.rgb.add(ssrNode.rgb.mul(mask));
+        case 'cov': return base.rgb.add(coverage().mul(mask));
         case 'ffx': return base.rgb.add(keep(ffxReflections(ssrNode, spec)).rgb.mul(mask));
         case 'ffxe': return base.rgb.add(keep(ffxReflections(ssrNode, { ...spec, denoiser: { preserveEnergy: true } })).rgb.mul(mask));
-        default: return base.rgb.add(keep(realtimeSpecular(ssrNode, spec)).rgb.mul(mask));
+        default: return base.rgb.add(keep(realtimeSpecular(ssrNode, { ...spec, denoiser: FILTER })).rgb.mul(mask));
       }
     };
   }

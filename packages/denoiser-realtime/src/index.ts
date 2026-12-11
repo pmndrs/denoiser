@@ -7,6 +7,7 @@ export type {
   DiffuseDenoiserOptions, SpecularDenoiserOptions, DiffuseSpecularDenoiserOptions, DiffuseSpecularOutputs,
   RealtimeDiffuseInputs, RealtimeSpecularInputs, RealtimeDiffuseSpecularInputs, SignalExtras, SignalOptions,
 } from './denoisers';
+export type { CoverageInputOptions } from './coverage';
 export type { RecurrentOptions } from './recurrent';
 export type { SvgfOptions, SpecularSvgfOptions } from './svgf';
 export type {
