@@ -80,6 +80,29 @@ Driver `data/c23/rooms23.mjs`, rows `rooms.json`.
 | | error | 1.36 | 0.99 | **0.91** | 0.96 | 1.10 | 1.05 |
 | | arc error | 3.74 | 2.72 | 1.78 | 1.89 | 1.44 | **1.43** |
 
+## Reflections: the hallway (workbench)
+
+Space Ship Hallway on the workbench (`workbench.html`, branch `feat/interior-lab` with main merged in), three's SSR with the
+probes as fallback, FSR3 at 1.5x, still camera, 1378×746. Flicker is the temporal sigma of luma over 16 frames; mean is the
+mean luma. The workbench has no accumulated reference, so there is no error column. Driver `data/c23/wb23.mjs`, rows
+`data/c23/hallway.json`.
+
+| denoiser | specular view: flicker | mean | beauty: flicker | mean |
+|---|---|---|---|---|
+| raw | 8.06 | 26.0 | 7.17 | 133.4 |
+| FFX | 0.92 | 24.6 | 3.70 | 133.3 |
+| recurrent | 5.40 | 26.8 | 6.34 | 133.6 |
+| SVGF | 4.56 | 26.9 | 6.08 | 133.7 |
+| recurrent + coverage | 2.57 | 32.5 | 4.15 | 135.2 |
+| SVGF + coverage | 2.35 | 32.5 | 4.10 | 135.2 |
+
+- Flicker of the reflection drops by about half (5.4 → 2.6 recurrent, 4.6 → 2.4 SVGF); in the final image by about a third.
+  The hatching our filters leave on the walls and floor, where hits and probe samples alternate, is gone.
+- The reflection is about 20 % brighter with coverage (32.5 against 26.8). The misses now get the probes' whole-lobe lookup
+  instead of one clamped probe sample per ray. Without a reference here it is not known which is closer to the truth.
+- FFX is still the steadiest on this scene (0.92).
+- Only the still camera is measured: without a reference, an orbit has no error to report.
+
 ## Diffuse (review bench, corner scene)
 
 Review-bench option `gi.diffuseInput` (joint denoiser). A diffuse ray that leaves the scene is a miss. The bench has no
@@ -132,7 +155,7 @@ still and orbit numbers above are from after the change and match the first vers
 
 ## Not measured, open
 
-- The hallway scene: it lives on `feat/interior-lab` (the workbench), not on main.
+- The hallway in motion, and its accuracy: the workbench has no reference.
 - Diffuse with a smooth fallback, and Sponza.
 - By-eye review. Review-bench toggles: `gi.input` (specular) and `gi.diffuseInput`.
 - The first chain-page run (glossy floor, `chain.html?signal=reflections`, view "coverage input", before the cost

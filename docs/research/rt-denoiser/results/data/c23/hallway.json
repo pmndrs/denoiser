@@ -1,0 +1,101 @@
+{
+ "url": "http://127.0.0.1:5227/workbench.html",
+ "rows": [
+  {
+   "scene": "Space Ship Hallway",
+   "view": "specular",
+   "den": "raw",
+   "flicker": 8.064,
+   "mean": 26.02,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "specular",
+   "den": "ffx",
+   "flicker": 0.915,
+   "mean": 24.63,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "specular",
+   "den": "recurrent",
+   "flicker": 5.398,
+   "mean": 26.75,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "specular",
+   "den": "svgf",
+   "flicker": 4.561,
+   "mean": 26.86,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "specular",
+   "den": "recurrent-cov",
+   "flicker": 2.573,
+   "mean": 32.51,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "specular",
+   "den": "svgf-cov",
+   "flicker": 2.353,
+   "mean": 32.48,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "beauty",
+   "den": "raw",
+   "flicker": 7.168,
+   "mean": 133.35,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "beauty",
+   "den": "ffx",
+   "flicker": 3.699,
+   "mean": 133.32,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "beauty",
+   "den": "recurrent",
+   "flicker": 6.339,
+   "mean": 133.63,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "beauty",
+   "den": "svgf",
+   "flicker": 6.083,
+   "mean": 133.68,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "beauty",
+   "den": "recurrent-cov",
+   "flicker": 4.146,
+   "mean": 135.18,
+   "gpuErrors": 0
+  },
+  {
+   "scene": "Space Ship Hallway",
+   "view": "beauty",
+   "den": "svgf-cov",
+   "flicker": 4.104,
+   "mean": 135.17,
+   "gpuErrors": 0
+  }
+ ]
+}
