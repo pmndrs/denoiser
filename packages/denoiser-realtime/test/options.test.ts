@@ -145,5 +145,10 @@ test('constructors: bad options throw before the device is used', () => {
   for (const C of [DiffuseDenoiser, SpecularDenoiser, DiffuseSpecularDenoiser]) {
     assert.throws(() => new C(device, { filter: 'nope' } as never), /unknown filter 'nope'/, C.name);
     assert.throws(() => new C(device, { filter: 'recurrent', payload: 'sh' } as never), /needs filter 'svgf'/, C.name);
+    // the coverage input mode (#23): a wrong value, and the SH payload, which has no coverage mode
+    assert.throws(() => new C(device, { input: 'nope' } as never), /unknown input 'nope'/, C.name);
+    assert.throws(() => new C(device, { input: 'coverage', payload: 'sh' } as never), /input 'coverage' needs payload 'radiance'/, C.name);
   }
+  // per signal on the joint denoiser
+  assert.throws(() => new DiffuseSpecularDenoiser(device, { specular: { input: 'nope' } } as never), /unknown input 'nope'/);
 });

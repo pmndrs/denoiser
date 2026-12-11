@@ -212,6 +212,21 @@ export const OPTIONS: ReviewOption[] = [
     where: { scene: 'corner', path: 'knot-orbit', signal: 'specular' },
   },
 
+  {
+    id: 'gi.input', filter: 'svgf', key: 'input', targets: ['gi.specular'], anyFilter: true,
+    values: ['radiance', 'coverage'], default: 'radiance', candidate: 'coverage', status: 'open',
+    look: 'Reflections where SSR rays miss: with coverage the misses stay out of the filter and the environment is composited after it (less hit/miss flicker; rough surfaces drift from the reference, results/COVERAGE-INPUT.md).',
+    where: { scene: 'corner', path: 'orbit', signal: 'specular' },
+    benchNote: 'the fallback is the environment-only SSR, denoised by a default realtimeSpecular',
+  },
+  {
+    id: 'gi.diffuseInput', filter: 'svgf', key: 'input', targets: ['gi.diffuse'], anyFilter: true,
+    values: ['radiance', 'coverage'], default: 'radiance', candidate: 'coverage', status: 'open',
+    look: 'Diffuse where rays leave the scene (open sky): with coverage only the rays that hit geometry go through the filter, and the sky part is added after it.',
+    where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse' },
+    benchNote: 'the sky part is its own signal, denoised by a default realtimeDiffuse; not with the SH payload; side A feeds SSR its diffuse without the sky part when this is on',
+  },
+
   // ---- recurrent filter (opt-in; `gi.filter: 'recurrent'` turns it on for diffuse + specular) --------------------
   {
     id: 'gi.filter', filter: 'recurrent', key: 'filter', targets: ['gi'], switch: true,

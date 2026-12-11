@@ -42,15 +42,30 @@ import { ReflectionProbes, sampleReflectionProbes, AccumulateNode, clampSample, 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type N = any; // TSL's node typings are too strict for hand-written shader maths
 
-type ReflMode = 'probe' | 'ssr' | 'hybrid' | 'rt' | 'ref';
-type Denoiser = 'none' | 'ffx' | 'recurrent' | 'svgf';
+type ReflMode = 'probe' | 'ssr' | 'hybrid' | 'rt' | 'ref' | 'ssr-ref' | 'hybrid-ref' | 'ssr-covref' | 'hybrid-covref';
+/** The stochastic source a mode shows accumulated (what that source's own estimator converges to), else undefined. */
+const refOf = (m: ReflMode): 'ssr' | 'hybrid' | undefined => (m.startsWith('ssr-') ? 'ssr' : m.startsWith('hybrid-') ? 'hybrid' : undefined);
+/** Accumulated under the coverage contract: hits and coverage averaged, the prefiltered environment over the rest. */
+const isCovRef = (m: ReflMode) => m.endsWith('-covref');
+type Denoiser = 'none' | 'ffx' | 'recurrent' | 'svgf' | 'recurrent-cov' | 'svgf-cov';
+/** The coverage input mode (issue #23): our filter fed hits-only radiance + coverage, the fallback composited after it. */
+const isCov = (k: Denoiser): k is 'recurrent-cov' | 'svgf-cov' => k.endsWith('-cov');
+const DEN_GUI = {
+  raw: 'none', 'FFX reflections': 'ffx', 'ours: recurrent': 'recurrent', 'ours: SVGF': 'svgf',
+  'ours: recurrent, coverage input': 'recurrent-cov', 'ours: SVGF, coverage input': 'svgf-cov',
+};
 type Resolve = 'off' | '1' | '1.5' | '2';
 type View = 'image' | 'specular' | 'source' | 'regions';
 const REFL_LABEL: Record<ReflMode, string> = {
   probe: 'environment only (prefiltered)', ssr: 'SSR, environment on miss', hybrid: 'hybrid: SSR, ray traced on miss',
   rt: 'ray traced, every pixel', ref: 'reference (traced, accumulated)',
+  'ssr-ref': 'SSR + environment, accumulated', 'hybrid-ref': 'hybrid, accumulated',
+  'ssr-covref': 'SSR hits + prefiltered environment, accumulated', 'hybrid-covref': 'hybrid hits + prefiltered environment, accumulated',
 };
-const DEN_LABEL: Record<Denoiser, string> = { none: 'raw', ffx: 'FFX reflections', recurrent: 'ours: recurrent', svgf: 'ours: SVGF' };
+const DEN_LABEL: Record<Denoiser, string> = {
+  none: 'raw', ffx: 'FFX reflections', recurrent: 'ours: recurrent', svgf: 'ours: SVGF',
+  'recurrent-cov': 'ours: recurrent, coverage input', 'svgf-cov': 'ours: SVGF, coverage input',
+};
 const isStochastic = (m: ReflMode) => m === 'ssr' || m === 'hybrid' || m === 'rt';
 
 const statusEl = document.querySelector<HTMLDivElement>('#status')!;
@@ -373,6 +388,34 @@ async function main() {
         return o;
       })(),
     };
+    // The same rays for the coverage input mode: a miss carries no radiance. rgb = the hit's radiance (0 on a miss),
+    // a = hit distance, 0 = miss, so coverage is a > 0. What a miss shows is decided after denoising (specOf).
+    const tracedCov = (r: Lobe) => {
+      const t = traceRaw(r).toVar();
+      return t.w.lessThan(0).select(vec4(0), clampSample(vec4(t.rgb.mul(r.weight), t.w.max(1e-4)), r.rough));
+    };
+    const covEstimator: Record<'ssr' | 'hybrid' | 'rt', N> = {
+      ssr: Fn(() => {
+        const o = vec4(0).toVar();
+        If(surface().sky.lessThan(0.5).and(ssrHit()), () => { o.assign(ssrNode); });
+        return o;
+      })(),
+      hybrid: Fn(() => {
+        const r = lobeSample(0);
+        const o = vec4(0).toVar();
+        If(r.s.sky.lessThan(0.5).and(r.rough.lessThanEqual(uRoughCut)), () => {
+          If(ssrHit(), () => { o.assign(ssrNode); }).Else(() => { o.assign(tracedCov(r)); });
+        });
+        return o;
+      })(),
+      rt: Fn(() => {
+        const r = lobeSample(0);
+        const o = vec4(0).toVar();
+        If(r.s.sky.lessThan(0.5), () => { o.assign(tracedCov(r)); });
+        return o;
+      })(),
+    };
+    const covIn = rtt(vec4(0));
     // the noisy signal: one texture, its node swapped per mode; both sides of the divider denoise it
     const reflIn = rtt(vec4(0));
     const guides = { camera, depth: depthTex, velocity: velTex, normal: nTex, normalSpace: 'view' as const, normalEncoding: 'packed' as const, resolutionScale: scale };
@@ -380,10 +423,19 @@ async function main() {
     const denoised = (k: Denoiser): N => {
       if (k === 'none') return vec4((reflIn as N).rgb.max(vec3(0)).min(vec3(6e4)), (reflIn as N).a); // sanitized like every denoiser's input
       let n = denoisers.get(k);
+      if (!n && isCov(k)) {
+        const node = Object.keys(exp.node).length ? { node: { ...exp.node } } : {};
+        const filter = k === 'svgf-cov' ? 'svgf' : 'recurrent';
+        n = realtimeSpecular(covIn, {
+          ...guides, roughness: nTex.a, ...node, coverage: (covIn as N).a.greaterThan(0).select(float(1), float(0)),
+          denoiser: { filter, ...exp[filter], input: 'coverage' },
+        } as N);
+        denoisers.set(k, n);
+      }
       if (!n) {
         const node = Object.keys(exp.node).length ? { node: { ...exp.node } } : {};
         n = k === 'ffx' ? ffxReflections(reflIn, { ...guides, roughness: nTex.a, ...node, ...(Object.keys(exp.ffx).length ? { denoiser: { ...exp.ffx } } : {}) })
-          : realtimeSpecular(reflIn, { ...guides, roughness: nTex.a, ...node, denoiser: { filter: k, ...exp[k] } } as N);
+          : realtimeSpecular(reflIn, { ...guides, roughness: nTex.a, ...node, denoiser: { filter: k, ...exp[k as 'recurrent' | 'svgf'] } } as N);
         denoisers.set(k, n);
       }
       return n;
@@ -397,13 +449,20 @@ async function main() {
       });
       return o;
     })(), scale);
+    // the current source's own estimator accumulated in linear HDR while nothing moves ('ssr-ref' / 'hybrid-ref'): what a
+    // denoiser of that source should converge to, misses filled per ray
+    const estRef = new AccumulateNode(vec4((reflIn as N).rgb.max(vec3(0)).min(vec3(6e4)), (reflIn as N).a), scale);
+    // the same for the coverage contract ('ssr-covref' / 'hybrid-covref'): hit radiance x coverage and coverage, each
+    // averaged; what the coverage input mode should converge to, and how far that is from the per-ray fill
+    const covRef = new AccumulateNode(vec4((covIn as N).rgb.max(vec3(0)).min(vec3(6e4)), (covIn as N).a.greaterThan(0).select(float(1), float(0))), scale);
     const tracedHit = () => traceRaw(lobeSample(0)).w.greaterThanEqual(0);
     const sourceOf = (m: ReflMode): N => {
       switch (m) {
         case 'probe': return SRC.probe;
         case 'ssr': return ssrHit().select(SRC.ssr, SRC.miss);
         case 'rt': case 'ref': return tracedHit().select(SRC.rt, SRC.miss);
-        case 'hybrid': return roughOf().greaterThan(uRoughCut).select(SRC.probe, ssrHit().select(SRC.ssr, tracedHit().select(SRC.rt, SRC.miss)));
+        case 'ssr-ref': case 'ssr-covref': return ssrHit().select(SRC.ssr, SRC.miss);
+        case 'hybrid': case 'hybrid-ref': case 'hybrid-covref': return roughOf().greaterThan(uRoughCut).select(SRC.probe, ssrHit().select(SRC.ssr, tracedHit().select(SRC.rt, SRC.miss)));
       }
     };
     const srcAccum = new AccumulateNode(vec4(0), scale, 0.12);
@@ -411,9 +470,9 @@ async function main() {
     const up: N = resolve === 'off' ? null : upscale(colorRTT, depthTex, velTex, camera, { path: 'temporal', ratio, jitter: true } as N);
     const dispose = () => {
       for (const d of denoisers.values()) d.dispose?.();
-      for (const n of [scenePass, litRTT, ssrNode, reflIn, reflRef, srcAccum, colorRTT, up]) n?.dispose?.();
+      for (const n of [scenePass, litRTT, ssrNode, reflIn, covIn, reflRef, estRef, covRef, srcAccum, colorRTT, up]) n?.dispose?.();
     };
-    return { resolve, sceneColor, reflIn, estimator, denoised, denoisers, probeSpec, roughOf, surface, reflRef, sourceOf, srcAccum, colorRTT, up, ssrNode, dispose };
+    return { resolve, sceneColor, reflIn, covIn, covEstimator, estimator, denoised, denoisers, probeSpec, roughOf, surface, reflRef, estRef, covRef, sourceOf, srcAccum, colorRTT, up, ssrNode, dispose };
   }
   let g = buildGraph(ui.resolve);
 
@@ -421,11 +480,30 @@ async function main() {
   pipeline.outputColorTransform = false;
   const buildOutput = () => {
     const m = ui.refl;
-    if (isStochastic(m)) g.reflIn.node = g.estimator[m as 'ssr' | 'hybrid' | 'rt'];
+    if (isStochastic(m)) {
+      g.reflIn.node = g.estimator[m as 'ssr' | 'hybrid' | 'rt'];
+      g.covIn.node = g.covEstimator[m as 'ssr' | 'hybrid' | 'rt'];
+    }
+    const accOf = refOf(m);
+    if (accOf) { g.reflIn.node = g.estimator[accOf]; g.covIn.node = g.covEstimator[accOf]; }
     const sky = () => g.surface().sky.greaterThan(0.5);
     const specOf = (k: Denoiser): N => {
       if (m === 'probe') return g.probeSpec();
       if (m === 'ref') return (g.reflRef as N).rgb;
+      if (accOf && isCovRef(m)) {
+        const a: N = g.covRef;
+        return sky().select(vec3(0), a.rgb.add(g.probeSpec().mul(a.a.oneMinus())));
+      }
+      if (accOf) {
+        const s: N = (g.estRef as N).rgb;
+        return sky().select(vec3(0), accOf === 'hybrid' ? s.add(g.roughOf().greaterThan(uRoughCut).select(g.probeSpec(), vec3(0))) : s);
+      }
+      if (isCov(k)) {
+        // the fallback after denoising: the prefiltered environment for the whole lobe, over what the rays did not cover
+        // (hybrid: above the roughness cutoff no ray is cast, coverage is 0 and this is the environment alone)
+        const d: N = g.denoised(k);
+        return sky().select(vec3(0), d.rgb.mul(d.coverage).add(g.probeSpec().mul(d.coverage.oneMinus())));
+      }
       let s: N = g.denoised(k).rgb;
       if (m === 'hybrid') s = s.add(g.roughOf().greaterThan(uRoughCut).select(g.probeSpec(), vec3(0)));
       return sky().select(vec3(0), s);
@@ -457,7 +535,7 @@ async function main() {
     pipeline.needsUpdate = true;
     updateOverlay();
   };
-  const resetHistories = () => { for (const d of g.denoisers.values()) d.resetHistory?.(); g.reflRef.count.value = 0; };
+  const resetHistories = () => { for (const d of g.denoisers.values()) d.resetHistory?.(); g.reflRef.count.value = 0; g.estRef.count.value = 0; g.covRef.count.value = 0; };
   const setResolve = () => {
     const old = g;
     g = buildGraph(ui.resolve);
@@ -484,7 +562,7 @@ async function main() {
     } else controls.update();
     camera.updateMatrixWorld();
     if (ui.turntable) { tModel += 1 / 60; model.rotation.y = tModel * 0.3; model.updateMatrixWorld(); (bvh as N).updateTransforms(); }
-    if (!prevView.equals(camera.matrixWorld) || prevModel !== tModel) g.reflRef.count.value = 0;
+    if (!prevView.equals(camera.matrixWorld) || prevModel !== tModel) { g.reflRef.count.value = 0; g.estRef.count.value = 0; g.covRef.count.value = 0; }
     prevView.copy(camera.matrixWorld);
     prevModel = tModel;
     uFrame.value = frame;
@@ -562,10 +640,10 @@ async function main() {
   // ---- GUI ------------------------------------------------------------------------------------------------------
   const gui: N = new GUI({ title: 'Reflection bench' });
   const rebuild = () => { resetHistories(); buildOutput(); };
-  gui.add(ui, 'refl', { 'hybrid: SSR + ray traced': 'hybrid', 'SSR + environment': 'ssr', 'ray traced, every pixel': 'rt', 'environment only (no rays)': 'probe', 'reference (accumulated)': 'ref' })
+  gui.add(ui, 'refl', { 'hybrid: SSR + ray traced': 'hybrid', 'SSR + environment': 'ssr', 'ray traced, every pixel': 'rt', 'environment only (no rays)': 'probe', 'reference (accumulated)': 'ref', 'SSR + environment, accumulated': 'ssr-ref', 'hybrid, accumulated': 'hybrid-ref', 'SSR hits + environment, accumulated': 'ssr-covref', 'hybrid hits + environment, accumulated': 'hybrid-covref' })
     .name('reflections').onChange(rebuild);
-  gui.add(ui, 'left', { raw: 'none', 'FFX reflections': 'ffx', 'ours: recurrent': 'recurrent', 'ours: SVGF': 'svgf' }).name('left denoiser').onChange(buildOutput);
-  gui.add(ui, 'right', { raw: 'none', 'FFX reflections': 'ffx', 'ours: recurrent': 'recurrent', 'ours: SVGF': 'svgf' }).name('right denoiser').onChange(buildOutput);
+  gui.add(ui, 'left', DEN_GUI).name('left denoiser').onChange(buildOutput);
+  gui.add(ui, 'right', DEN_GUI).name('right denoiser').onChange(buildOutput);
   gui.add(ui, 'resolve', { 'FSR3 2x (50 %)': '2', 'FSR3 1.5x (67 %)': '1.5', 'FSR3 native (TAA)': '1', 'none': 'off' }).name('resolver').onChange(setResolve);
   gui.add(ui, 'view', { image: 'image', 'specular only': 'specular', 'where reflections come from': 'source', 'regions (runner masks)': 'regions' }).name('show').onChange(buildOutput);
   gui.add(ui, 'roughCut', 0, 1, 0.01).name('hybrid roughness cutoff').onChange((v: number) => { uRoughCut.value = v; });

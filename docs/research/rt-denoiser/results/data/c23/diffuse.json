@@ -1,0 +1,34 @@
+{
+ "rows": [
+  {
+   "scene": "corner",
+   "filter": "svgf",
+   "A": {
+    "flicker": 0.246,
+    "error": 4.608,
+    "bias": -0.293
+   },
+   "B": {
+    "flicker": 0.375,
+    "error": 4.847,
+    "bias": -0.618
+   },
+   "errors": 0
+  },
+  {
+   "scene": "corner",
+   "filter": "recurrent",
+   "A": {
+    "flicker": 0.407,
+    "error": 5.438,
+    "bias": -0.405
+   },
+   "B": {
+    "flicker": 0.487,
+    "error": 5.584,
+    "bias": -0.598
+   },
+   "errors": 0
+  }
+ ]
+}

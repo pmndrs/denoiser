@@ -35,7 +35,7 @@ import {
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BVHComputeData, wgslTagFn, rayStruct, rayIntersectionResultStruct } from 'three-mesh-bvh/webgpu';
-import { ffxReflections } from 'denoiser/three';
+import { ffxReflections, realtimeSpecular } from 'denoiser/three';
 import { mountShell } from '../../_shared/shell';
 import {
   ReflectionProbe, ReflectionProbes, ReflectionProbesHelper, reflectionProbes, sampleReflectionProbes,
@@ -463,6 +463,36 @@ async function main() {
   const guides = { camera, depth: depthTex, velocity: velTex, normal: nTex, normalSpace: 'view' as const, normalEncoding: 'packed' as const };
   const reflIn = [rtt(vec4(0)), rtt(vec4(0))];
   const reflFFX = reflIn.map((n) => ffxReflections(n, { ...guides, roughness: nTex.a }));
+  // Headless A/B for issue #23 (window.__t.setModes({ den })): our filters next to FFX, and their coverage input
+  // mode, where a miss carries no radiance (rgb 0, a = 0) and the prefiltered probes are composited after the
+  // denoiser. The traced rays of the hybrid mode always hit here (closed rooms), so its coverage is 1.
+  type Den = 'ffx' | 'recurrent' | 'svgf' | 'recurrent-cov' | 'svgf-cov';
+  const covIn = [rtt(vec4(0)), rtt(vec4(0))];
+  const covEstimator = {
+    ssr: Fn(() => {
+      const r = lobeSample(0);
+      const o = vec4(0).toVar();
+      If(r.rough.lessThanEqual(uRoughCut).and(ssrHit()), () => { o.assign(ssrNode); });
+      return o;
+    })(),
+    hybrid: estimator.hybrid,
+  };
+  const ours = new Map<string, N>();
+  const denoised = (den: Den, side: number): N => {
+    const key = `${den}:${side}`;
+    let n = ours.get(key);
+    if (!n) {
+      const filter = den.startsWith('svgf') ? 'svgf' : 'recurrent';
+      n = den.endsWith('-cov')
+        ? realtimeSpecular(covIn[side], { ...guides, roughness: nTex.a, coverage: (covIn[side] as N).a.greaterThan(0).select(float(1), float(0)), denoiser: { filter, input: 'coverage' } } as N)
+        : realtimeSpecular(reflIn[side], { ...guides, roughness: nTex.a, denoiser: { filter } } as N);
+      ours.set(key, n);
+    }
+    return n;
+  };
+  // the left side's own estimator accumulated in linear HDR while nothing moves (setModes({ acc: true })): what a
+  // denoiser of that source should converge to
+  const estAcc = new AccumulateNode(vec4((reflIn[0] as N).rgb.max(vec3(0)).min(vec3(6e4)), (reflIn[0] as N).a));
   // reference: 4 traced rays per pixel per frame, every pixel, accumulated while nothing moves
   const reflRef = new AccumulateNode(Fn(() => {
     const o = vec4(0).toVar();
@@ -472,7 +502,7 @@ async function main() {
 
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
-  const modes = { refl: 'hybrid' as ReflMode, compare: 'none' as ReflMode | 'none', denoise: true };
+  const modes = { refl: 'hybrid' as ReflMode, compare: 'none' as ReflMode | 'none', denoise: true, den: 'ffx' as Den, acc: false };
   const sides = (): ReflMode[] => (modes.compare === 'none' ? [modes.refl] : [modes.refl, modes.compare]);
   const isStochastic = (m: ReflMode) => m === 'ssr' || m === 'hybrid';
   const buildOutput = () => {
@@ -481,8 +511,16 @@ async function main() {
       if (rm === 'probe') return lit.add(probeSpec());
       if (rm === 'ref') return lit.add((reflRef as N).rgb);
       reflIn[side].node = estimator[rm];
-      const spec = modes.denoise ? reflFFX[side].rgb : reflIn[side].rgb;
-      return lit.add(spec).add(roughOf().greaterThan(uRoughCut).select(probeSpec(), vec3(0)));
+      covIn[side].node = covEstimator[rm];
+      const above = roughOf().greaterThan(uRoughCut).select(probeSpec(), vec3(0));
+      if (modes.acc) return lit.add((estAcc as N).rgb).add(above);
+      if (modes.denoise && modes.den.endsWith('-cov')) {
+        // coverage is 0 above the cutoff (no ray), so the probes cover that too
+        const d = denoised(modes.den, side);
+        return lit.add(d.rgb.mul(d.coverage)).add(probeSpec().mul(d.coverage.oneMinus()));
+      }
+      const spec = !modes.denoise ? reflIn[side].rgb : modes.den === 'ffx' ? reflFFX[side].rgb : denoised(modes.den, side).rgb;
+      return lit.add(spec).add(above);
     };
     const [a, b] = sides();
     let out: N = litFor(a, 0);
@@ -624,7 +662,7 @@ async function main() {
     if (bakeInfo.frames.length > 120) bakeInfo.frames.shift();
     (bvh as N).updateTransforms(); // refit for the ball and the knot
     lights.forEach((l, i) => uLightCol[i].value.copy(l.color).multiplyScalar(l.intensity));
-    if (!prevView.equals(camera.matrixWorld)) reflRef.count.value = 0;
+    if (!prevView.equals(camera.matrixWorld)) { reflRef.count.value = 0; estAcc.count.value = 0; }
     prevView.copy(camera.matrixWorld);
     uFrame.value = frame;
   }
@@ -685,7 +723,7 @@ async function main() {
     capEl.textContent = (split ? `Left: ${describe(modes.refl)}. Right: ${describe(modes.compare as ReflMode)}` : describe(modes.refl))
       + `. Live capture ${anim.probes === 'live' ? 'on: probes re-baked every frame the room changes' : 'off: probes frozen'}.`;
   };
-  const resetHistories = () => { for (const f of reflFFX) f.resetHistory(); reflRef.count.value = 0; };
+  const resetHistories = () => { for (const f of [...reflFFX, ...ours.values()]) f.resetHistory(); reflRef.count.value = 0; estAcc.count.value = 0; };
   const setRefl = (m: ReflMode) => { if (m === modes.refl) return; modes.refl = m; reflFFX[0].resetHistory(); reflRef.count.value = 0; press('#seg-refl', m); buildOutput(); resetCosts(); updateCaptions(); };
   const setCompare = (m: ReflMode | 'none') => { if (m === modes.compare) return; modes.compare = m; reflFFX[1].resetHistory(); reflRef.count.value = 0; press('#seg-compare', m); buildOutput(); resetCosts(); updateCaptions(); };
   const setDenoise = (on: boolean) => { if (on === modes.denoise) return; modes.denoise = on; if (on) for (const f of reflFFX) f.resetHistory(); press('#seg-denoise', on ? 'on' : 'off'); buildOutput(); resetCosts(); updateCaptions(); };
@@ -804,6 +842,13 @@ async function main() {
       if (m.refl) setRefl(m.refl);
       if (m.compare) setCompare(m.compare);
       if (m.denoise !== undefined) setDenoise(m.denoise);
+      const ab = m as { den?: Den; acc?: boolean };
+      if (ab.den !== undefined || ab.acc !== undefined) {
+        modes.den = ab.den ?? modes.den;
+        modes.acc = ab.acc ?? modes.acc;
+        resetHistories();
+        buildOutput();
+      }
       if (m.split !== undefined) setSplit(m.split);
       if (m.probes) setProbes(m.probes);
       if (m.lights !== undefined) setLights(m.lights);
@@ -814,7 +859,7 @@ async function main() {
       if (m.lightJump !== undefined) lightJump = m.lightJump;
       if (m.helper !== undefined) { showHelper = m.helper; helper.visible = m.helper; }
     },
-    look(pos: [number, number, number], target: [number, number, number]) { camera.position.set(...pos); controls.target.set(...target); controls.update(); resetHistories(); },
+    look(pos: [number, number, number], target: [number, number, number], keepHistory = false) { camera.position.set(...pos); controls.target.set(...target); controls.update(); if (!keepHistory) resetHistories(); },
     rebake: () => bake(),
     /** Bake cost, ms per bake: bursts of `burst` bakes, one wait each, median of `reps`. Stop the loop (?manual) first. */
     bakeBench,

@@ -1,0 +1,110 @@
+{
+ "scenario": "chain",
+ "checks": [
+  {
+   "name": "no WebGPU validation errors / exceptions",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "logs": [
+  "log.error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "warning: THREE.TempNode: This module has been deprecated. Extend Node instead."
+ ],
+ "data": {
+  "info": {
+   "three": "187",
+   "signal": "reflections",
+   "display": [
+    1280,
+    720
+   ],
+   "render": [
+    640,
+    360
+   ],
+   "views": [
+    "raw",
+    "ffx",
+    "ffxe",
+    "ours",
+    "cov"
+   ]
+  },
+  "still": {
+   "t0": 0,
+   "maskPx": 921149,
+   "maskShare": 0.9995,
+   "settle": 64,
+   "frames": 32,
+   "refFrames": 256,
+   "rows": {
+    "raw": {
+     "error": 4.34,
+     "errorAll": 4.349,
+     "bias": -0.693,
+     "flicker": 0.207,
+     "first": {
+      "1": 8.048,
+      "2": 8.043,
+      "4": 8.02,
+      "8": 5.868,
+      "16": 4.96
+     }
+    },
+    "ffx": {
+     "error": 4.397,
+     "errorAll": 4.409,
+     "bias": -0.378,
+     "flicker": 0.056,
+     "first": {
+      "1": 7.354,
+      "2": 6.421,
+      "4": 5.575,
+      "8": 4.996,
+      "16": 4.692
+     }
+    },
+    "ffxe": {
+     "error": 4.363,
+     "errorAll": 4.375,
+     "bias": -0.365,
+     "flicker": 0.056,
+     "first": {
+      "1": 7.404,
+      "2": 6.515,
+      "4": 5.653,
+      "8": 5.058,
+      "16": 4.74
+     }
+    },
+    "ours": {
+     "error": 3.851,
+     "errorAll": 3.864,
+     "bias": -0.084,
+     "flicker": 0.058,
+     "first": {
+      "1": 6.865,
+      "2": 5.802,
+      "4": 4.81,
+      "8": 4.224,
+      "16": 3.944
+     }
+    },
+    "cov": {
+     "error": 4.781,
+     "errorAll": 4.791,
+     "bias": -0.077,
+     "flicker": 0.053,
+     "first": {
+      "1": 6.763,
+      "2": 5.801,
+      "4": 4.991,
+      "8": 4.546,
+      "16": 4.428
+     }
+    }
+   }
+  }
+ }
+}

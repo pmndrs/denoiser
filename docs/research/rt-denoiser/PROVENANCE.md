@@ -126,7 +126,8 @@ al. EGSR 2015 · RTG1-13/19/25/32 Ray Tracing Gems chapters · RTG2-24 Wolfe, RT
 M12 Mehta et al. 2012 · H18 Heitz et al. 2018 · TR19 Tomb Raider GTC 2019 · SAL16 Salvi GDC
 2016 · S15 Stachowiak SIGGRAPH 2015 · GG2-20 Sigg & Hadwiger, GPU Gems 2 ch. 20 ·
 CIG14 Cigolle et al. JCGT 2014 · DUF17 Duff et al. JCGT 2017 · VOG79 Vogel 1979 ·
-HB94 Hardie & Barner 1994 (cited by RTG2, not read).
+HB94 Hardie & Barner 1994 (cited by RTG2, not read) · KW93 Knutsson & Westin, "Normalized and
+Differential Convolution", CVPR 1993.
 
 ## Log
 
@@ -542,6 +543,15 @@ Every default path generates byte-identical WGSL (062361a)._
 | item | SPEC | source | our deviation | 2nd review | code |
 |---|---|---|---|---|---|
 | `antiLagSurfaceTest`: the 'auto' gradient of a 3×3 stratum is taken only over the pixels whose sample passes the history's own plane / normal test (each pixel reprojected through its motion, tested against the previous texel it lands in), current and history means over those pixels, history read point-wise; noise floor = the 9-sample variance over the passing count | §12 option | gradient samples on strata, Δ / normaliser / λ: S2 §3.1–3.5 (A-SVGF); per-tap plane / normal test: S1 §4.1 and the shared reprojection rows above | **our design**: A-SVGF's samples are re-shaded at the old sample's position, so a coverage change under jitter cannot read as a gradient there; our 'auto' substitute compares against the accumulated history, and the per-pixel surface test restores that property for pixels whose sample changed surface | | not in the package (patch: `src/shaders/gradient.ts` `gradientCreatePassV2` `GradientVariant.surface`, `src/svgf.ts`) |
+
+### Coverage input mode, issue #23 (2026-12-12; clean room: the contract from three.js PR #35228's description only, its code and Ben Houston's node not opened) — **option, default off** (results/COVERAGE-INPUT.md)
+
+| item | SPEC | source | our deviation | 2nd review | code |
+|---|---|---|---|---|---|
+| input contract: radiance over hit support, coverage, fallback composited after denoising | – | three.js PR #35228 description (prose) | – | | `packages/denoiser-realtime/src/coverage.ts` |
+| miss fill: hit-weighted mean of nearby hits on the same surface | – | KW93 (signal × certainty and certainty filtered, then divided) | **our design**: 3×3 then rings of 8 taps at 3 / 6 / 12 / 24 px, rotated per pixel and frame; only the first ring where last frame's coverage is ~0; plane and normal weights as C-7 | | `packages/denoiser-realtime/src/shaders/coverage.ts` `covFillPass` |
+| coverage temporal: history length, shortened where a wide mean of this frame disagrees | – | C-9 (RTG2 Eq. 49.1); our design | 3×3 mean, the 17-sample wide mean and the smoothstep(0.3, 0.55) are ours | | `covTemporalPass` |
+| coverage blur: 8-tap disk, radius by roughness and history length, output fed back, geometry weights only (no hit-distance weight) | – | RTG2 §49.5.5 prose (recurrent blur); VOG79; the "no hit-distance weight" rule from the PR description | radius and falloff ours | | `covBlurPass` |
 
 ## Open provenance items
 

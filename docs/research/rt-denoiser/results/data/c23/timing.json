@@ -1,0 +1,239 @@
+{
+ "plan": {
+  "url": "http://127.0.0.1:5227/reflect-bench.html",
+  "base": {
+   "resolve": "1.5",
+   "view": "image"
+  },
+  "groups": [
+   {
+    "name": "t",
+    "cfg": {
+     "preset": "ben",
+     "refl": "ssr",
+     "tableRough": 0.25,
+     "svgf": {
+      "timestamps": true
+     }
+    },
+    "timing": {
+     "frames": 400
+    },
+    "dens": [
+     "recurrent",
+     "recurrent-cov",
+     "svgf-cov"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "group": "t",
+   "phase": "timing",
+   "den": "recurrent",
+   "passes": {
+    "recurrent": {
+     "prepass": [
+      0.079,
+      0.078,
+      0.078
+     ],
+     "pre_blur": [
+      0.202,
+      0.2,
+      0.198
+     ],
+     "temporal": [
+      3.888,
+      0.706,
+      0.699
+     ],
+     "history_fix": [
+      4.142,
+      2.147,
+      0.47
+     ],
+     "blur": [
+      0.337,
+      0.334,
+      0.332
+     ],
+     "post_blur": [
+      0.229,
+      0.227,
+      0.225
+     ],
+     "stabilize": [
+      0.298,
+      0.296,
+      0.295
+     ],
+     "total": [
+      9.587,
+      5.644,
+      2.321
+     ]
+    }
+   }
+  },
+  {
+   "group": "t",
+   "phase": "timing",
+   "den": "recurrent-cov",
+   "passes": {
+    "recurrent-cov": {
+     "prepass": [
+      0.068,
+      0.063,
+      0.061
+     ],
+     "cov_fill": [
+      3.764,
+      0.642,
+      0.512
+     ],
+     "cov_temporal": [
+      0.606,
+      0.561,
+      0.536
+     ],
+     "cov_blur": [
+      0.267,
+      0.233,
+      0.224
+     ],
+     "pre_blur": [
+      0.203,
+      0.165,
+      0.152
+     ],
+     "temporal": [
+      0.618,
+      0.568,
+      0.532
+     ],
+     "history_fix": [
+      0.495,
+      0.394,
+      0.368
+     ],
+     "blur": [
+      0.328,
+      0.268,
+      0.249
+     ],
+     "post_blur": [
+      0.193,
+      0.179,
+      0.172
+     ],
+     "stabilize": [
+      0.252,
+      0.234,
+      0.224
+     ],
+     "total": [
+      12.93,
+      4.535,
+      3.211
+     ]
+    }
+   }
+  },
+  {
+   "group": "t",
+   "phase": "timing",
+   "den": "svgf-cov",
+   "passes": {
+    "svgf-cov": {
+     "prepass": [
+      0.141,
+      0.104,
+      0.08
+     ],
+     "cov_fill": [
+      3.589,
+      0.633,
+      0.33
+     ],
+     "cov_temporal": [
+      2.381,
+      0.559,
+      0.43
+     ],
+     "cov_blur": [
+      0.297,
+      0.211,
+      0.158
+     ],
+     "gradient_create": [
+      0.095,
+      0.07,
+      0.061
+     ],
+     "gradient_atrous_0_1": [
+      0.12,
+      0.089,
+      0.067
+     ],
+     "gradient_atrous_2": [
+      0.052,
+      0.04,
+      0.03
+     ],
+     "gradient_atrous_3": [
+      0.055,
+      0.041,
+      0.03
+     ],
+     "gradient_lambda": [
+      0.044,
+      0.033,
+      0.025
+     ],
+     "temporal": [
+      0.359,
+      0.274,
+      0.182
+     ],
+     "variance": [
+      0.342,
+      0.263,
+      0.206
+     ],
+     "atrous_0": [
+      0.301,
+      0.217,
+      0.16
+     ],
+     "atrous_1": [
+      0.328,
+      0.237,
+      0.171
+     ],
+     "atrous_2": [
+      0.373,
+      0.289,
+      0.193
+     ],
+     "atrous_3": [
+      0.272,
+      0.207,
+      0.144
+     ],
+     "atrous_4": [
+      0.267,
+      0.208,
+      0.142
+     ],
+     "total": [
+      15.57,
+      4.405,
+      3.549
+     ]
+    }
+   }
+  }
+ ]
+}

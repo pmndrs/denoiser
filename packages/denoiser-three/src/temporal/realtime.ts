@@ -12,6 +12,8 @@
 //   realtimeOcclusion(hitDistance, opts)           OcclusionDenoiser      -> ĥ in .r (.diffuse / .specular with signal 'both')
 //   realtimeDiffuse(radiance, { direction, detailNormal, denoiser: { payload: 'sh' } })
 //                                                  DiffuseDenoiser, SH    -> rgb resolved at the detail normal
+//   realtimeSpecular / realtimeDiffuse(radiance, { coverage, denoiser: { input: 'coverage' } })
+//                                                  hits-only radiance     -> rgb, and `.coverage` to composite the fallback with
 //
 // The algorithm stays an option of the class (`denoiser: { filter: ... }`); the
 // nodes never pick a filter or a default of their own.
@@ -79,6 +81,8 @@ export interface RealtimeSignal {
   hitDistance?: TextureNodeLike;
   /** Per-pixel factor the radiance was divided by (for `remodulate: true`). */
   demodulation?: TextureNodeLike;
+  /** `input: 'coverage'` for this signal: fraction of the rays that hit, 0..1. Defaults to `radiance.a`. */
+  coverage?: TextureNodeLike;
 }
 
 interface RadianceCommon extends RealtimeGuideOptions {
@@ -89,6 +93,8 @@ interface RadianceCommon extends RealtimeGuideOptions {
 export interface RealtimeDiffuseOptions extends RadianceCommon {
   hitDistance?: TextureNodeLike;
   demodulation?: TextureNodeLike;
+  /** `denoiser.input: 'coverage'`: fraction of the rays that hit, 0..1 (a float node or a texture node's .r). Defaults to `radiance.a`. */
+  coverage?: TextureNodeLike;
   denoiser?: DiffuseDenoiserOptions;
   /**
    * `denoiser.payload: 'sh'` (directional, SPEC M7): world-space direction of each sample's ray (rgb).
@@ -111,6 +117,11 @@ export interface RealtimeSpecularOptions extends RadianceCommon {
   /** Ray hit distance, world units, 0 = miss. Defaults to `radiance.a` (three's SSR). */
   hitDistance?: TextureNodeLike;
   demodulation?: TextureNodeLike;
+  /**
+   * `denoiser.input: 'coverage'`: fraction of the rays that hit, 0..1 (a float node or a texture node's .r).
+   * Defaults to `radiance.a`; `hitDistance` must then be given, since alpha is taken.
+   */
+  coverage?: TextureNodeLike;
   denoiser?: SpecularDenoiserOptions;
   /** `denoiser.payload: 'sh'` (SPEC M7, experimental for specular): world-space direction of each sample's ray. */
   direction?: TextureNodeLike;
@@ -134,6 +145,9 @@ export interface RealtimeOcclusionOptions extends RealtimeGuideOptions {
 export type TwoOutputNodeObject<I extends object> = TemporalDenoiseNodeObject<I> & {
   readonly diffuse: Node<'vec4'>;
   readonly specular: Node<'vec4'>;
+  /** Denoised coverage of a signal with `input: 'coverage'` (else undefined): composite its fallback with it. */
+  readonly diffuseCoverage?: Node<'float'>;
+  readonly specularCoverage?: Node<'float'>;
 };
 
 /**
@@ -206,7 +220,9 @@ interface BothDenoiser<I extends object> extends TemporalDenoiser<I> {
 class BothNode<I extends object> extends TemporalDenoiseNode<I> {
   protected dispatchDenoiser(denoiser: TemporalDenoiser<I>, inputs: Record<string, GPUTexture>, guides: FrameGuides, camera: FrameCamera): GPUTexture[] {
     const r = (denoiser as unknown as BothDenoiser<I>).dispatchBoth(nest(inputs) as never, guides, camera);
-    return [r.diffuse, r.specular];
+    // outputs 2.. : the denoised coverage of each signal that has one, diffuse first
+    const c = (denoiser as unknown as { coverage?: { diffuse?: GPUTexture; specular?: GPUTexture } }).coverage;
+    return [r.diffuse, r.specular, ...[c?.diffuse, c?.specular].filter((t): t is GPUTexture => !!t)];
   }
 }
 
@@ -238,10 +254,38 @@ class ShDiffuseNode extends TemporalDenoiseNode<object> {
   }
 }
 
-function twoOutputs<I extends object>(node: BothNode<I>): TwoOutputNodeObject<I> {
+/** `input: 'coverage'`: the denoised radiance and the denoised coverage, two outputs of one dispatch. */
+class CoverageNode extends TemporalDenoiseNode<object> {
+  protected dispatchDenoiser(denoiser: TemporalDenoiser<object>, inputs: Record<string, GPUTexture>, guides: FrameGuides, camera: FrameCamera): GPUTexture[] {
+    const out = denoiser.dispatch(inputs, guides, camera);
+    return [out, (denoiser as unknown as { coverage: GPUTexture }).coverage];
+  }
+}
+
+/**
+ * A node of `realtimeSpecular` / `realtimeDiffuse` with `denoiser.input: 'coverage'`: the node is the
+ * denoised hits-only radiance, `.coverage` the denoised coverage. Composite the fallback after it:
+ * `node.rgb.mul(node.coverage).add(fallback.mul(node.coverage.oneMinus()))`.
+ */
+export type CoverageNodeObject = TemporalDenoiseNodeObject & { readonly coverage: Node<'float'> };
+
+const wantsCoverage = (d: object | undefined) => (d as { input?: string } | undefined)?.input === 'coverage';
+
+function coverageNode(create: (d: GPUDevice) => TemporalDenoiser<object>, inputs: Record<string, TextureNodeLike>,
+  guides: TemporalGuideNodes, o: RadianceCommon): CoverageNodeObject {
+  const node = new CoverageNode(create, inputs, guides, o.camera, o.node, 2);
+  const obj = denoiseNodeObject(node) as CoverageNodeObject;
+  Object.defineProperty(node, 'coverage', { get: () => (node.getOutputNode(1) as unknown as { r: Node<'float'> }).r, configurable: true });
+  return obj;
+}
+
+function twoOutputs<I extends object>(node: BothNode<I>, coverage: ('diffuse' | 'specular')[] = []): TwoOutputNodeObject<I> {
   const obj = denoiseNodeObject(node) as TwoOutputNodeObject<I>;
   Object.defineProperty(node, 'diffuse', { get: () => node.getOutputNode(0), configurable: true });
   Object.defineProperty(node, 'specular', { get: () => node.getOutputNode(1), configurable: true });
+  coverage.forEach((k, i) => Object.defineProperty(node, `${k}Coverage`, {
+    get: () => (node.getOutputNode(2 + i) as unknown as { r: Node<'float'> }).r, configurable: true,
+  }));
   return obj;
 }
 
@@ -280,13 +324,20 @@ export function realtimeShadows(visibility: TextureNodeLike, options: RealtimeSh
  * @param radiance - noisy diffuse radiance (rgb), ideally demodulated (÷ albedo).
  * @returns denoised radiance in .rgb (still demodulated unless `remodulate: true`); with
  *   `filter: 'recurrent'` and a hit distance, .a holds the denoised normalized hit distance (AO).
+ *   With `denoiser.input: 'coverage'` the radiance is hits-only and the node has `.coverage`.
  */
+export function realtimeDiffuse(radiance: TextureNodeLike, options: RealtimeDiffuseOptions & { denoiser: { input: 'coverage' } }): CoverageNodeObject;
+export function realtimeDiffuse(radiance: TextureNodeLike, options: RealtimeDiffuseOptions): TemporalDenoiseNodeObject;
 export function realtimeDiffuse(radiance: TextureNodeLike, options: RealtimeDiffuseOptions): TemporalDenoiseNodeObject {
   const scale = options.resolutionScale ?? 1;
   const sanitize = options.sanitize ?? true;
   const inputs: Record<string, TextureNodeLike> = { radiance: radianceTexture(radiance, scale, sanitize) };
   if (options.hitDistance) inputs.hitDistance = scalarTexture(options.hitDistance, scale, sanitize);
   if (options.demodulation) inputs.demodulation = options.demodulation;
+  if (wantsCoverage(options.denoiser)) {
+    inputs.coverage = scalarTexture(options.coverage ?? radiance.a, scale, true);
+    return coverageNode((device) => new DiffuseDenoiser(device, options.denoiser) as unknown as TemporalDenoiser<object>, inputs, guidesOf(options), options);
+  }
   const d = options.denoiser as { payload?: string; resolve?: string } | undefined;
   if (d?.payload === 'sh') {
     if (!options.direction) throw new Error("realtimeDiffuse: payload 'sh' needs `direction`");
@@ -307,16 +358,28 @@ export function realtimeDiffuse(radiance: TextureNodeLike, options: RealtimeDiff
  * `SpecularDenoiser` (denoiser/realtime, experimental) as a TSL node.
  *
  * @param radiance - noisy specular radiance (rgb); alpha = hit distance unless `hitDistance` is given.
- * @returns denoised radiance in .rgb.
+ * @returns denoised radiance in .rgb. With `denoiser.input: 'coverage'` the radiance is hits-only and the
+ *   node has `.coverage` (see CoverageNodeObject).
  */
+export function realtimeSpecular(radiance: TextureNodeLike, options: RealtimeSpecularOptions & { denoiser: { input: 'coverage' } }): CoverageNodeObject;
+export function realtimeSpecular(radiance: TextureNodeLike, options: RealtimeSpecularOptions): TemporalDenoiseNodeObject;
 export function realtimeSpecular(radiance: TextureNodeLike, options: RealtimeSpecularOptions): TemporalDenoiseNodeObject {
   const scale = options.resolutionScale ?? 1;
   const sanitize = options.sanitize ?? true;
+  const cov = wantsCoverage(options.denoiser);
+  if (cov && !options.coverage && !options.hitDistance) {
+    throw new Error("realtimeSpecular: input 'coverage' reads coverage from radiance.a, so pass hitDistance (or coverage) separately");
+  }
   const inputs: Record<string, TextureNodeLike> = {
     radiance: radianceTexture(radiance, scale, sanitize),
     hitDistance: scalarTexture(options.hitDistance ?? radiance.a, scale, true),
   };
   if (options.demodulation) inputs.demodulation = options.demodulation;
+  if (cov) {
+    inputs.coverage = scalarTexture(options.coverage ?? radiance.a, scale, true);
+    return coverageNode((device) => new SpecularDenoiser(device, options.denoiser) as unknown as TemporalDenoiser<object>, inputs,
+      guidesOf(options, options.roughness), options);
+  }
   if ((options.denoiser as { payload?: string } | undefined)?.payload === 'sh') {
     if (!options.direction) throw new Error("realtimeSpecular: payload 'sh' needs `direction`");
     inputs.direction = toSignalTexture(options.direction, scale, (n) => vec4(n.xyz, 0), { force: !options.direction.isTextureNode });
@@ -360,10 +423,20 @@ export function realtimeDiffuseSpecular(
   if (d.hitDistance) inputs['diffuse.hitDistance'] = scalarTexture(d.hitDistance, scale, sanitize);
   if (d.demodulation) inputs['diffuse.demodulation'] = d.demodulation;
   if (s.demodulation) inputs['specular.demodulation'] = s.demodulation;
+  // input: 'coverage', for both signals or one (the per-signal option overrides the shared one)
+  const den = options.denoiser as { input?: string; diffuse?: { input?: string }; specular?: { input?: string } } | undefined;
+  const cov = (['diffuse', 'specular'] as const).filter((k) => (den?.[k]?.input ?? den?.input) === 'coverage');
+  for (const k of cov) {
+    const sig = signals[k];
+    if (k === 'specular' && !sig.coverage && !sig.hitDistance) {
+      throw new Error("realtimeDiffuseSpecular: input 'coverage' reads coverage from radiance.a, so pass the specular hitDistance (or coverage) separately");
+    }
+    inputs[`${k}.coverage`] = scalarTexture(sig.coverage ?? sig.radiance.a, scale, true);
+  }
   return twoOutputs(new BothNode<object>(
     (device) => new DiffuseSpecularDenoiser(device, options.denoiser) as unknown as TemporalDenoiser<object>,
-    inputs, guidesOf(options, options.roughness), options.camera, options.node, 2,
-  ));
+    inputs, guidesOf(options, options.roughness), options.camera, options.node, 2 + cov.length,
+  ), cov);
 }
 
 /**

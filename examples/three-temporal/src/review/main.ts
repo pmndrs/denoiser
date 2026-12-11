@@ -9,7 +9,7 @@
 // View modes switch by uniform (split / A / B / |A - B|: instant, so F blinks without a rebuild); the reference and
 // raw views rebuild the output graph. The URL mirrors the state for sharing, but the page never needs it.
 import * as THREE from 'three/webgpu';
-import { float, vec3, vec4, uniform, screenCoordinate, renderOutput, select, acesFilmicToneMapping } from 'three/tsl';
+import { float, vec3, vec4, uniform, screenCoordinate, renderOutput, select, acesFilmicToneMapping, convertToTexture } from 'three/tsl';
 import { realtimeDiffuse, realtimeDiffuseSpecular, realtimeOcclusion, realtimeShadows, realtimeSpecular } from 'denoiser/three';
 import { mountShell } from '../../../_shared/shell';
 import { type N, readTexture, nonFiniteCount } from '../realtime/scene';
@@ -91,23 +91,54 @@ async function main() {
   const uGain = uniform(2 ** state.gainExp);
 
   // ---- sides ---------------------------------------------------------------------------------------------------
+  // Coverage input (issue #23, option gi.input): the same SSR rays, but a miss (three's SSR marks an environment
+  // sample with ray length 1e4) carries no radiance. Hits-only radiance + coverage and the hit distance go into the
+  // denoiser; the fallback (the environment alone, denoised by a default realtimeSpecular shared by both sides) is
+  // composited after it.
+  let covIn: { signal: { radiance: N; hitDistance: N }; fallback: N } | null = null;
+  const coverageIn = () => (covIn ??= (() => {
+    const ssrN = kit.inputs.ssr;
+    const hit = ssrN.a.greaterThan(0).and(ssrN.a.lessThan(5e3)).select(float(1), float(0));
+    return {
+      signal: { radiance: convertToTexture(vec4(ssrN.rgb.mul(hit), hit)) as N, hitDistance: convertToTexture(vec4(ssrN.a.mul(hit), 0, 0, 1)) as N },
+      fallback: realtimeSpecular(kit.ssrEnv(), { ...kit.guides, roughness: kit.roughness }) as N,
+    };
+  })());
+  const composite = (rgb: N, coverage: N): N => vec4(rgb.mul(coverage).add(coverageIn().fallback.rgb.mul(coverage.oneMinus())), 1);
+  // The same for diffuse (option gi.diffuseInput): a ray that leaves the scene (hit distance 0) is a miss. Its sky
+  // radiance is the fallback: kept as its own signal (0 where the ray hit), denoised by a default realtimeDiffuse
+  // shared by both sides and added after the coverage-mode denoiser. That signal already carries the (1 - C).
+  let covDif: { signal: { radiance: N; hitDistance: N }; miss: N } | null = null;
+  const coverageDif = () => (covDif ??= (() => {
+    const hit = kit.inputs.difHit.r.greaterThan(0).select(float(1), float(0));
+    return {
+      signal: { radiance: convertToTexture(vec4(kit.inputs.dif.rgb.mul(hit), hit)) as N, hitDistance: kit.inputs.difHit },
+      miss: realtimeDiffuse(convertToTexture(vec4(kit.inputs.dif.rgb.mul(hit.oneMinus()), 1)), { ...kit.guides }) as N,
+    };
+  })());
+  const compositeDif = (rgb: N, coverage: N): N => vec4(rgb.mul(coverage).add(coverageDif().miss.rgb), 1);
   const buildGi = (cfg: C.SideConfig): GiSet => {
     const no = C.nodeOptions(cfg).gi;
     const { diffuse: dOpts, specular: sOpts, ...shared } = no;
+    const cov = sOpts.input === 'coverage';
+    const covD = dOpts.input === 'coverage' && dOpts.payload !== 'sh'; // the SH payload has no coverage mode
+    if (!covD) delete dOpts.input;
     if (dOpts.payload === 'sh') {
       const d = realtimeDiffuse(kit.inputs.dif, { ...kit.guides, hitDistance: kit.inputs.difHit, direction: kit.direction(), detailNormal: kit.guides.normal, denoiser: { ...shared, ...dOpts } as N }) as N;
-      const s = realtimeSpecular(kit.inputs.ssr, { ...kit.guides, roughness: kit.roughness, denoiser: { ...shared, ...sOpts } as N }) as N;
+      const s = (cov
+        ? realtimeSpecular(coverageIn().signal.radiance, { ...kit.guides, roughness: kit.roughness, hitDistance: coverageIn().signal.hitDistance, denoiser: { ...shared, ...sOpts } as N })
+        : realtimeSpecular(kit.inputs.ssr, { ...kit.guides, roughness: kit.roughness, denoiser: { ...shared, ...sOpts } as N })) as N;
       return {
-        diffuse: d, specular: s, nodes: [d, s], outTex: () => d.getOutputTexture(0),
+        diffuse: d, specular: cov ? composite(s.rgb, s.coverage) : s, nodes: [d, s], outTex: () => d.getOutputTexture(0),
         resolved: () => ({ diffuse: d.denoiser?.options, specular: s.denoiser?.options, filter: 'svgf' }),
       };
     }
     const n = realtimeDiffuseSpecular(
-      { diffuse: { radiance: kit.inputs.dif, hitDistance: kit.inputs.difHit }, specular: { radiance: kit.inputs.ssr } },
+      { diffuse: covD ? coverageDif().signal : { radiance: kit.inputs.dif, hitDistance: kit.inputs.difHit }, specular: cov ? coverageIn().signal : { radiance: kit.inputs.ssr } },
       { ...kit.guides, roughness: kit.roughness, denoiser: no as N },
     ) as N;
     return {
-      diffuse: n.diffuse, specular: n.specular, nodes: [n], outTex: () => n.getOutputTexture(0),
+      diffuse: covD ? compositeDif(n.diffuse.rgb, n.diffuseCoverage) : n.diffuse, specular: cov ? composite(n.specular.rgb, n.specularCoverage) : n.specular, nodes: [n], outTex: () => n.getOutputTexture(0),
       resolved: () => ({ diffuse: n.denoiser?.options?.diffuse, specular: n.denoiser?.options?.specular, filter: n.denoiser?.filters?.diffuse }),
     };
   };
