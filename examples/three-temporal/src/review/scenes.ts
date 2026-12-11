@@ -39,6 +39,11 @@ export interface Kit {
   direction(): N;
   /** The shadow light handed to realtimeShadows each frame. */
   light: () => ShadowLight;
+  /**
+   * Coverage input (issue #23): the same SSR with every ray a miss (no march), i.e. the environment for the lobe,
+   * one noisy sample per pixel. The fallback composited after a coverage-mode denoiser. Built on first use.
+   */
+  ssrEnv(): N;
   /** SSR's lit input reads last frame's diffuse and visibility of side A from these (plain textures; set `.value`). */
   ssrFeed: { diffuse: N; vis: N };
   noisy: Parts;
@@ -158,6 +163,7 @@ export async function cornerKit(id: 'corner' | 'knot', W: number, H: number, uFr
   const feedVis = texture(new THREE.Texture());
   const ssrLit = convertToTexture(vec4(g.albedoD().mul(feedDif.sample(uv()).rgb.add(directOf(feedVis.sample(uv()).r))), 1));
   const ssrNode = ssrOf(ssrLit, g, camera, env, { maxDistance: 4, thickness: 0.05, envI: ENV_I });
+  let ssrEnvNode: N;
   const ssrMask = ssrNode.a.greaterThan(0).select(float(1), float(0));
 
   const difRef = new AccumulateNode(rays.diffuseRef(s0.P, s0.N, s0.sky, eps, g.pixelSeed().add(uSeed.mul(7919)).add(uint(777)), uint(4), s0.depth, uLightC, uLightN, uLightPower, float(ENV_I)));
@@ -185,6 +191,7 @@ export async function cornerKit(id: 'corner' | 'knot', W: number, H: number, uFr
     id, label: id === 'corner' ? 'Corner (realtime-gi)' : 'Knot close-ups (realtime-shadows scene)',
     camera, guides: g.guides, roughness: g.nTex.a,
     inputs: { dif: difRTT, difHit: difHitRTT, sh: shRTT, shDist: shDistRTT, ssr: ssrNode },
+    ssrEnv: () => (ssrEnvNode ??= ssrOf(ssrLit, g, camera, env, { maxDistance: 1e-4, thickness: 0.05, envI: ENV_I })),
     direction,
     light: () => ({ type: 'sphere', position: [LIGHT_C.x, LIGHT_C.y, LIGHT_C.z], radius: equivalentSphereRadius(lightHalf) }),
     ssrFeed: { diffuse: feedDif, vis: feedVis },
@@ -293,6 +300,7 @@ export async function assetKit(id: 'sponza' | 'bistro', W: number, H: number, uF
   const feedVis = texture(new THREE.Texture());
   const ssrLit = convertToTexture(vec4(g.albedoD().mul(feedDif.sample(uv()).rgb.add(directBoth(feedVis.sample(uv()).r))), 1));
   const ssrNode = ssrOf(ssrLit, g, camera, env, { maxDistance: cfg.ssr.maxDistance, thickness: cfg.ssr.thickness, envI: ENV_I });
+  let ssrEnvNode: N;
   const ssrMask = ssrNode.a.greaterThan(0).select(float(1), float(0));
 
   const difRef = new AccumulateNode(rays.diffuseRef(s0.P, s0.N, s0.sky, eps, g.pixelSeed().add(uSeed.mul(7919)).add(uint(777)), uint(4), s0.depth, uSunDir, uSunE, uLPos, uLPow, float(ENV_I)));
@@ -339,6 +347,7 @@ export async function assetKit(id: 'sponza' | 'bistro', W: number, H: number, uF
   const kit: Kit = {
     id, label: cfg.label, camera, guides: g.guides, roughness: g.nTex.a,
     inputs: { dif: difRTT, difHit: difHitRTT, sh: shRTT, shDist: shDistRTT, ssr: ssrNode },
+    ssrEnv: () => (ssrEnvNode ??= ssrOf(ssrLit, g, camera, env, { maxDistance: 1e-4, thickness: cfg.ssr.thickness, envI: ENV_I })),
     direction,
     light: () => (uKindShadow.value === 0
       ? { type: 'directional', direction: [sunDir.x, sunDir.y, sunDir.z], angularRadius: cfg.sun.angularRadius }

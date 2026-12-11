@@ -28,7 +28,7 @@ try {
     // reference = the source's own estimator accumulated in linear HDR at this pose (the bench's '<source>-ref' mode)
     M.ref = async (key, cfg, frames) => { await __rb.configure({ ...cfg, refl: cfg.refl + '-ref' }); await __rb.step(frames); M.refs[key] = await M.luma(); return true; };
     M.contract = async (cfg, refKey, frames) => { await __rb.configure({ ...cfg, refl: cfg.refl + '-covref' }); await __rb.step(frames); const e = M.err(await M.luma(), M.refs[refKey]); return { error: +e.rmse.toFixed(3), bias: +e.bias.toFixed(3) }; };
-    M.timing = async (cfg, frames) => { await __rb.configure(cfg); await __rb.step(40); const r = await __rb.step(frames, { timings: true }); const acc = {}; for (const t of r.times) for (const [den, m] of Object.entries(t)) for (const [k, v] of Object.entries(m)) ((acc[den] ??= {})[k] ??= []).push(v); const med = {}; for (const [den, m] of Object.entries(acc)) { med[den] = {}; for (const [k, v] of Object.entries(m)) { v.sort((x, y) => x - y); med[den][k] = +v[v.length >> 1].toFixed(3); } } return med; };
+    M.timing = async (cfg, frames) => { await __rb.configure(cfg); await __rb.step(40); const r = await __rb.step(frames, { timings: true }); /* per pass: [median, 10th percentile, min] ms */ const acc = {}; for (const t of r.times) for (const [den, m] of Object.entries(t)) for (const [k, v] of Object.entries(m)) ((acc[den] ??= {})[k] ??= []).push(v); const med = {}; for (const [den, m] of Object.entries(acc)) { med[den] = {}; for (const [k, v] of Object.entries(m)) { v.sort((x, y) => x - y); med[den][k] = [+v[v.length >> 1].toFixed(3), +v[Math.floor(v.length * 0.1)].toFixed(3), +v[0].toFixed(3)]; } } return med; };
     M.still = async (cfg, refKey, warm, frames) => {
       await __rb.configure(cfg); await __rb.step(warm);
       let sum, sq;
@@ -57,7 +57,7 @@ try {
     };
   })()`);
   for (const g of plan.groups) {
-    const cfg = { ...plan.base, ...g.cfg };
+    const cfg = { orbit: false, ...plan.base, ...g.cfg }; // a still group after an orbit group must turn the orbit off
     const t0 = Date.now();
     if (g.still) {
       await ev(`__m.ref('still', ${JSON.stringify(cfg)}, ${g.refFrames ?? 300})`);

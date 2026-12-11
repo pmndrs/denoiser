@@ -549,8 +549,8 @@ Every default path generates byte-identical WGSL (062361a)._
 | item | SPEC | source | our deviation | 2nd review | code |
 |---|---|---|---|---|---|
 | input contract: radiance over hit support, coverage, fallback composited after denoising | – | three.js PR #35228 description (prose) | – | | `packages/denoiser-realtime/src/coverage.ts` |
-| miss fill: hit-weighted mean of nearby hits on the same surface | – | KW93 (signal × certainty and certainty filtered, then divided) | **our design**: 3×3 then rings of 8 taps at 3 / 6 / 12 / 24 px, rotated per pixel and frame; plane and normal weights as C-7 | | `packages/denoiser-realtime/src/shaders/coverage.ts` `covFillPass` |
-| coverage temporal: history length, shortened where a wide mean of this frame disagrees | – | C-9 (RTG2 Eq. 49.1); our design | 3×3 / 5×5 means and the smoothstep(0.25, 0.5) are ours | | `covTemporalPass` |
+| miss fill: hit-weighted mean of nearby hits on the same surface | – | KW93 (signal × certainty and certainty filtered, then divided) | **our design**: 3×3 then rings of 8 taps at 3 / 6 / 12 / 24 px, rotated per pixel and frame; only the first ring where last frame's coverage is ~0; plane and normal weights as C-7 | | `packages/denoiser-realtime/src/shaders/coverage.ts` `covFillPass` |
+| coverage temporal: history length, shortened where a wide mean of this frame disagrees | – | C-9 (RTG2 Eq. 49.1); our design | 3×3 mean, the 17-sample wide mean and the smoothstep(0.3, 0.55) are ours | | `covTemporalPass` |
 | coverage blur: 8-tap disk, radius by roughness and history length, output fed back, geometry weights only (no hit-distance weight) | – | RTG2 §49.5.5 prose (recurrent blur); VOG79; the "no hit-distance weight" rule from the PR description | radius and falloff ours | | `covBlurPass` |
 
 ## Open provenance items

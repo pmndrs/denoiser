@@ -341,6 +341,20 @@ async function runReview(cdp, sceneName) {
   }
   // a decision preset: the q23 / q29 flip tests (A = without, B = with) must show a difference in the shadow signal
   await T('window.__t.setOption("B", "gi.payload", undefined)');
+  // #23: the coverage input on side B's specular (the joint denoiser), with each filter
+  for (const f of ['svgf', 'recurrent']) {
+    await T(`window.__t.setOption('B', 'gi.filter', '${f}')`);
+    await T('window.__t.setOption("B", "gi.input", "coverage")');
+    await T('window.__t.setModes({ signal: "specular", view: "split", moving: true })');
+    await T('window.__t.step(24)');
+    const diff = await T('window.__t.abDifference()');
+    const fin = await T('window.__t.finiteCheck()');
+    results.data[`${sceneName}-coverage-${f}`] = { meanAbsDiff: diff };
+    check(`${sceneName}: coverage input (${f}) is finite and differs from side A`, diff > 0 && Object.values(fin).every((r) => r.bad === 0), `mean |A - B| ${diff.toFixed(3)} / 255`);
+    savePng(`${tag}-coverage-${f}-split.png`, await cdp.evalJs('window.__t.capture()'));
+  }
+  await T('window.__t.setOption("B", "gi.input", undefined)');
+  await T('window.__t.setOption("B", "gi.filter", undefined)');
   for (const d of ['q23', 'q29']) {
     await T(`window.__t.loadDecision('${d}', true)`);
     await T('window.__t.setModes({ signal: "shadow", view: "split", moving: true })');

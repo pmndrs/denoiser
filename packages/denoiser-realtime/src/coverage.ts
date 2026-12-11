@@ -15,7 +15,8 @@ export interface CoverageInputOptions {
    * fraction that hit, 0..1) comes in `inputs.coverage` (.r) or, without it, in the radiance's alpha. Misses
    * then never enter the radiance, coverage is denoised separately (geometry weights only), and the renderer
    * composites its fallback after denoising: `rgb · C + (1 − C) · fallback`, with C from the denoiser's
-   * `coverage` texture. Radiance payload only; not available on DiffuseSpecularDenoiser yet.
+   * `coverage` texture. Radiance payload only. On DiffuseSpecularDenoiser it can be set for both signals or
+   * for one (`specular: { input: 'coverage' }`).
    */
   input?: 'radiance' | 'coverage';
   /** Coverage history cap in frames. Default 24. */
@@ -102,7 +103,7 @@ export class CoverageFront {
     const c = this.cur;
     run('cov_fill', this.passes.fill, {
       radTex: frame.radiance, covTex: frame.coverage ?? gp.dummy, hitTex: frame.hitDistance ?? gp.dummy,
-      outRad: this.filled, outHit: this.hit!,
+      covPrev: this.cov[c ^ 1], outRad: this.filled, outHit: this.hit!,
     });
     run('cov_temporal', this.passes.temporal, {
       geoPrev: gp.geoPrev, motionTex: motion, motionZTex: motionZ ?? gp.dummy, src: this.filled, histPrev: this.cov[c ^ 1], outAcc: this.acc!,

@@ -14,7 +14,7 @@
 // Our design: the radiance filter is not touched. A miss gets the hit-weighted mean of the nearest hits on the
 // same surface (3x3 first, then rings of 8 taps at growing radii, rotated per pixel and frame), which is the
 // hit-support average at that pixel; the filter then sees a sample everywhere. Coverage is a scalar with its
-// own small recurrent filter: a 3x3 mean of this frame, a history shortened where a 5x5 mean of this frame
+// own small recurrent filter: a 3x3 mean of this frame, a history shortened where a wider mean of this frame
 // disagrees with it, and a roughness-scaled disk blur fed back as history.
 //
 // Sources: Knutsson & Westin, "Normalized and Differential Convolution", CVPR 1993 (a signal with a certainty
@@ -114,6 +114,7 @@ export function covFillPass(): PassDef {
   b.add('radTex', 'texture_2d<f32>', 'f');
   b.add('covTex', 'texture_2d<f32>', 'f');
   b.add('hitTex', 'texture_2d<f32>', 'f');
+  b.add('covPrev', 'texture_2d<f32>', 'f');    // last frame's denoised coverage (same pixel, not reprojected)
   b.add('outRad', 'texture_storage_2d<rgba16float, write>', 'rgba16float');
   b.add('outHit', 'texture_storage_2d<r32float, write>', 'r32float');
   const code = /* wgsl */ `
@@ -178,7 +179,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let cs = vec2f(cos(phi), sin(phi));
   let R = mat2x2f(cs.x, cs.y, -cs.y, cs.x);
   let scale = max(CP.res, 0.5);
-  for (var ring = 0; ring < 4 && sw <= 0.0; ring++) {
+  // Far from any hit the search finds nothing, and the composite gives this radiance no weight (coverage 0):
+  // where last frame's denoised coverage is ~0, only the first ring is tried.
+  var rings = 4;
+  if (!hasFlag(FRAME_RESET) && textureLoad(covPrev, p, 0).r < 0.02) { rings = 1; }
+  for (var ring = 0; ring < rings && sw <= 0.0; ring++) {
     let rad = RINGS[ring] * scale;
     for (var k = 0; k < 8; k++) {
       let q = p + vec2i(round(R * DIR8[k] * rad));
@@ -228,16 +233,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   let rays = makeRays();
   let cen = makeCentre(rays, p, g);
-  // this frame: a tight 3x3 mean (what is accumulated) and a 5x5 mean (the anti-lag reference),
-  // geometry weights only
+  // this frame: a tight 3x3 mean (what is accumulated) and a wider mean (the anti-lag reference: the 3x3
+  // plus the corners and edge centres of the 5x5, 17 samples), geometry weights only
   let c0 = textureLoad(src, p, 0).a;
   var s3 = c0;
   var w3 = 1.0;
   var s5 = c0;
   var w5 = 1.0;
-  for (var k = 0; k < 25; k++) {
-    if (k == 12) { continue; }
-    let d = vec2i(k % 5 - 2, k / 5 - 2);
+  for (var k = 0; k < 16; k++) {
+    let d = vec2i(round(DIR8[k & 7] * 1.4142)) * select(1, 2, k >= 8);
     let q = p + d;
     if (!inside(q)) { continue; }
     let w = geoW(rays, cen, q, geoTap(geoCur, q));
@@ -263,9 +267,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         h += textureLoad(histPrev, clampPix(r.base + TAP_OFFS[i]), 0).rg * r.w[i];
       }
       h /= r.sumW;
-      // history shortened where this frame's 5x5 mean disagrees with it (a mean of 25 one-bit samples is
-      // within 0.2 of the truth: 2 standard errors at coverage 0.5)
-      let lag = smoothstep(0.25, 0.5, abs(h.x - wide));
+      // history shortened where this frame's wide mean disagrees with it (a mean of 17 one-bit samples is
+      // within 0.25 of the truth: 2 standard errors at coverage 0.5)
+      let lag = smoothstep(0.3, 0.55, abs(h.x - wide));
       n = min(h.y + 1.0, CP.frames) * (1.0 - lag);
       acc = mix(h.x, pre, 1.0 / (1.0 + n));
     }

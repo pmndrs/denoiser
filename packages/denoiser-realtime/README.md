@@ -293,7 +293,8 @@ gi.dispatch({ radiance: diffuseDemod, hitDistance /* optional, world units, 0 = 
 // rgb = denoised (demodulated); a = denoised normalized hit distance ĥ = h/(h + 1 + 0.05·depth), an AO estimate
 ```
 
-- **Coverage input** (`input: 'coverage'`, opt-in, single-signal denoisers, both filters): give the radiance of
+- **Coverage input** (`input: 'coverage'`, opt-in, both filters; on the joint denoiser for both signals or one,
+  e.g. `specular: { input: 'coverage' }`, read `denoiser.coverage.specular`): give the radiance of
   the rays that hit (0 on a miss), the fraction that hit as `coverage` (or in the radiance alpha) and the hit
   distance; read `denoiser.coverage` (`.r`) and composite `rgb · C + fallback · (1 − C)` yourself. Hit/miss
   flicker drops 2–4x on SSR input; rough surfaces lose some accuracy to the whole-lobe fallback
