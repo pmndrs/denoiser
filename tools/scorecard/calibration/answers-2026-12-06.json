@@ -1,0 +1,333 @@
+{
+ "version": 2,
+ "kind": "rt-scorecard-calibration",
+ "session": "2026-12-06T16:54:32.084Z",
+ "manifest": "2026-12-06T14:48:16.516Z",
+ "exported": "2026-12-06T17:01:16.095Z",
+ "answers": [
+  {
+   "pair": "calm-01",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 3722,
+   "at": "2026-12-06T16:56:19.854Z"
+  },
+  {
+   "pair": "calm-02",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 19038,
+   "at": "2026-12-06T16:55:46.795Z"
+  },
+  {
+   "pair": "calm-03",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 4511,
+   "at": "2026-12-06T16:56:03.298Z"
+  },
+  {
+   "pair": "calm-04",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 8510,
+   "at": "2026-12-06T16:55:55.320Z"
+  },
+  {
+   "pair": "calm-05",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 12739,
+   "at": "2026-12-06T16:56:16.094Z"
+  },
+  {
+   "pair": "calm-06",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 1607,
+   "at": "2026-12-06T16:56:41.928Z"
+  },
+  {
+   "pair": "calm-07",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 4114,
+   "at": "2026-12-06T16:56:24.019Z"
+  },
+  {
+   "pair": "calm-08",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 1703,
+   "at": "2026-12-06T16:56:25.833Z"
+  },
+  {
+   "pair": "calm-09",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 4232,
+   "at": "2026-12-06T16:56:30.108Z"
+  },
+  {
+   "pair": "calm-10",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 3296,
+   "at": "2026-12-06T16:55:58.654Z"
+  },
+  {
+   "pair": "detail-01",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 2489,
+   "at": "2026-12-06T16:57:30.759Z"
+  },
+  {
+   "pair": "detail-02",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 5491,
+   "at": "2026-12-06T16:58:20.196Z"
+  },
+  {
+   "pair": "detail-03",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 36407,
+   "at": "2026-12-06T16:58:12.075Z",
+   "note": "around the string is bad in both but the curtain is better in a"
+  },
+  {
+   "pair": "detail-04",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 2276,
+   "at": "2026-12-06T16:57:33.058Z"
+  },
+  {
+   "pair": "detail-05",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 9921,
+   "at": "2026-12-06T16:58:30.143Z"
+  },
+  {
+   "pair": "detail-06",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 2545,
+   "at": "2026-12-06T16:57:35.644Z"
+  },
+  {
+   "pair": "detail-07",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 41927,
+   "at": "2026-12-06T16:57:28.228Z",
+   "note": "the shadow of b is better but its way noiser"
+  },
+  {
+   "pair": "detail-08",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 2568,
+   "at": "2026-12-06T16:58:14.668Z"
+  },
+  {
+   "pair": "detail-09",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 5137,
+   "at": "2026-12-06T16:58:41.913Z"
+  },
+  {
+   "pair": "detail-10",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 6572,
+   "at": "2026-12-06T16:58:36.745Z"
+  },
+  {
+   "pair": "lag-01",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 2517,
+   "at": "2026-12-06T16:59:37.986Z"
+  },
+  {
+   "pair": "lag-02",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 8696,
+   "at": "2026-12-06T16:59:25.105Z"
+  },
+  {
+   "pair": "lag-03",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 9321,
+   "at": "2026-12-06T16:58:55.915Z"
+  },
+  {
+   "pair": "lag-04",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 6036,
+   "at": "2026-12-06T16:59:31.174Z"
+  },
+  {
+   "pair": "lag-05",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 4214,
+   "at": "2026-12-06T16:59:35.443Z"
+  },
+  {
+   "pair": "lag-06",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 2662,
+   "at": "2026-12-06T16:59:40.671Z"
+  },
+  {
+   "pair": "lag-07",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 2945,
+   "at": "2026-12-06T16:58:58.889Z"
+  },
+  {
+   "pair": "lag-08",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 6516,
+   "at": "2026-12-06T16:59:07.921Z"
+  },
+  {
+   "pair": "lag-09",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 8402,
+   "at": "2026-12-06T16:59:16.357Z"
+  },
+  {
+   "pair": "lag-10",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 2455,
+   "at": "2026-12-06T16:59:01.375Z"
+  },
+  {
+   "pair": "tradeoff-01",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 6568,
+   "at": "2026-12-06T17:00:57.221Z"
+  },
+  {
+   "pair": "tradeoff-02",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 8300,
+   "at": "2026-12-06T16:59:51.701Z"
+  },
+  {
+   "pair": "tradeoff-03",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 13295,
+   "at": "2026-12-06T17:00:05.048Z"
+  },
+  {
+   "pair": "tradeoff-04",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 2089,
+   "at": "2026-12-06T17:00:59.351Z"
+  },
+  {
+   "pair": "tradeoff-05",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 3921,
+   "at": "2026-12-06T17:01:03.299Z"
+  },
+  {
+   "pair": "tradeoff-06",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 2215,
+   "at": "2026-12-06T17:00:50.633Z"
+  },
+  {
+   "pair": "tradeoff-07",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 4414,
+   "at": "2026-12-06T17:01:12.096Z"
+  },
+  {
+   "pair": "tradeoff-08",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 43283,
+   "at": "2026-12-06T17:00:48.380Z",
+   "note": "boil is bad but a slightly better. b is smoother but random flickers"
+  },
+  {
+   "pair": "tradeoff-09",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 1745,
+   "at": "2026-12-06T17:01:05.085Z"
+  },
+  {
+   "pair": "tradeoff-10",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 2533,
+   "at": "2026-12-06T17:01:07.663Z"
+  }
+ ],
+ "notes": []
+}

@@ -1,7 +1,17 @@
 // node --test tools/scorecard/lib/lag.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCommonBar, lagOwn } from './lag.mjs';
+import { applyCommonBar, lagOwn, visibleLag } from './lag.mjs';
+
+test('visible lag: the faster option wins, close lags tie, an option above the shared level never settles', () => {
+  const fast = decay(32, 30, 4, 1.5), slow = decay(32, 30, 4, 8), high = decay(32, 30, 9, 1.5);
+  const v = visibleLag(fast, slow);
+  assert.equal(v.pref, 'a'); assert.ok(v.b - v.a > 8);
+  assert.equal(visibleLag(fast, decay(32, 30, 4, 2.5)).pref, 'tie');
+  const n = visibleLag(fast, high);
+  assert.equal(n.b, 32); assert.equal(n.pref, 'a');
+  assert.equal(visibleLag(fast.slice(0, 5), slow), null);
+});
 
 const ev = [{ frame: 0, kind: 'start' }];
 /** error that decays from `start` to `level` with time constant `tau` frames */
