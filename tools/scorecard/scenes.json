@@ -18,12 +18,22 @@
     },
     "ours": {
       "kind": "ours",
-      "label": "ours (shipped defaults)",
+      "label": "plain SVGF (pinned), shadows",
       "denoiser": {
         "diffuse": "svgf",
         "specular": "svgf",
         "visibility": "shadows",
         "ao": "occlusion-svgf"
+      }
+    },
+    "pkg": {
+      "kind": "ours",
+      "label": "ours (package defaults)",
+      "denoiser": {
+        "diffuse": "svgf-auto",
+        "specular": "svgf-auto",
+        "visibility": "shadows",
+        "ao": "occlusion-svgf-auto"
       }
     },
     "ffx": {

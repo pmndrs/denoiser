@@ -94,7 +94,9 @@ test bed's Vite server on the port and stops it at the end.
 | bias | mean over scored pixels of display luma(out) − display luma(ref), 8-bit levels, display = tonemap then sRGB OETF ×255 (Reinhard unless the scene says `tonemap: "aces"`, as the golden scenes do). |
 | cost | per-pass GPU ms (timestamp queries) and wall ms (dispatch → queue idle) at 1920×1080 on a synthetic capture, 50 ms warm-up before each dispatch, first frame dropped, median of 3 rounds, GPU lock held and no other headless Chrome running. |
 
-Rows: raw input; `accumulate-32`; ours at shipped defaults (`svgf` diffuse + specular, `shadows`, `occlusion-svgf` AO);
+Rows: raw input; `accumulate-32`; plain SVGF (row `ours`: the pinned
+`svgf` / `occlusion-svgf` ids, and `shadows`; the gates and the cost rows use it); the package defaults (row `pkg`:
+`svgf-auto` / `occlusion-svgf-auto`, and `shadows`);
 FFX (`ffx-shadows`, `ffx-reflections`); native NRD. Native rows are **imported** from
 `docs/research/rt-denoiser/native/results/*/score-captures.json` (FLIP, PSNR and lag, from per-frame PSNR, are
 comparable). For region boil, σ and bias the native *outputs* are needed: put them in

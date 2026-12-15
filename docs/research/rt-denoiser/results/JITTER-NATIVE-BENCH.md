@@ -598,7 +598,7 @@ RELAX and REBLUR alike). So both scorers now also print `settled`: the `> 10 %` 
 - Settled, the new default is at a tenth of the old one on Sponza, and still about eight times RELAX. The largest late
   steps (display pixels): 592,208 at frame 54 (55 %, jgfn steps there too), 592,24 at frame 63 (40 %), 560,440 at frame 51
   (27 %, four events). Not looked at by eye.
-- Why the new default is still settling at frame 16 on Sponza when the old one is not is not looked into.
+- Why the new default is still settling at frame 16 on Sponza when the old one is not: see "Why the new default" below.
 - At render resolution `settled` barely differs from `> 10 %` for any arm (Sponza def 1.35 % against 1.17 %), so the
   settling shows after the upscaler only.
 
@@ -626,7 +626,7 @@ No GPU runs: the saved outputs were scored again.
 - **The floor is not zero on the Classroom strafe** (0.088 %): the new default is 2.7 times it, RELAX 2 times, REBLUR
   1.4 times. So on that capture RELAX and REBLUR are not told apart from the floor; the old and the new default are.
   On the Sponza strafe the floor is 0.010 % and REBLUR is under it (the noise-free input is one sample set per pose
-  and has some noise of its own). Where the floor's remaining steps are is not looked into.
+  and has some noise of its own). Where they are: see "The floor on the Classroom strafe" below.
 - On the stills the order is unchanged. The Classroom still's 0.11 to 0.16 % that every arm shared was edge cells: it
   is gone, and only the old default is left there. The Sponza settling gap of the new default is unchanged.
 - At render resolution (`data/j/jb-<capture>.md`) the same rule on the strafes gives: old default 2.22 % / 1.98 %
@@ -634,6 +634,35 @@ No GPU runs: the saved outputs were scored again.
   to read these against**: the per-pose reference there is noise (25 % and 32 % of its cells step), so the strafe is
   to be read after the upscaler. The still tables at render resolution do not change.
 - `worst` and `mean` are still one cell per frame and noisy; `> 10 %` is the column to read.
+
+**Why the new default is still settling at frame 16 on Sponza (2026-12-16).** The spike clamp holds back light in dark
+places at the start. It is a slow brightening, not flashes. Saved outputs only, no GPU runs (`data/c57/`).
+
+- From frame 16 on, 426 of the new default's 427 steps over 10 % go up. 353 of them are in cells darker than a tenth
+  of the mean. The old default's steps go both ways (476 up, 273 down).
+- Mean luminance of the diffuse output in the 358 cells that step (reference 0.041):
+
+| arm | frame 0 | 8 | 16 | 24 | 40 | 63 |
+|---|---|---|---|---|---|---|
+| old default (no clamp) | 0.035 | 0.032 | 0.034 | 0.037 | 0.036 | 0.036 |
+| clamp only (`ff`) | 0.015 | 0.017 | 0.022 | 0.028 | 0.029 | 0.030 |
+| new default (clamp + noise floor 8) | 0.015 | 0.018 | 0.023 | 0.030 | 0.034 | 0.035 |
+
+- The clamp's limit comes from the 5x5 around the pixel and from the history. Where light arrives in rare bright
+  samples, the 24 neighbours are often all dark, so the limit is near zero and the sample is cut, by up to 64 times.
+  The history then learns from the cut samples, so the limit only creeps up.
+- A CPU copy of the clamp on the same input (simple running mean as history) keeps 43 % of the light in those cells in
+  frames 0 and 1, 72 % in frames 8 to 15 and 89 % after frame 24. The whole frame keeps 93 %, then 99 to 100 %.
+- Same copy, with a wider neighbourhood for the first 16 frames: 9x9 keeps 78 % at the start, 17x17 keeps 97 %. Cutting
+  by at most 8 times instead of 64 does little (49 %). **Not built or tested in the denoiser:** whether the wider
+  window lets flashes through, and what it costs, needs GPU runs.
+- The plain SVGF row of the scorecard probably shows the same thing: on the Sponza orbit its FLIP went from 0.175 to
+  0.184 and it is darker over the first 19 frames since the clamp became a default (its pinned options do not pin the clamp).
+
+**The floor on the Classroom strafe (2026-12-16).** The noise-free input's 273 remaining steps sit mostly in one
+band along the top of the picture (y 160 to 240, display pixels), and 194 of them go down. The brightness changes inside those cells
+twice as much as in a typical cell (0.22 against 0.11), so they look like shading detail moving through the cell,
+not flashes. 160 of the 273 are also steps of the new default. Where they are is known; the cause is a reading, not a test.
 
 ### Spike clamp on specular, SH and occlusion (2026-12-07, issue #54)
 
