@@ -17,6 +17,7 @@ import type {
   FrameCamera, FrameGuides, SpecularInputs, TemporalConfig, TemporalDenoiser,
 } from '@pmndrs/denoiser-core';
 import { invert, isDepthFormat, mat4, mul, PassTimer } from './common';
+import { withF16Rounding, type F16Rounding } from './f16';
 import {
   PREFILTER_WGSL, reflectionPrepareWgsl, REPROJECT_WGSL, RESOLVE_TEMPORAL_WGSL, tiledWgsl,
 } from './shaders/reflections';
@@ -135,6 +136,13 @@ export interface FfxReflectionDenoiserOptions {
    * real fireflies are no longer suppressed either. Measured in docs/research/rt-denoiser/results/FFX-ENERGY.md.
    */
   preserveEnergy?: boolean;
+  /**
+   * Rounding of the values written to the rgba16float textures (the radiance history, the per-tile average, the reprojected and prefiltered
+   * radiance). 'nearest' (default) rounds to nearest-even in the shader before the store: Chrome on Metal truncates toward zero, which pulls an
+   * exponentially accumulated history about half an ulp / alpha below its mean (the output reads 0.5 to 1 % dark at a still camera; AMD's
+   * hardware rounds to nearest). Bit-identical to 'store' where the platform already rounds. 'store' leaves it to the platform (the output before 2026-12).
+   */
+  f16Rounding?: F16Rounding;
 }
 
 /** The options `setOptions` can change between frames. */
@@ -195,6 +203,7 @@ export class FfxReflectionDenoiser implements TemporalDenoiser<FfxReflectionInpu
       missesMatchAnySource: options.missesMatchAnySource ?? false,
       keepHistoryOnBlack: options.keepHistoryOnBlack ?? false,
       preserveEnergy: options.preserveEnergy ?? false,
+      f16Rounding: options.f16Rounding ?? 'nearest',
     };
     const mvs = options.motionVectorScale ?? [-0.5, 0.5];
     this.motionVectorScale = [mvs[0], mvs[1]];
@@ -266,7 +275,7 @@ export class FfxReflectionDenoiser implements TemporalDenoiser<FfxReflectionInpu
       this.pipes[name] = d.createComputePipeline({
         label: `ffx-reflections ${name}`,
         layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-        compute: { module: d.createShaderModule({ label: `ffx-reflections ${name}`, code }), entryPoint: 'main' },
+        compute: { module: d.createShaderModule({ label: `ffx-reflections ${name}`, code: withF16Rounding(code, this.opts.f16Rounding) }), entryPoint: 'main' },
       });
     };
     make('prepare_depth', reflectionPrepareWgsl(true), this.layouts.prepare_depth);
@@ -283,7 +292,7 @@ export class FfxReflectionDenoiser implements TemporalDenoiser<FfxReflectionInpu
       pipes[name] = d.createComputePipeline({
         label: `ffx-reflections ${name} (tiles)`,
         layout: d.createPipelineLayout({ bindGroupLayouts: [this.layouts[name], this.layouts.tiles] }),
-        compute: { module: d.createShaderModule({ label: `ffx-reflections ${name} (tiles)`, code: tiledWgsl(code) }), entryPoint: 'main' },
+        compute: { module: d.createShaderModule({ label: `ffx-reflections ${name} (tiles)`, code: withF16Rounding(tiledWgsl(code), this.opts.f16Rounding) }), entryPoint: 'main' },
       });
     }
     this.noCount = d.createBuffer({ label: 'ffx-reflections no tile count', size: 4, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });

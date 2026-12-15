@@ -12,6 +12,7 @@ import type {
   FrameCamera, FrameGuides, ShadowInputs, TemporalConfig, TemporalDenoiser,
 } from '@pmndrs/denoiser-core';
 import { eyeFromView, invert, isDepthFormat, mat4, mul, PassTimer } from './common';
+import { withF16Rounding, type F16Rounding } from './f16';
 import { filterWgsl, prepareWgsl, TILE_CLASSIFICATION_WGSL } from './shaders/shadows';
 
 export interface FfxShadowDenoiserOptions {
@@ -24,6 +25,13 @@ export interface FfxShadowDenoiserOptions {
   visibilityThreshold?: number;
   /** Per-pass GPU timestamps into `gpuTimings` when the device supports them. Default true. */
   timestamps?: boolean;
+  /**
+   * Rounding of the values written to the rgba16float textures (the moments history, the reprojected mean / variance, the scratch and the output).
+   * 'nearest' (default) rounds to nearest-even in the shader before the store: Chrome on Metal truncates toward zero, which pulls the moments
+   * history (an exponential average) about half an ulp / alpha below its mean. Bit-identical to 'store' where the platform already rounds.
+   * 'store' leaves it to the platform (the output before 2026-12).
+   */
+  f16Rounding?: F16Rounding;
 }
 
 const PARAMS_SIZE = 256;
@@ -58,6 +66,7 @@ export class FfxShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
       depthSimilaritySigma: options.depthSimilaritySigma ?? 1.0,
       visibilityThreshold: options.visibilityThreshold ?? 0.5,
       timestamps: options.timestamps ?? true,
+      f16Rounding: options.f16Rounding ?? 'nearest',
     };
     if (this.opts.timestamps && PassTimer.supported(device)) this.timer = new PassTimer(device);
     this.params = device.createBuffer({ size: PARAMS_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -98,7 +107,7 @@ export class FfxShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
       this.pipes[name] = d.createComputePipeline({
         label: `ffx-shadows ${name}`,
         layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-        compute: { module: d.createShaderModule({ label: `ffx-shadows ${name}`, code }), entryPoint: 'main' },
+        compute: { module: d.createShaderModule({ label: `ffx-shadows ${name}`, code: withF16Rounding(code, this.opts.f16Rounding) }), entryPoint: 'main' },
       });
     };
     make('prepare_depth', prepareWgsl(true), this.layouts.prepare_depth);
