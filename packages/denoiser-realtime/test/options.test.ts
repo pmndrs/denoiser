@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { clampOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
 import { resolveShadowOptions } from '../src/shadow';
 import { despikePassSh } from '../src/shaders/svgf-sh';
-import { stabilizePass, temporalPass } from '../src/shaders/svgf';
+import { atrousPass, stabilizePass, temporalPass } from '../src/shaders/svgf';
 import { resolveRecurrent } from '../src/recurrent';
 import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../src/denoisers';
 
@@ -151,4 +151,17 @@ test('constructors: bad options throw before the device is used', () => {
   }
   // per signal on the joint denoiser
   assert.throws(() => new DiffuseSpecularDenoiser(device, { specular: { input: 'nope' } } as never), /unknown input 'nope'/);
+});
+
+test('svgf: luminanceWeightFloor defaults to 0 (SVGF weight) and is clamped to [0, 1]', () => {
+  assert.equal(resolveOptions().luminanceWeightFloor, 0);
+  assert.equal(resolveOptions({ luminanceWeightFloor: 0.1 }).luminanceWeightFloor, 0.1);
+  assert.equal(resolveOptions({ luminanceWeightFloor: -1 }).luminanceWeightFloor, 0);
+  assert.equal(resolveOptions({ luminanceWeightFloor: 7 }).luminanceWeightFloor, 1);
+});
+
+test('luminanceWeightFloor: the a-trous weight is max(exp(..), floor), floor 0 is the SVGF weight', () => {
+  const code = atrousPass(['diffuse'], { last: false, box: true }).code;
+  assert.match(code, /max\(exp\(-abs\(luma\(s\.rgb\) - lc0\) \/ lumDenom0\), P0\.lumFloor\)/);
+  assert.match(code, /varRadius: i32, lumFloor: f32/);
 });

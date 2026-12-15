@@ -1094,6 +1094,7 @@ C'  = Σ h·w·C_t / Σ h·w           σ²' = Σ h²·w²·σ²_t / (Σ h·w)²
 | variance prefilter | 3×3 Gaussian of σ² | the 3×3 Gaussian over this iteration's inner taps (exact at stride 1, wider at larger strides) | saves 8 loads per pixel per iteration; our approximation |
 | `neighbourClamp` | option | **not built** | — |
 | `luminanceVariance: 'mean'` | — | experiment: the accumulated mean's variance drives w_l | lost 0.7–2 dB (LESSONS); off |
+| `luminanceWeightFloor` | — | our design: `w_l = max(exp(−∣ΔL∣ / (σ_l √var)), floor)`, default 0 = the paper's weight; a luminance step down-weights a tap but never cuts it off | requested by pmndrs/pathtracer#27 (multiple-scattering plane of a media split reads −1…−3 % low through the hard cut); A/B in that repo's `bench/results/v77-media/`; off |
 
 Iterations stay at K = 5: 4 saves 0.3 ms per signal but loses up to 0.26 dB and raises
 diffuse flicker 15–56 % (M1 §4).

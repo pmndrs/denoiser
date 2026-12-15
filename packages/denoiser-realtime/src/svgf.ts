@@ -55,6 +55,14 @@ export interface SvgfOptions {
    * actually left in what the a-trous filters; sharper edges). Default 'sample'.
    */
   luminanceVariance?: 'sample' | 'mean';
+  /**
+   * Lower bound of the a-trous luminance edge-stopping weight (our variant): the weight of a tap is
+   * max(exp(-|dL| / (sigmaLuminance sqrt(var))), luminanceWeightFloor), so a luminance difference can
+   * down-weight a neighbour but never cut it off. The hard cut-off biases a plane whose bright
+   * samples are rare (multiple scattering through media reads -1..-3 % low: the filter rejects exactly
+   * the bright taps). 0 = SVGF's weight, bit for bit. Range [0, 1]. Default 0.
+   */
+  luminanceWeightFloor?: number;
   /** Frames over which variance ramps from the spatial to the temporal estimate. Default 4. */
   varianceRampFrames?: number;
   /**
@@ -432,6 +440,7 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     sigmaNormal: o.sigmaNormal ?? 128,
     sigmaLuminance: o.sigmaLuminance ?? 4,
     luminanceVariance: o.luminanceVariance ?? 'sample',
+    luminanceWeightFloor: Math.min(1, Math.max(0, o.luminanceWeightFloor ?? 0)),
     varianceRampFrames: o.varianceRampFrames ?? 4,
     spatialVarianceRadius: o.spatialVarianceRadius === undefined ? -1 : Math.max(0, Math.round(o.spatialVarianceRadius)),
     youngNormalPower: Math.max(0, o.youngNormalPower ?? 16), // 16: Dennis q18 (a) (radiance), T5 (SH payload); OcclusionDenoiser pins 0
@@ -864,6 +873,7 @@ export class SvgfPipeline {
     u[15] = (o.historyFilter === 'catmull-rom' ? P_CATMULL : 0) | (this.opts.antiLag !== 'off' ? P_ANTILAG : 0)
       | (o.remodulate ? P_REMODULATE : 0) | (this.opts.antiLag === 'gradient' ? P_GRADIENT_INPUT : 0)
       | (this.opts.kernel === '3x3' ? P_KERNEL_BOX3 : 0) | (o.luminanceVariance === 'mean' ? P_VAR_OF_MEAN : 0);
+    f[21] = o.luminanceWeightFloor;   // Params.lumFloor (was pad0)
     i32[16] = o.antiLagRadius; i32[17] = GRADIENT_DOWNSAMPLE; i32[18] = this.gw; i32[19] = this.gh;
     if (o.youngNormalPower > 0) f[23] = o.youngNormalPower;   // pad2 (a-trous)
     i32[20] = o.spatialVarianceRadius >= 0 ? o.spatialVarianceRadius

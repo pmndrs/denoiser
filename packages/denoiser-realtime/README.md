@@ -102,7 +102,7 @@ anti-lag], `maxHistory` [64],
 `sigmaDepth/Normal/Luminance` [1, 128, 4],
 `varianceRampFrames` [4], `spatialVarianceRadius` [3; 1 for
 specular with anti-lag v2], `luminanceVariance`
-['sample' | 'mean'], `antiLag` ['auto' | 'off' | 'gradient'],
+['sample' | 'mean'], `luminanceWeightFloor` [0; lower bound of the a-trous luminance weight, 0 = SVGF's weight bit for bit], `antiLag` ['auto' | 'off' | 'gradient'],
 `antiLagNoiseFloor` [diffuse 8 (2 with the SH payload and for `OcclusionDenoiser`), specular 1], `antiLagRadius` [1],
 `youngNormalPower` [16 since 2026-10-26 (Dennis q18 (a); the SH payload since review target 5); 0 for
 `OcclusionDenoiser`: the normal edge-stop exponent of a pixel's first frame, ramping to `sigmaNormal` over

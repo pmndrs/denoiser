@@ -51,7 +51,7 @@ struct Params {
   rampFrames: f32, varBoost: f32, specScale: f32, specKappa: f32,
   lobeFraction: f32, gradNoiseK: f32, radiusScale: f32, flags: u32,
   gradRadius: i32, gradDown: i32, gradDims: vec2i,
-  varRadius: i32, pad0: i32, pad1: i32, pad2: i32,
+  varRadius: i32, lumFloor: f32, pad1: i32, pad2: i32,
 }
 const P_CATMULL = ${P_CATMULL}u;
 const P_ANTILAG = ${P_ANTILAG}u;
@@ -1296,7 +1296,7 @@ export function atrousPass(kinds: SignalKind[], v: AtrousVariant): PassDef {
         let wz = wDepth0(g, gq, vec2f(off));` : ''}
         ${I.map((i) => /* wgsl */ `{
           let s = ${sample(i)};
-          let w = ${f32s(h(x, y))} * ${sd ? `wGeoZ${i}(g, gq, vec2f(off), wz)` : `wGeo${i}(g, gq, vec2f(off))`} * exp(-abs(luma(s.rgb) - lc${i}) / lumDenom${i});
+          let w = ${f32s(h(x, y))} * ${sd ? `wGeoZ${i}(g, gq, vec2f(off), wz)` : `wGeo${i}(g, gq, vec2f(off))`} * max(exp(-abs(luma(s.rgb) - lc${i}) / lumDenom${i}), P${i}.lumFloor);
           sumC${i} += s.rgb * w;
           sumV${i} += s.a * s.a * w * w;
           sumW${i} += w;

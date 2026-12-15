@@ -11,6 +11,7 @@
   "sigmaNormal": 128,
   "sigmaLuminance": 4,
   "luminanceVariance": "sample",
+  "luminanceWeightFloor": 0,
   "varianceRampFrames": 4,
   "spatialVarianceRadius": -1,
   "youngNormalPower": 16,
