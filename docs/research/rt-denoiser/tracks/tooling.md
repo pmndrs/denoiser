@@ -149,3 +149,25 @@ ImageMagick when there is no `cwebp`), and one capture's replays per call keep e
   Not done: a wider tie band for lag and a calm definition that passes, both to be checked on pairs he has not seen.
 - A cost protocol that works on the throttling laptop (locked clocks need an admin shell; or min-of-N rounds with cooling).
 - `tools/scorecard/regenerate.sh` and the calibration scripts still assume the Mac layout; not touched.
+
+## Third pair set: display-space candidates (2026-12-15)
+
+What the second set's answers showed, from the kept replays:
+
+- Four of his "can't tell" answers (calm-01, calm-04, detail-01, detail-06) were crops with nothing in them: reference luma
+  sigma 1.5 to 1.7 code values and no edges. `make-pairs.mjs` now skips such crops (`lib/display.mjs` `isBlank`).
+- **Lag candidate, "visible lag":** frames until an option's mean |output - reference|, as shown, stays within 2 code values
+  of the better settled level of the pair; a tie within 8 frames. 8 of 10 on the second set (the common-bar lag: 4). Misses:
+  lag-02 (he picked the slower option) and lag-09 (a fast pan).
+- **Calm candidate, "display error step":** mean frame-to-frame change of output - reference, as shown; a tie within 10 % or
+  0.05 code values. 9 of 10 on the second set (error boil: 6). Miss: calm-06.
+- Both were found on answers already given (16 and 18 variants tried), so they count for nothing until they hold on new pairs.
+  No gate or headline column uses them.
+
+The third set (`pairs.json`, `key.json`; 38 pairs, sheets 87 MB, not in the repo) is built to test them: pairs of the second
+set are left out (`--exclude-key`), calm and lag are 7 'clear' pairs and 3 'near' pairs the candidate calls a tie, and lag
+pairs need an error drop of 5 code values in one option. `analyze.mjs` scores both candidates and reports clear and near
+pairs apart. The second set's key and answers are kept as `calibration/key-2026-12-06.json` and `answers-2026-12-06.json`.
+
+    node tools/scorecard/calibration/make-pairs.mjs --sources tools/scorecard/calibration/sources-golden.json \
+      --work <work dir with the replays> --skip-replay --seed 11 --exclude-key tools/scorecard/calibration/key-2026-12-06.json

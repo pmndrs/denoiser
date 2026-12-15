@@ -12,6 +12,22 @@
 // Compare two lags as a tie when they are within LAG_TIE frames (he could not tell such pairs apart).
 export const LAG_TOL = 0.1;
 export const LAG_TIE = 2;
+// Visible lag (candidate from the second A/B set, pmndrs/denoiser#41; to be confirmed on pairs not seen yet): the same
+// idea on what the judge sees. Input: per option, mean |output - reference| of the crop per frame from the event, in
+// display code values (lib/display.mjs). lag = frames until the option stays within VIS_JND code values of the better
+// settled level of the two (window length when it never does). A tie when the lags are within VIS_TIE frames (1/3 s at
+// 24 fps): on the second set this agreed with 8 of 10 answers, the relative-error lag above with 4.
+export const VIS_JND = 2;
+export const VIS_TIE = 8;
+export function visibleLag(a, b, jnd = VIS_JND, tie = VIS_TIE) {
+  const n = Math.min(a?.length ?? 0, b?.length ?? 0);
+  if (n < MIN_WINDOW) return null;
+  const A = a.slice(0, n), B = b.slice(0, n);
+  if (![...A, ...B].every((x) => Number.isFinite(x))) return null;
+  const floor = Math.min(settledOf(A), settledOf(B));
+  const la = kneeOf(A, floor + jnd), lb = kneeOf(B, floor + jnd);
+  return { a: la, b: lb, n, floor, dropA: A[0] - settledOf(A), dropB: B[0] - settledOf(B), pref: Math.abs(la - lb) <= tie ? 'tie' : la < lb ? 'a' : 'b' };
+}
 const MIN_WINDOW = 12;
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 const med3 = (w) => w.map((x, i) => { const a = w[Math.max(0, i - 1)], c = w[Math.min(w.length - 1, i + 1)]; return Math.max(Math.min(a, x), Math.min(Math.max(a, x), c)); });

@@ -2,6 +2,7 @@
 // Build the blind A/B calibration set for the review bench (examples/three-temporal/src/review/calibration.ts).
 //
 //   node tools/scorecard/calibration/make-pairs.mjs [--sources <file>] [--work <dir>] [--port 5302] [--captures <dir>] [--skip-replay] [--seed 7]
+//        [--exclude-key <key.json>]   leave out pairs an earlier set already showed (same source, same two options, overlapping crop)
 //        [--replay-only] [--only-capture <name>]   one capture's replays per call keeps each GPU job under the 10-minute cap:
 //        tools/gpu-lock.sh "<id> cal replay" timeout 600 node .../make-pairs.mjs --sources f.json --work W --replay-only --only-capture C
 //   A source may give "capturesDir" (captures kept somewhere else, e.g. the 128-frame ones of capture-long.mjs).
@@ -12,9 +13,12 @@
 //    clip shows: calm = 12 consecutive frames after the settle window; detail = one settled frame (FLIP + PSNR vs the
 //    reference); lag = the window after the capture's last event (a light change; the cold start when there is none),
 //    scored for the pair against the bar the two options share (lib/lag.mjs),
-// 3. keeps, per metric, perMetric pairs whose primary metric differs by a small-to-moderate amount
-//    (calm / detail: 10-60 % relative; lag: settled error levels within 10 % of each other and lags 3 or more frames
-//    apart, so the pair tests timing and not level; then pairs whose excess differs), spread over sources and windows,
+//    Crops with nothing to compare in them are skipped (lib/display.mjs isBlank: flat and without edges, as shown).
+// 3. keeps, per metric, perMetric pairs, spread over sources and windows. Detail: FLIP 10-60 % apart. Calm and lag are
+//    chosen on the display-space candidates (lib/display.mjs error step; lib/lag.mjs visibleLag), about two thirds
+//    'clear' pairs (calm: error step 20-70 % and 0.15 code values apart; lag: 12 or more frames apart) and one third
+//    'near' pairs the candidate calls a tie (calm: within 5 %, both above 0.15; lag: within 3 frames), so an answered set tests both the direction and
+//    the tie band. Lag pairs need a transient one can see (an error drop of 5 code values in one option).
 // 4. writes sprite sheets (row 0 = option A, row 1 = option B, detail also row 2 = reference) and
 //    examples/three-temporal/src/review/calibration/{pairs.json (labels-free, for the page), sheets/*.png}
 //    plus tools/scorecard/calibration/key.json (labels, windows and every metric value; read by analyze.mjs only).
@@ -28,7 +32,8 @@ import { captureInfo, noisySource, outputSource, scoreSignal, SIG_CH, REF_BUFFER
 import { encodePng, pickWindow, renderTile } from '../lib/crops.mjs';
 import { replayQueries, startServer } from '../lib/replay.mjs';
 import { acquireGpu } from '../lib/gpu-lock.mjs';
-import { applyCommonBar, LAG_TOL } from '../lib/lag.mjs';
+import { applyCommonBar, LAG_TOL, visibleLag } from '../lib/lag.mjs';
+import { contentOf, displayTracker, isBlank, lumaTile } from '../lib/display.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
@@ -40,6 +45,7 @@ const BASE = `http://127.0.0.1:${opt('port', '5302')}/`;
 const SEED = Number(opt('seed', 7));
 const cfg = JSON.parse(readFileSync(path.resolve(opt('sources', path.join(HERE, 'sources.json'))), 'utf8'));
 const ONLY = opt('only-capture');
+const EXCLUDE = opt('exclude-key') ? JSON.parse(readFileSync(path.resolve(opt('exclude-key')), 'utf8')).pairs : [];
 const has = (bin, arg) => { try { return spawnSync(bin, [arg], { stdio: 'ignore' }).status === 0; } catch { return false; } };
 const ENCODER = has('cwebp', '-version') ? 'cwebp' : has('magick', '-version') ? 'magick' : null;
 const SIZE = cfg.size ?? 80, PER = cfg.perMetric ?? 12;
@@ -121,8 +127,14 @@ for (const s of cfg.sources) {
   };
   const scored = grid.map((w) => ({ ...w, e: energy(w) })).filter((w) => w.e >= 0).sort((a, b) => b.e - a.e);
   const apart = (w) => wins.every((q) => Math.abs(q.x - w.x) >= SIZE + 20 || Math.abs(q.y - w.y) >= SIZE + 20);
-  for (const w of scored) { if (wins.length >= 3) break; if (apart(w)) wins.push({ x: w.x, y: w.y, kind: 'edges' }); }
-  const mid = scored[Math.floor(scored.length * 0.4)]; if (mid && apart(mid)) wins.push({ x: mid.x, y: mid.y, kind: 'smooth' });
+  // what the crop shows of the reference, at the first, the detail and the last frame: a crop that is blank at any of them is skipped
+  const refsAt = [f0, fRef, m.frames.length - 1].map((f) => (f === fRef ? ref : readBuffer(capDir, f, REF_BUFFER[s.signal])));
+  const content = (w) => refsAt.map((r) => contentOf(lumaTile(r, ch, W, w, SIZE), SIZE)).reduce((a, c) => (c.std < a.std ? c : a));
+  let blank = 0;
+  const take = (w, kind) => { if (!apart(w)) return; const c = content(w); if (isBlank(c)) { blank++; return; } wins.push({ x: w.x, y: w.y, kind, content: { std: +c.std.toFixed(1), edge: +c.edge.toFixed(3) } }); };
+  for (const w of scored) { if (wins.length >= 3) break; take(w, 'edges'); }
+  const mid = scored[Math.floor(scored.length * 0.4)]; if (mid) take(mid, 'smooth');
+  if (blank) log(`  ${s.capture}/${s.signal}: ${blank} blank crops skipped`);
   sourceMeta.push({ capture: s.capture, signal: s.signal, windows: wins, f0, fDetail, last: m.frames.length - 1 });
   log(`scoring ${s.capture}/${s.signal}: ${have.length} variants x ${wins.length} windows`);
   const srcList = () => have.map((v) => outputSource(outRoot, outName(v), s.signal)).map((x, k) => ({ ...x, id: have[k].id }));
@@ -145,6 +157,28 @@ for (const s of cfg.sources) {
       (candidates._v ??= []).push(entry);
     }
   }
+  // display-space candidates, on the frames the clips show: the calm clip (f0 to the end) and the lag window (the last event to the end)
+  {
+    const evFrame = info.events[info.events.length - 1].frame, from = Math.min(f0, evFrame), last = m.frames.length - 1;
+    const mine = (candidates._v ?? []).filter((e) => e.capture === s.capture && e.signal === s.signal);
+    const tr = new Map(mine.map((e) => [e, { calm: displayTracker(), lag: displayTracker() }]));
+    const srcs = new Map(have.map((v) => [v.id, outputSource(outRoot, outName(v), s.signal)]));
+    for (let f = from; f <= last; f++) {
+      const r = readBuffer(capDir, f, REF_BUFFER[s.signal]);
+      const refL = new Map(wins.map((w) => [w, lumaTile(r, ch, W, w, SIZE)]));
+      for (const v of have) {
+        const data = srcs.get(v.id).get(f);
+        if (!data) continue;
+        for (const e of mine) {
+          if (e.variant !== v.id) continue;
+          const o = lumaTile(data, ch, W, e.window, SIZE), t = tr.get(e);
+          if (f >= f0) t.calm.push(o, refL.get(e.window));
+          if (f >= evFrame) t.lag.push(o, refL.get(e.window));
+        }
+      }
+    }
+    for (const e of mine) { const t = tr.get(e); e.calm.dispStep = t.calm.errorStep; e.lag.vis = t.lag.series.slice(0, e.lag.clip[1] - e.lag.event + 1).map((x) => +x.toFixed(2)); }
+  }
 }
 
 // ---- 3. choose pairs
@@ -154,12 +188,17 @@ for (const e of all) { const k = `${e.source}|${e.window.x},${e.window.y}`; (gro
 const metricsOf = { calm: (e) => e.calm.boil, detail: (e) => e.detail.flip, lag: (e) => e.lag.lag };
 const picks = { calm: [], detail: [], lag: [], tradeoff: [] };
 const srcMetrics = Object.fromEntries(cfg.sources.map((s) => [`${s.capture}/${s.signal}`, s.metrics]));
+// a pair an earlier set showed: same capture and signal, the same two options, crops that overlap
+const shown = (a, b) => EXCLUDE.some((p) => p.capture === a.capture && p.signal === a.signal
+  && [p.a.variant, p.b.variant].sort().join() === [a.variant, b.variant].sort().join()
+  && Math.abs(p.window.x - a.window.x) < SIZE && Math.abs(p.window.y - a.window.y) < SIZE);
 for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
   const cands = [];
   for (const [k, list] of groups) {
     if (!srcMetrics[list[0].source].includes(metric === 'tradeoff' ? 'calm' : metric)) continue;
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const a = list[i], b = list[j];
+      if (shown(a, b)) continue;
       if (metric === 'tradeoff') {
         // calmer-but-blurrier vs sharper-but-boils: one option has >= 12 % lower boil, the other >= 12 % lower FLIP
         const ok2 = Number.isFinite(a.calm.boil) && Number.isFinite(b.calm.boil) && Number.isFinite(a.detail.flip) && Number.isFinite(b.detail.flip) && a.calm.n >= 2000
@@ -170,9 +209,13 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
       if (metric === 'calm') {
         // calm: stride 1 and stride 8 boil; `dis` = they disagree on the winner (calibration then says which one matches his eye)
         if (!(a.calm.valid8 > 0.5 && b.calm.valid8 > 0.5) || a.calm.n < 20000) continue;
-        const r1 = rel(a.calm.k1, b.calm.k1), r8 = rel(a.calm.k8, b.calm.k8);
         const dis = (a.calm.k1 < b.calm.k1) !== (a.calm.k8 < b.calm.k8);
-        if (r1 >= 0.08 && r8 >= 0.08 && Math.max(r1, r8) <= 0.7) cands.push({ key: k, a, b, r: rnd(), dis });
+        if (!Number.isFinite(a.calm.dispStep) || !Number.isFinite(b.calm.dispStep)) continue;
+        const rd = rel(a.calm.dispStep, b.calm.dispStep);
+        // something has to be seen to change: a clear pair differs by 0.15 code values per frame or more, a near pair has both above that
+        const lo = Math.min(a.calm.dispStep, b.calm.dispStep), hi = Math.max(a.calm.dispStep, b.calm.dispStep);
+        const cls = rd >= 0.2 && rd <= 0.7 && hi - lo >= 0.15 ? 'clear' : rd <= 0.05 && lo >= 0.15 ? 'near' : null;
+        if (cls) cands.push({ key: k, a, b, r: rnd(), dis, cls });
         continue;
       }
       if (metric === 'lag') {
@@ -188,7 +231,12 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
         const timing = matched && Math.abs(of(la) - of(lb)) >= 3;
         const exc = Math.abs(la.excess - lb.excess) >= 1 && rel(la.excess, lb.excess) >= 0.4;
         const keep = (l, e) => ({ lag: l.never ? null : l.lag, never: l.never, own: l.own, settled: l.settled, start: l.start, bar: l.bar, excess: l.excess, event: e.lag.event, kind: e.lag.kind, series: e.lag.series.map((x) => (Number.isFinite(x) ? +x.toFixed(5) : null)) });
-        if (timing || exc) cands.push({ key: k, a, b, r: rnd(), lagKind: timing ? 'timing' : 'excess', lag: { a: keep(la, a), b: keep(lb, b) } });
+        // chosen on the visible lag (display space); the common-bar numbers above stay in the key so analyze.mjs can compare the definitions
+        const vis = visibleLag(a.lag.vis, b.lag.vis);
+        if (!vis || Math.max(vis.dropA, vis.dropB) < 5) continue;
+        const dv = Math.abs(vis.a - vis.b);
+        const cls = dv >= 12 ? 'clear' : dv <= 3 ? 'near' : null;
+        if (cls) cands.push({ key: k, a, b, r: rnd(), cls, lagKind: timing ? 'timing' : exc ? 'excess' : 'other', lag: { a: { ...keep(la, a), vis: a.lag.vis }, b: { ...keep(lb, b), vis: b.lag.vis } } });
         continue;
       }
       const va = metricsOf[metric](a), vb = metricsOf[metric](b);
@@ -201,14 +249,18 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
       if (ok) cands.push({ key: k, a, b, r: rnd() });
     }
   }
-  cands.sort((x, y) => (metric === 'lag' ? (x.lagKind === 'timing' ? 0 : 1) - (y.lagKind === 'timing' ? 0 : 1) : 0) || x.r - y.r);
+  cands.sort((x, y) => x.r - y.r);
+  const NEAR = metric === 'calm' || metric === 'lag' ? Math.round(PER * 0.3) : 0;   // pairs the candidate calls a tie
   const perSource = new Map(), perWin = new Map(), used = new Set();
   const seenPair = new Set();
   const half = Math.floor(PER / 2);
-  for (const pass of metric === 'calm' ? [0, 1, 2, 3] : [0, 1]) for (const c of cands) {
+  void half;
+  // passes 0, 1: clear pairs (strict, then looser spread); 2, 3: near pairs; 4, 5: whatever is left, if the set is short
+  for (const pass of [0, 1, 2, 3, 4, 5]) for (const c of cands) {
     if (picks[metric].length >= PER) break;
-    // calm: first fill half the set with stride-1 / stride-8 disagreements, then the rest with agreements, then anything
-    if (metric === 'calm') { const nd = picks.calm.filter((x) => x.dis).length; if (pass <= 1 && !c.dis) continue; if (pass <= 1 && nd >= half) continue; if (pass >= 2 && c.dis && nd >= half + 1 && false) continue; }
+    const cls = c.cls ?? 'clear', nNear = picks[metric].filter((x) => x.cls === 'near').length;
+    if (pass <= 1 && (cls !== 'clear' || picks[metric].length - nNear >= PER - NEAR)) continue;
+    if ((pass === 2 || pass === 3) && (cls !== 'near' || nNear >= NEAR)) continue;
     const src = c.a.source, ps = perSource.get(src) ?? 0, pw = perWin.get(c.key) ?? 0;
     const id = `${c.key}|${[c.a.variant, c.b.variant].sort().join(',')}`;
     if (seenPair.has(id)) continue;
@@ -217,7 +269,7 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     if (!lo && (ps >= 4 || pw >= 2)) continue;
     seenPair.add(id); perSource.set(src, ps + 1); perWin.set(c.key, pw + 1); picks[metric].push(c); used.add(id);
   }
-  if (metric === 'lag') log(`lag: ${cands.filter((c) => c.lagKind === 'timing').length} timing candidates, picked ${picks.lag.filter((c) => c.lagKind === 'timing').length} timing + ${picks.lag.filter((c) => c.lagKind !== 'timing').length} excess`);
+  if (NEAR) log(`${metric}: ${cands.filter((c) => c.cls === 'clear').length} clear and ${cands.filter((c) => c.cls === 'near').length} near candidates, picked ${picks[metric].filter((c) => c.cls === 'clear').length} + ${picks[metric].filter((c) => c.cls === 'near').length}`);
   log(`${metric}: ${cands.length} candidate pairs, ${picks[metric].length} picked from ${new Set(picks[metric].map((c) => c.a.source)).size} sources`);
 }
 
@@ -268,9 +320,9 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     rmSync(tmp);
     pairsOut.push({ id, metric, sheet, frames: frames.length, size: SIZE, rows, cols: COLS, fps: FPS, ...(still ? { still: true } : {}) });
     key.push({ id, metric, capture: sc.capture, signal: sc.signal, window: c.a.window, frames: [frames[0], frames[frames.length - 1]],
-      dis: c.dis ?? null, ...(c.lagKind ? { lagKind: c.lagKind } : {}),
-      a: { variant: va.variant, calm: va.calm, detail: va.detail, lag: c.lag ? (flip ? c.lag.b : c.lag.a) : { ...va.lag, series: undefined } },
-      b: { variant: vb.variant, calm: vb.calm, detail: vb.detail, lag: c.lag ? (flip ? c.lag.a : c.lag.b) : { ...vb.lag, series: undefined } } });
+      dis: c.dis ?? null, ...(c.lagKind ? { lagKind: c.lagKind } : {}), ...(c.cls ? { cls: c.cls } : {}),
+      a: { variant: va.variant, calm: va.calm, detail: va.detail, lag: c.lag ? (flip ? c.lag.b : c.lag.a) : { ...va.lag, series: undefined, vis: undefined } },
+      b: { variant: vb.variant, calm: vb.calm, detail: vb.detail, lag: c.lag ? (flip ? c.lag.a : c.lag.b) : { ...vb.lag, series: undefined, vis: undefined } } });
   });
 }
 mkdirSync(path.dirname(PAIRS_JSON), { recursive: true });

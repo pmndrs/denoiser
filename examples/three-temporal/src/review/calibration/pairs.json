@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated": "2026-12-06T14:48:16.516Z",
+ "generated": "2026-12-14T23:58:55.064Z",
  "metrics": {
   "tradeoff": {
    "title": "Calm vs sharp",
@@ -28,20 +28,20 @@
    "id": "calm-01",
    "metric": "calm",
    "sheet": "calm-01.webp",
-   "frames": 120,
+   "frames": 56,
    "size": 256,
    "rows": 2,
-   "cols": 63,
+   "cols": 56,
    "fps": 24
   },
   {
    "id": "calm-02",
    "metric": "calm",
    "sheet": "calm-02.webp",
-   "frames": 120,
+   "frames": 56,
    "size": 256,
    "rows": 2,
-   "cols": 63,
+   "cols": 56,
    "fps": 24
   },
   {
@@ -78,10 +78,10 @@
    "id": "calm-06",
    "metric": "calm",
    "sheet": "calm-06.webp",
-   "frames": 56,
+   "frames": 120,
    "size": 256,
    "rows": 2,
-   "cols": 56,
+   "cols": 63,
    "fps": 24
   },
   {
@@ -238,26 +238,6 @@
    "id": "lag-01",
    "metric": "lag",
    "sheet": "lag-01.webp",
-   "frames": 36,
-   "size": 256,
-   "rows": 2,
-   "cols": 36,
-   "fps": 24
-  },
-  {
-   "id": "lag-02",
-   "metric": "lag",
-   "sheet": "lag-02.webp",
-   "frames": 20,
-   "size": 256,
-   "rows": 2,
-   "cols": 20,
-   "fps": 24
-  },
-  {
-   "id": "lag-03",
-   "metric": "lag",
-   "sheet": "lag-03.webp",
    "frames": 40,
    "size": 256,
    "rows": 2,
@@ -265,13 +245,33 @@
    "fps": 24
   },
   {
-   "id": "lag-04",
+   "id": "lag-02",
    "metric": "lag",
-   "sheet": "lag-04.webp",
+   "sheet": "lag-02.webp",
+   "frames": 36,
+   "size": 256,
+   "rows": 2,
+   "cols": 36,
+   "fps": 24
+  },
+  {
+   "id": "lag-03",
+   "metric": "lag",
+   "sheet": "lag-03.webp",
    "frames": 20,
    "size": 256,
    "rows": 2,
    "cols": 20,
+   "fps": 24
+  },
+  {
+   "id": "lag-04",
+   "metric": "lag",
+   "sheet": "lag-04.webp",
+   "frames": 40,
+   "size": 256,
+   "rows": 2,
+   "cols": 40,
    "fps": 24
   },
   {
@@ -298,6 +298,16 @@
    "id": "lag-07",
    "metric": "lag",
    "sheet": "lag-07.webp",
+   "frames": 36,
+   "size": 256,
+   "rows": 2,
+   "cols": 36,
+   "fps": 24
+  },
+  {
+   "id": "lag-08",
+   "metric": "lag",
+   "sheet": "lag-08.webp",
    "frames": 20,
    "size": 256,
    "rows": 2,
@@ -305,43 +315,33 @@
    "fps": 24
   },
   {
-   "id": "lag-08",
-   "metric": "lag",
-   "sheet": "lag-08.webp",
-   "frames": 40,
-   "size": 256,
-   "rows": 2,
-   "cols": 40,
-   "fps": 24
-  },
-  {
    "id": "lag-09",
    "metric": "lag",
    "sheet": "lag-09.webp",
-   "frames": 36,
+   "frames": 20,
    "size": 256,
    "rows": 2,
-   "cols": 36,
+   "cols": 20,
    "fps": 24
   },
   {
    "id": "lag-10",
    "metric": "lag",
    "sheet": "lag-10.webp",
-   "frames": 36,
+   "frames": 20,
    "size": 256,
    "rows": 2,
-   "cols": 36,
+   "cols": 20,
    "fps": 24
   },
   {
    "id": "tradeoff-01",
    "metric": "tradeoff",
    "sheet": "tradeoff-01.webp",
-   "frames": 56,
+   "frames": 120,
    "size": 256,
    "rows": 3,
-   "cols": 56,
+   "cols": 63,
    "fps": 24
   },
   {
@@ -398,10 +398,10 @@
    "id": "tradeoff-07",
    "metric": "tradeoff",
    "sheet": "tradeoff-07.webp",
-   "frames": 56,
+   "frames": 120,
    "size": 256,
    "rows": 3,
-   "cols": 56,
+   "cols": 63,
    "fps": 24
   },
   {
@@ -412,26 +412,6 @@
    "size": 256,
    "rows": 3,
    "cols": 63,
-   "fps": 24
-  },
-  {
-   "id": "tradeoff-09",
-   "metric": "tradeoff",
-   "sheet": "tradeoff-09.webp",
-   "frames": 120,
-   "size": 256,
-   "rows": 3,
-   "cols": 63,
-   "fps": 24
-  },
-  {
-   "id": "tradeoff-10",
-   "metric": "tradeoff",
-   "sheet": "tradeoff-10.webp",
-   "frames": 56,
-   "size": 256,
-   "rows": 3,
-   "cols": 56,
    "fps": 24
   }
  ]

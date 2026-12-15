@@ -11,7 +11,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LAG_TOL, LAG_TIE, applyCommonBar } from '../lib/lag.mjs';
+import { LAG_TOL, LAG_TIE, applyCommonBar, visibleLag } from '../lib/lag.mjs';
+import { calmPref } from '../lib/display.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -51,6 +52,7 @@ const pairPref = (va, vb, tie) => (Math.abs(va - vb) <= tie ? 'tie' : va < vb ? 
 // (a 'pair' definition may call a tie; it then agrees with a "can't tell")
 const DEFS = {
   calm: [
+    ['display error step (frame-to-frame change of out - ref as shown, code values; tie within 10 % or 0.05; needs a key with it)', (p) => calmPref(p.a.calm.dispStep, p.b.calm.dispStep), 'pair'],
     ['boil stride 8 (second difference over 8 frames, chained reprojection)', (o) => o.calm.k8, 'low'],
     ['boil stride 1 (frame to frame)', (o) => o.calm.k1 ?? o.calm.boil, 'low'],
     ['boil stride 8 / reference boil stride 8', (o) => (o.calm.refK8 > 1e-4 ? o.calm.k8 / o.calm.refK8 : null), 'low'],
@@ -66,6 +68,7 @@ const DEFS = {
     ['PSNR', (o) => o.detail.psnr, 'high'],
   ],
   lag: [
+    ['visible lag (frames until within 2 code values of the better settled level, as shown; tie within 8 frames; needs a key with it)', (p) => visibleLag(p.a.lag?.vis, p.b.lag?.vis)?.pref ?? null, 'pair'],
     ['lag to the common bar (frames until within 10 % of the better settled level; tie within 2 frames)', (p) => pairPref(...lagToBar(p), LAG_TIE), 'pair'],
     ['excess error over the common bar (tie within 1 frame\'s worth; needs a key with error series)', (p) => { const s = fromSeries(p); return s ? pairPref(s[0].excess, s[1].excess, 1) : null; }, 'pair'],
     ['lag to its own settled level (the old definition)', (o) => o.lag.own ?? o.lag.lag, 'low'],
@@ -97,16 +100,20 @@ for (const metric of ['calm', 'detail', 'lag']) {
       const ok = chosen !== null ? pref === chosen : pref === 'tie';
       if (ok) agree++;
       if (ok && chosen) agreeDecided++;
-      detail.push({ dis: !!p.dis, pair: a.pair, chosen, metricPrefers: pref, agree: ok, a: va, b: vb, capture: p.capture, signal: p.signal, variants: [p.a.variant, p.b.variant] });
+      detail.push({ dis: !!p.dis, cls: p.cls ?? null, pair: a.pair, chosen, metricPrefers: pref, agree: ok, a: va, b: vb, capture: p.capture, signal: p.signal, variants: [p.a.variant, p.b.variant] });
     }
     const rate = scored ? agree / scored : NaN;
     const verdict = !scored ? 'no pairs' : rate >= 0.8 ? 'PASS' : 'FAIL (fix this metric before it gates anything)';
     const dd = detail.filter((x) => x.dis);
     out[metric][name] = { disagreePairs: dd.length, disAgree: dd.filter((x) => x.agree).length, scored, decided, agree, rateAnswered: rate, agreeDecided, rateDecided: decided ? agreeDecided / decided : NaN, verdict, pairs: detail };
+    // on pairs the builder chose as 'clear' / 'near' (keys from 2026-12-12 on): the direction test and the tie-band test apart
+    const byCls = (c) => { const d = detail.filter((x) => x.cls === c); return d.length ? `${d.filter((x) => x.agree).length} / ${d.length}` : null; };
+    if (byCls('clear') || byCls('near')) out[metric][name].byClass = { clear: byCls('clear'), near: byCls('near') };
     lines.push(`| ${name} | ${scored} | ${agree} / ${scored} (${Number.isFinite(rate) ? (rate * 100).toFixed(0) : '–'} %) | ${agreeDecided} / ${decided} | ${verdict}${dd.length ? ` (on the ${dd.length} stride-disagreement pairs: ${dd.filter((x) => x.agree).length})` : ''} |`);
   }
   // disagreements, for fixing the metric
-  const worst = DEFS[metric][0][0];
+  // the headline definition: the first one this key can score
+  const worst = (DEFS[metric].find(([n2]) => out[metric][n2].scored) ?? DEFS[metric][0])[0];
   if (metric === 'calm') { const dis = mine.filter((a) => byId.get(a.pair).dis); lines.push(`Of these, ${dis.length} are pairs where stride 1 and stride 8 disagree on the winner: agree-with-Dennis there is the direct test of which stride matches his eye (see the two stride rows; their counts on those pairs are in the last column).`, ''); }
   const bad = out[metric][worst].pairs.filter((x) => !x.agree);
   if (bad.length) { lines.push('', `Pairs where "${worst}" and Dennis differ (${bad.length}): ${bad.map((x) => `${x.pair} (${x.capture}/${x.signal}: ${x.variants.join(' vs ')}; he chose ${x.chosen ?? "can't tell"})`).join('; ')}`); }
