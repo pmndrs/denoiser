@@ -655,7 +655,7 @@ places at the start. It is a slow brightening, not flashes. Saved outputs only, 
   frames 0 and 1, 72 % in frames 8 to 15 and 89 % after frame 24. The whole frame keeps 93 %, then 99 to 100 %.
 - Same copy, with a wider neighbourhood for the first 16 frames: 9x9 keeps 78 % at the start, 17x17 keeps 97 %. Cutting
   by at most 8 times instead of 64 does little (49 %). Built and measured: next section.
-- The plain SVGF row of the scorecard probably shows the same thing: on the Sponza orbit its FLIP went from 0.175 to
+- The plain SVGF row of the scorecard shows the same loss: on the Sponza orbit its FLIP went from 0.175 to
   0.184 and it is darker over the first 19 frames since the clamp became a default (its pinned options do not pin the clamp).
 
 **`fireflyClampWide`: a wider second look (2026-12-16, opt-in, default 0 = off).** A sample over the limit is also compared
@@ -678,7 +678,10 @@ that step over 10 % (`data/c57/`, `run-wide.sh`):
   from edges on the Sponza still, from frame 2: 9.9 against 11.6 code values.
 - Late steps on the Sponza still (settled, from frame 40) are 0.012 % against 0.014 %; with any age 0.002 %.
 - Cost: not measurable here. Two rounds at 640x360 where the clocks agree: 8.737 and 8.732 ms against 8.733 and 8.722 ms.
-- Not done: a look by eye, a light switch, other resolutions. Payload 'sh' ignores the option.
+- Golden scenes, diffuse, package defaults (`data/c57/wide-golden.md`): the clamp costs the Sponza orbit FLIP 0.1816 against
+  0.1696 without it, and wide 8 gives 0.1695 (darker by 2.2 of 255 levels today, +0.3 with it). The pan with the light
+  switch (0.1619 / 0.1617, same lag) and the turntable (0.0335 both) do not change. Error boil is the same everywhere.
+- Not done: a look by eye, other resolutions. Payload 'sh' ignores the option.
 
 **The floor on the Classroom strafe (2026-12-16).** The noise-free input's 273 remaining steps sit mostly in one
 band along the top of the picture (y 160 to 240, display pixels), and 194 of them go down. The brightness changes inside those cells
