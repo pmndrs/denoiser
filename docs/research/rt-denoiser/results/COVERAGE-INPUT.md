@@ -121,20 +121,24 @@ Sponza (open sky, the better test) was not run: its assets are Git LFS files tha
 
 ## GPU cost
 
-Reflection bench, 933×505, RTX, headless, 400 frames. The per-pass medians carry ~2 ms stalls that land on different
-passes from run to run (some other GPU client), so the cost is read from the per-pass minimum and 10th percentile.
+Reflection bench, 933×505, RTX 3060 Laptop, headless, 400 frames, run overnight with nothing else on the GPU
+(2026-12-15, `31d3d05`). Sum of all passes, ms, median of each round; clocks not locked.
 
-| | min | 10th percentile |
-|---|---|---|
-| recurrent, all passes | 2.3 | 4.0 |
-| SVGF, all passes | 2.6 | 5.9 |
-| the three coverage passes, first version | 2.0 | 5.4 |
-| the three coverage passes, now | 0.9–1.3 | 1.4 |
+| | round 1 | round 2 | round 3 |
+|---|---|---|---|
+| recurrent | 0.478 | 0.487 | 0.494 |
+| recurrent + coverage | 0.804 | 0.808 | 2.779 |
+| SVGF | 0.563 | 0.575 | 0.599 |
+| SVGF + coverage | 0.962 | 0.923 | 2.563 |
 
-So about +1.3 ms at 933×505 (about half of a filter's own cost), down from +2.0 after two changes: the wide coverage
-mean went from 24 to 16 neighbour taps, and the fill skips its outer rings where last frame's coverage is ~0. The
-still and orbit numbers above are from after the change and match the first version within noise. `timing.json`,
-`timing-before-trim.json`. A clean number needs a machine with nothing else on the GPU.
+So coverage adds **0.3 to 0.4 ms**, 60 to 70 % on top of the filter. The three coverage passes are about 0.3 ms of it
+(fill 0.12, temporal 0.12 to 0.14, blur 0.06); the filter's own passes also read a little higher. Something disturbed
+the coverage rows of round 3, so they are not used. Data: `timing-overnight-{1,2,3}.json`.
+
+The first figure here was +1.3 ms. It came from a run with another program on the GPU (`timing.json`,
+`timing-before-trim.json`), where even the plain filters read about 5 times higher. Those runs are still why the
+wide coverage mean uses 16 neighbour taps instead of 24 and the fill skips its outer rings where last frame's coverage
+is ~0.
 
 ## Reading
 

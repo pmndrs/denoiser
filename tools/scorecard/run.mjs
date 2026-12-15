@@ -10,7 +10,7 @@
 //   node tools/scorecard/run.mjs --skip-replay           # score existing outputs in the work dir (CPU only, no lock)
 //   node tools/scorecard/run.mjs --keep                  # keep the raw outputs (default: deleted after scoring)
 //   node tools/scorecard/run.mjs --report-only           # rebuild latest.md / index.html from latest.json
-//   node tools/scorecard/run.mjs --fast                  # one capture per golden scene (scenes.json "fast": true), rows raw / ours / ffx + native
+//   node tools/scorecard/run.mjs --fast                  # one capture per golden scene (scenes.json "fast": true), rows raw / ours / pkg / ffx + native
 //   node tools/scorecard/run.mjs --fast --variant "name:key=val&key2=val"   # score "ours + these settings" beside ours (repeatable)
 //   node tools/scorecard/run.mjs --fast --rows raw,ours --rows-file my-rows.json   # pick rows; add your own (see README)
 //
@@ -73,7 +73,7 @@ const PORT = opt('port', '5302');
 const BASE = `http://127.0.0.1:${PORT}/`;
 const SETTLE = Number(opt('settle', 8)), FLIP_EVERY = Number(opt('flip-every', 4));
 const cfg = JSON.parse(readFileSync(path.resolve(opt('scenes-file', path.join(HERE, 'scenes.json'))), 'utf8'));
-// ---- rows: scenes.json rows + --rows-file + --variant, then --rows picks (--fast: raw, ours, ffx and every variant)
+// ---- rows: scenes.json rows + --rows-file + --variant, then --rows picks (--fast: raw, ours, pkg, ffx and every variant)
 const parseSpec = (spec) => { const [id, ...rest] = String(spec).split('?'); return { id, settings: rest.join('?') }; };
 if (opt('rows-file')) Object.assign(cfg.rows, JSON.parse(readFileSync(path.resolve(opt('rows-file')), 'utf8')));
 const addedRows = new Set(Object.keys(opt('rows-file') ? JSON.parse(readFileSync(path.resolve(opt('rows-file')), 'utf8')) : {}));
@@ -83,7 +83,7 @@ for (const v of VARIANTS) {
   cfg.rows[`ours+${name}`] = { kind: 'ours', label: `ours + ${name}`, base: 'ours', settings, denoiser: cfg.rows.ours.denoiser };
   addedRows.add(`ours+${name}`);
 }
-const rowFilter = opt('rows') ? new Set(['raw', ...opt('rows').split(',').filter(Boolean)]) : FAST ? new Set(['raw', 'ours', 'ffx', ...addedRows]) : null;
+const rowFilter = opt('rows') ? new Set(['raw', ...opt('rows').split(',').filter(Boolean)]) : FAST ? new Set(['raw', 'ours', 'pkg', 'ffx', ...addedRows]) : null;
 for (const k of Object.keys(cfg.rows)) if (rowFilter && !rowFilter.has(k)) delete cfg.rows[k];
 for (const [k, r] of Object.entries(cfg.rows)) if (k !== 'raw' && !r.denoiser) { console.error(`row ${k} has no "denoiser" map`); process.exit(2); }
 /** { id, settings, folder } for a row's denoiser on a signal; folder = where its outputs land under outputs/<capture>/ */
