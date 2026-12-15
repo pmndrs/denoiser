@@ -50,6 +50,8 @@
   "antiLagHistoryScale": false,
   "youngHistoryFeedback": 0,
   "fireflyClamp": -1,
+  "fireflyClampWide": 0,
+  "fireflyClampWideAge": 16,
   "jitterHistory": false,
   "jitterGuides": false,
   "jitterGuidesAntiLag": 2,

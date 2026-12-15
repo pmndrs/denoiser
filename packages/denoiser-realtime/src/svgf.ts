@@ -277,6 +277,15 @@ export interface SvgfOptions {
    */
   fireflyClamp?: number;
   /**
+   * Second look for `fireflyClamp` (issues #57 and #54, our design): a sample over the limit is also compared with the
+   * pixels up to this far away before it is cut. Where light arrives in rare bright samples the 5x5 is often all dark and
+   * real light is taken for a spike: those places start dark and brighten over about 40 frames. Only samples about to be
+   * cut pay for it. Payload 'radiance' only. Try 8. 0 = off. Default 0.
+   */
+  fireflyClampWide?: number;
+  /** `fireflyClampWide` applies only where the history is shorter than this many frames. 0 = at any age. Default 16. */
+  fireflyClampWideAge?: number;
+  /**
    * For input traced with a per-frame camera jitter (issue #51, our design; results/JITTER-NATIVE-BENCH.md). Where the
    * guides disagree inside a pixel's 3x3 neighbourhood (a silhouette, or geometry finer than a pixel) they change surface
    * every frame under jitter, the history test restarts the pixel every frame and the output boils over whole regions of
@@ -480,6 +489,8 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
     youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
     fireflyClamp: o.fireflyClamp ?? -1,   // -1 = per signal (clampOf)
+    fireflyClampWide: Math.min(16, Math.max(0, Math.round(o.fireflyClampWide ?? 0))),
+    fireflyClampWideAge: Math.max(0, o.fireflyClampWideAge ?? 16),
     jitterHistory: o.jitterHistory ?? false,
     jitterGuides: o.jitterGuides ?? false,
     jitterGuidesAlpha: Math.min(1, Math.max(0.01, o.jitterGuidesAlpha ?? 0.3)),
@@ -735,7 +746,7 @@ export class SvgfPipeline {
           minHistory: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMirrorHistory : 1)) } } : {}) };
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
       if (o.jitterGuides) make('gspread', guideSpreadPass(kinds));
-      if (signals.some((s) => clampOf(s.kind, s.opts) > 0)) make('despike', despikePass(kinds, signals.map((s) => clampOf(s.kind, s.opts))));
+      if (signals.some((s) => clampOf(s.kind, s.opts) > 0)) make('despike', despikePass(kinds, signals.map((s) => clampOf(s.kind, s.opts)), { radius: signals[0].opts.fireflyClampWide, age: signals[0].opts.fireflyClampWideAge }));
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
       // young-pixel variants only where they can change the result (the specular lobe cutoff ignores youngNormalPower)

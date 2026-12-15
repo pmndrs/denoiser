@@ -844,6 +844,13 @@ ${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i)
 // ---- input spike clamp (option `fireflyClamp`) -------------------------------------------------------
 
 /**
+ * `wide` (options `fireflyClampWide`, `fireflyClampWideAge`; issues #57 and #54): where light arrives in rare bright samples
+ * the 5x5 is often all dark, so its limit is near zero and real light is cut. A sample that is over the limit is then
+ * compared with the (2 radius + 1)^2 around it as well. Only samples about to be cut pay for that.
+ */
+export interface DespikeWide { radius: number; age: number }
+
+/**
  * Option `fireflyClamp` (our design; results/JITTER-NATIVE-BENCH.md, "Flashes"): a pre-pass that limits how far one input
  * sample may stand out before anything else reads it (the anti-lag gradient and the temporal pass both take the clamped
  * copy, so a spike can neither enter the history nor be read as a lighting change). At 1 spp a rare path returns a sample
@@ -859,7 +866,9 @@ ${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i)
  * signal is passed through untouched and gets no bindings.
  */
 export const DESPIKE_MAX_CUT = 64;
-export function despikePass(kinds: SignalKind[], k: number[]): PassDef {
+export function despikePass(kinds: SignalKind[], k: number[], wide: DespikeWide = { radius: 0, age: 0 }): PassDef {
+  const R = Math.round(wide.radius);
+  const W = R > 2;
   const b = new Bindings();
   b.uniform('F', 'Frame');
   b.add('motionTex', 'texture_2d<f32>', 'f');
@@ -900,12 +909,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     }
     s1 /= 24.0;
     var lim = s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0));
-    if (useHist) {
+${W && wide.age > 0 ? '    var age = 0.0;\n' : ''}    if (useHist) {
       var m = vec2f(0.0);
       var hn = 0.0;
       for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
-          let t = clampPix(q + vec2i(dx, dy));
+          let t = clampPix(q + vec2i(dx, dy));${W && wide.age > 0 ? `
+          age = max(age, textureLoad(accumPrev${i}, t, 0).a);` : ''}
           if (textureLoad(accumPrev${i}, t, 0).a >= 4.0) { m += textureLoad(momentsPrev${i}, t, 0).rg; hn += 1.0; }
         }
       }
@@ -914,7 +924,21 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         lim = max(lim, m.x + ${k[i]!.toFixed(6)} * sqrt(max(m.y - m.x * m.x, 0.0)));
       }
     }
-    lim = max(lim, l / ${DESPIKE_MAX_CUT.toFixed(1)});
+${W ? `    if (l > lim${wide.age > 0 ? ` && age < ${wide.age.toFixed(1)}` : ''}) {
+      var w1 = 0.0;
+      var w2 = 0.0;
+      for (var dy = -${R}; dy <= ${R}; dy++) {
+        for (var dx = -${R}; dx <= ${R}; dx++) {
+          if (dx == 0 && dy == 0) { continue; }
+          let v = lumIn(textureLoad(input${i}, clampPix(p + vec2i(dx, dy)), 0).rgb);
+          w1 += v;
+          w2 += v * v;
+        }
+      }
+      w1 /= ${((2 * R + 1) ** 2 - 1).toFixed(1)};
+      lim = max(lim, w1 + ${k[i]!.toFixed(6)} * sqrt(max(w2 / ${((2 * R + 1) ** 2 - 1).toFixed(1)} - w1 * w1, 0.0)));
+    }
+` : ''}    lim = max(lim, l / ${DESPIKE_MAX_CUT.toFixed(1)});
     textureStore(dst${i}, p, vec4f(c.rgb * select(1.0, lim / l, l > lim), c.a));
   }`).join('')}
 }

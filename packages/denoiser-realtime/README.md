@@ -152,6 +152,8 @@ upscaler after the denoiser), silhouettes and geometry finer than a pixel flicke
 every frame. `'auto'` handles those pixels on frames where `camera.jitter` is not zero and does nothing on the others;
 `true` always does. At the denoiser's output edge flicker falls to a quarter to a half of what it was; edges get a little softer (2 to 5 of 255
 display levels after the upscaler). About +0.5 ms at 1080p. Diffuse, payload 'radiance' only.
+`fireflyClampWide` [0 = off; try 8] looks further around before it cuts a sample. Turn it on if dark places start too dark
+and brighten over the first 40 frames. `fireflyClampWideAge` [16]: only where the history is shorter than this; 0 = always.
 
 Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
 `OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the
