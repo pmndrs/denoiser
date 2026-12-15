@@ -28,7 +28,7 @@ export type ShResolve = 'none' | 'fused';
  * plain passes never read past `varRadius`; the three pads become SH fields here).
  */
 export const PARAMS_STRUCT_SH = PARAMS_STRUCT.replace(
-  'varRadius: i32, pad0: i32, pad1: i32, pad2: i32,',
+  'varRadius: i32, lumFloor: f32, pad1: i32, pad2: i32,',
   'varRadius: i32, shGuard: f32, shSharpen: f32, shFlags: u32,\n  shLightSharp: f32, shRhoMax: f32, shFadeR: f32, shPad: f32,',
 );
 /** Float index of `shGuard` in the Params buffer (then shSharpen, shFlags, shLightSharp, shRhoMax, shFadeR). */
@@ -487,7 +487,7 @@ export function atrousPassSh(kinds: SignalKind[], v: AtrousVariant, resolve: ShR
         ${ndqOf}` : ''}
         ${I.map((i) => /* wgsl */ `{
           let s = ${sample(i)};
-          let w = ${f32s(h(x, y))} * wGeo${i}(g, gq, vec2f(off))${detailW(xv, i, 'I.stride')} * exp(-abs(shLum(s, ev${i}) - lc${i}) / lumDenom${i});
+          let w = ${f32s(h(x, y))} * wGeo${i}(g, gq, vec2f(off))${detailW(xv, i, 'I.stride')} * max(exp(-abs(shLum(s, ev${i}) - lc${i}) / lumDenom${i}), P${i}.lumFloor);
           sumY${i} += s.y * w;
           sumC${i} += s.c.xy * w;
           sumV${i} += s.c.z * s.c.z * w * w;
