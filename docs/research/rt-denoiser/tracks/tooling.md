@@ -261,3 +261,40 @@ passes. The old gates stay in the report as **watch** rows and decide nothing; t
 `sources-native.json`, 16 pairs, seed 12: package defaults against native RELAX (5 calm, 2 lag, 3 detail), today's spike clamp
 against `fireflyClampWide: 8` on the Sponza cold start (2 lag, #57), and the four detail pairs FLIP missed, shown again, to see
 whether the answers repeat. `key.json` is its key; the third set's is `key-2026-12-16.json`.
+
+## Full scorecard and steady-load cost (2026-12-16)
+
+The first run of every scene since the gates moved: 8 scenes, all frames. The Sponza and Bistro captures (5 scenes) are not on
+the Windows machine and were not run. Before this, `latest.*` held 4 scenes at 48 of 64 frames.
+
+| scene | gate | plain | defaults | bar | result |
+|---|---|---|---|---|---|
+| G2 occluder, shadow | calm | 0.116 | 0.116 | FFX 0.163 | pass |
+| G2 knot still, shadow | calm | 0.226 | 0.226 | FFX 0.275 | pass |
+| G2 knot orbit, shadow | calm | 0.962 | 0.962 | FFX 2.175 | pass |
+| G3 orbit, diffuse | calm | 5.253 | 4.404 | RELAX 5.183 | tie |
+| G4 pan and light-on, diffuse | calm | 8.461 | 7.427 | RELAX 8.633 | tie |
+| G5 turntable, diffuse | calm | 0.464 | 0.402 | RELAX 0.423 | tie |
+| G3 | lag after the start | 6 | 7 | RELAX 0 | tie |
+| G4 | lag after light-on | 9 | 4 | RELAX 13 | tie |
+
+What the ties do not show is in the section above. The golden references still have the old sample count.
+
+**Cost was 3 to 5 times too high.** The old method timed one frame at a time, with a file read and a 50 ms warm-up in between,
+and the GPU clocked down in the gaps. The shadow pass read 2.2 and 6.9 ms within one page; a 2 s warm-up gave 15.8. The test
+bed's bench (200 frames in a row) gives 1.53 +- 0.01 over three rounds, so `--cost` uses that now:
+
+| row, 1080p, GPU ms | one at a time | steady load |
+|---|---|---|
+| diffuse + specular, joint | 28.1 | 7.70 |
+| diffuse | 19.6 | 4.35 |
+| specular | 19.0 | 6.16 |
+| shadows | 6.8 | 1.53 |
+| AO | 15.8 | 3.42 |
+| FFX shadows | 6.2 | 1.43 |
+| FFX reflections | 14.1 | 4.90 |
+
+- The card held 780 MHz under load in this run (its maximum is 2100). Phase 3 read 0.94 ms for shadows on the same laptop, clock
+  not recorded. The clock is printed with the table now; compare runs only at the same clock.
+- `mode=bench&signal=diffuse,specular&joint=1` times the joint dispatch. The bench could only time one signal at a time before.
+- The 0.6 ms shadow gate is a target for the M5 Pro. Gates can name a GPU (`"gpu"`); on any other one they are watch rows.
