@@ -654,10 +654,34 @@ places at the start. It is a slow brightening, not flashes. Saved outputs only, 
 - A CPU copy of the clamp on the same input (simple running mean as history) keeps 43 % of the light in those cells in
   frames 0 and 1, 72 % in frames 8 to 15 and 89 % after frame 24. The whole frame keeps 93 %, then 99 to 100 %.
 - Same copy, with a wider neighbourhood for the first 16 frames: 9x9 keeps 78 % at the start, 17x17 keeps 97 %. Cutting
-  by at most 8 times instead of 64 does little (49 %). **Not built or tested in the denoiser:** whether the wider
-  window lets flashes through, and what it costs, needs GPU runs.
-- The plain SVGF row of the scorecard probably shows the same thing: on the Sponza orbit its FLIP went from 0.175 to
+  by at most 8 times instead of 64 does little (49 %). Built and measured: next section.
+- The plain SVGF row of the scorecard shows the same loss: on the Sponza orbit its FLIP went from 0.175 to
   0.184 and it is darker over the first 19 frames since the clamp became a default (its pinned options do not pin the clamp).
+
+**`fireflyClampWide`: a wider second look (2026-12-16, opt-in, default 0 = off).** A sample over the limit is also compared
+with the pixels up to this far away before it is cut. By default only where the history is shorter than 16 frames
+(`fireflyClampWideAge`; 0 = at any age). `svgf-auto`, diffuse, after the upscaler, auto-exposure off, share of cell-frames
+that step over 10 % (`data/c57/`, `run-wide.sh`):
+
+| arm | Sponza still: from frame 2 | from 16 | Classroom still: from 2 | from 16 (worst step) | Sponza strafe: from 2 | from 16 |
+|---|---|---|---|---|---|---|
+| clamp off | 0.542 % | 0.014 % | 0.376 % | 0.032 % (167 %) | 0.554 % | 0.048 % |
+| **today's default** | 1.159 % | 0.109 % | 0.264 % | 0.001 % (19 %) | 1.485 % | 0.132 % |
+| wide 4 | 0.615 % | 0.024 % | 0.236 % | 0.002 % (25 %) | 0.691 % | 0.048 % |
+| **wide 8** | 0.541 % | 0.013 % | 0.228 % | 0.002 % (36 %) | 0.558 % | 0.040 % |
+| wide 8, any age | 0.544 % | 0.017 % | 0.230 % | 0.006 % (37 %) | 0.563 % | 0.046 % |
+| RELAX | 0.442 % | 0.002 % | 0.266 % | 0.005 % (43 %) | 0.595 % | 0.020 % |
+
+- 8 removes the settling gap and keeps the clamp's work on the Classroom, the capture with the flashes. The worst single
+  step there is larger than today (36 % against 19 %) and below RELAX (43 %).
+- The places that started dark start right: 0.032 at frame 0 against 0.015 today and 0.035 without the clamp. Error away
+  from edges on the Sponza still, from frame 2: 9.9 against 11.6 code values.
+- Late steps on the Sponza still (settled, from frame 40) are 0.012 % against 0.014 %; with any age 0.002 %.
+- Cost: not measurable here. Two rounds at 640x360 where the clocks agree: 8.737 and 8.732 ms against 8.733 and 8.722 ms.
+- Golden scenes, diffuse, package defaults (`data/c57/wide-golden.md`): the clamp costs the Sponza orbit FLIP 0.1816 against
+  0.1696 without it, and wide 8 gives 0.1695 (darker by 2.2 of 255 levels today, +0.3 with it). The pan with the light
+  switch (0.1619 / 0.1617, same lag) and the turntable (0.0335 both) do not change. Error boil is the same everywhere.
+- Not done: a look by eye, other resolutions. Payload 'sh' ignores the option.
 
 **The floor on the Classroom strafe (2026-12-16).** The noise-free input's 273 remaining steps sit mostly in one
 band along the top of the picture (y 160 to 240, display pixels), and 194 of them go down. The brightness changes inside those cells
@@ -685,6 +709,17 @@ of reference luminance, scored pixels, frames 16 on (`tools/rt-capture/energy.mj
   deviations of the 5x5 neighbourhood. Specular light at 1 spp arrives in few samples, so the neighbourhood is often all
   zero, the limit is zero whatever k is, and the sample is cut to 1 / 64 of itself. A clamp for specular needs another
   limit (not built).
+- **Another limit (2026-12-16): `fireflyClampWide` at any age, clamp 16. Better, not good enough; specular stays off.**
+  Light kept / flicker (rest) / error (rest), tables in `data/c54/wide-*`:
+
+  | capture | clamp off | 16 | 16, wide 8 | 16, wide 16 |
+  |---|---|---|---|---|
+  | pt-sponza-glossy-still | 0.892 / 0.116 / 0.264 | 0.588 / 0.089 / 0.438 | 0.821 / 0.103 / 0.281 | 0.849 / 0.103 / 0.267 |
+  | pt-sponza-glossy-orbit | 0.895 / 0.274 / 0.781 | 0.427 / 0.201 / 0.742 | 0.781 / 0.249 / 0.735 | 0.825 / 0.250 / 0.748 |
+  | pt-classroom-still-jitter | 0.961 / 0.647 / 0.714 | 0.557 / 0.463 / 0.629 | 0.710 / 0.504 / 0.637 | 0.718 / 0.516 / 0.642 |
+
+  It gives most of the light back on the glossy scene, for about 10 % less flicker than no clamp. The Classroom still
+  loses a quarter of its light.
 - The cell step does not read on specular: the reference itself has 33.5 % of its cells over 10 % on the orbit, and half
   the pixels have no specular light at all, so the relative step is large on nothing. Flicker and energy are the columns here.
 - Without the clamp the default already loses about 10 % on the glossy scene (0.89). Not looked into.

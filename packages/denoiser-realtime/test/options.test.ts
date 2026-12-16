@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { clampOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
 import { resolveShadowOptions } from '../src/shadow';
 import { despikePassSh } from '../src/shaders/svgf-sh';
-import { atrousPass, stabilizePass, temporalPass } from '../src/shaders/svgf';
+import { atrousPass, despikePass, stabilizePass, temporalPass } from '../src/shaders/svgf';
 import { resolveRecurrent } from '../src/recurrent';
 import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../src/denoisers';
 
@@ -57,6 +57,16 @@ test('per-signal defaults: firefly clamp', () => {
   assert.equal(clampOf('diffuse', resolveOptions({ payload: 'sh' })), 0);
   assert.equal(clampOf('diffuse', resolveOptions({ fireflyClamp: 0 })), 0);
   assert.equal(clampOf('specular', resolveOptions({ fireflyClamp: 8 })), 8);
+});
+
+test('fireflyClampWide: off leaves the pass alone, the second look is compiled in only when asked', () => {
+  const off = despikePass(['diffuse'], [16]).code;
+  assert.equal(despikePass(['diffuse'], [16], { radius: 0, age: 16 }).code, off);
+  assert.ok(!off.includes('w1'));
+  const young = despikePass(['diffuse'], [16], { radius: 8, age: 16 }).code;
+  assert.match(young, /l > lim && age < 16\.0/);
+  assert.match(young, /w1 \/= 288\.0/);
+  assert.match(despikePass(['diffuse'], [16], { radius: 8, age: 0 }).code, /if \(l > lim\)/);
 });
 
 test('firefly clamp for the SH payload: one pass, bindings only for the clamped signals', () => {
