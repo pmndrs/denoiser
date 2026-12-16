@@ -58,10 +58,43 @@ Error while the state moves (frames 1 to 40), FFX to preserveEnergy: 0.2370 to 0
 - **Price:** flicker rises 1.1 to 2.4 times. It stays at or under ours on eight of ten captures. Real fireflies in the
   input are no longer suppressed, so a signal with true outliers (not light) will show them more.
 
+## The car scene of the issue (2026-12-16)
+
+pmndrs/reflections at b190d5f with this repo's FFX source, carConcept, hero pose, 1280x720, camera still, RTX laptop. Light kept =
+the denoiser's output over its input, linear, mean of 64 frames after 48. "Off" / "on" = `preserveEnergy`; filter =
+reflections' `hitLobeFilter` (1 is its default). Screen-space hits only; with ray-traced hits added the picture is the same.
+
+| area | filter 1, off | filter 1, on | filter 0, off | filter 0, on |
+|---|---|---|---|---|
+| lower door, light kept | 86.0 % | 94.5 % | 78.7 % | 91.3 % |
+| side skirt, light kept | 75.9 % | 96.6 % | 47.3 % | 79.3 % |
+| front wheel seen in the floor, light kept | 38.7 % | 93.9 % | 38.8 % | 93.7 % |
+| rear wheel seen in the floor, light kept | 49.7 % | 98.9 % | 49.6 % | 98.8 % |
+| skirt, flicker (std / mean) | 0.7 % | 1.3 % | 1.1 % | 6.2 % |
+| skirt, error against the path tracer | 8.9 | 6.4 | 31.8 | 23.4 |
+| door, error against the path tracer | 21.0 | 20.4 | 25.7 | 22.8 |
+| wheels in the floor, error (front, rear) | 31, 48 | 38, 56 | 31, 48 | 38, 55 |
+| all glossy pixels, error | 16.1 | 16.3 | 16.7 | 16.4 |
+
+Error = mean |difference| in 8-bit display units against 64 path-traced samples plus OIDN. The four areas are hand-placed boxes
+read from one frame; the last row is the page's own measure over 32 frames.
+
+![Crops, ray-traced hits on: path tracer, then the four settings in the table's order](img/ffx-energy-car.png)
+
+- **The loss reproduces, and the option removes most of it.** With the filter on, the skirt matches the path tracer's brightness
+  (mean difference -7.8 to -0.1).
+- **`hitLobeFilter` can not go to 0.** The skirt turns blotchy (flicker 6 %) and stays dark. Part of that is not the denoiser's:
+  without the filter its input on the skirt is itself 27 % darker (0.64 against 0.87).
+- **The option has a cost here.** The wheels' bolt highlights, seen in the floor, become white blobs. FFX as is wipes them out;
+  the path tracer shows them small and sharp. Error there goes up, and over all glossy pixels it is a wash.
+
+So: keep the filter at 1, and the option stays a choice per scene. Runner, patch and full tables: `data/c28/car/` (the runner has this
+machine's paths in it).
+
 ## Limits
 
-- One scene: two small bright markers in a plane, ball or concave mirror. The car scene of the issue was not run here;
-  the loss it reports (26 to 46 %) is in the range found at roughness 0.2 and 0.35 (27 to 30 %).
+- One scene: two small bright markers in a plane, ball or concave mirror. The car scene is in the section
+  above: one pose, one run per setting.
 - The moving captures hold for 7 frames only. One run per arm. Nothing was looked at by eye.
 - GPU time not measured. The option removes work and adds two uniform tests, so no cost is expected.
 - With the option on, FFX is still far from ours on the mirror itself (error 0.15 against 0.03 at roughness 0.02):
