@@ -255,6 +255,9 @@ passes. The old gates stay in the report as **watch** rows and decide nothing; t
   not used on whole frames, where sky and flat walls pull the step down.
 - **FLIP:** no tie band helps (best 13 of 20, and that band is fitted). It picks his side on 11 of the 15 pairs he decided.
   Seven other measures (display error, the same after a blur, gradient error, SSIM) do no better: `calibration/detail-candidates.mjs`.
+  Seven more (2026-12-16: GMSD, gradient correlation, extra and missing gradient, error on and off the reference's edges, worst
+  tile) don't either: the best two, extra gradient and error off the edges, get 12 of 20. Two G2 shadow pairs of the third set
+  (detail-03, detail-08) beat all 15; both are in the fourth set again.
 
 ### Fourth set (built, not answered)
 
