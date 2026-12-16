@@ -138,6 +138,7 @@ ImageMagick when there is no `cwebp`), and one capture's replays per call keep e
 
 ## Unfinished
 
+- **Golden references are noisier than their label.** See "Reference passes" below: fixed in the page, captures not redone.
 - T2: lag metric on G1 without a resolver (reflection bench). `rb-run.mjs` is Mac only (Chrome path, Metal) and its scorer is
   Python; the model loads from GitHub when there is no three.js checkout, so a Windows port is possible.
 - The second pair set is answered (2026-12-07, 40 of 40). Detail: FLIP and PSNR 8 of 10, 8 of 8 decided: pass. Lag: he
@@ -171,3 +172,64 @@ pairs apart. The second set's key and answers are kept as `calibration/key-2026-
 
     node tools/scorecard/calibration/make-pairs.mjs --sources tools/scorecard/calibration/sources-golden.json \
       --work <work dir with the replays> --skip-replay --seed 11 --exclude-key tools/scorecard/calibration/key-2026-12-06.json
+
+### Answers (2026-12-16, 38 of 38)
+
+| number | definition | agree / answered | agree / decided | verdict |
+|---|---|---|---|---|
+| calm | **display error step** | 8 / 10 | 6 / 7 | pass |
+| calm | error boil (today's gate) | 7 / 10 | 7 / 7 | fail |
+| lag | **visible lag** | 10 / 10 | 7 / 7 | pass |
+| lag | common-bar lag | 8 / 10 | 7 / 7 | pass |
+| lag | excess (today's gate) | 7 / 10 | 7 / 7 | fail |
+| detail | FLIP, PSNR | 3 / 10 | 3 / 7 | fail (8 / 10 on the second set) |
+
+- **Calm and lag:** both candidates hold on pairs they were not found on. Calm passes with nothing to spare. Error boil and
+  excess pick the right side every time he picks one; they fail because they cannot call a tie. Not used by a gate yet.
+- **Detail:** 3 of the 7 misses are "can't tell" pairs, and FLIP has no tie band. The other 4: detail-03 and -08 (G2 shadow; he
+  took the grainier option, the other is smoother than the reference), detail-09 (G2 specular; he took the less noisy one,
+  with a glow), detail-04 (G4 diffuse; he took recurrent over the sharper SVGF). One frame per pair.
+- **Trade-off:** 5 of the 8 pairs are real trade-offs by the display error step: calmer 2, sharper 1, can't tell 2. Too few
+  to set a weight.
+- **His notes:** the G2 shadow reference "is full of noise" (tradeoff-06; true, next section); a glow around the torus in
+  ffx-reflections (tradeoff-02); flickering bright points in ffx-shadows (tradeoff-06); shadows-noisecap breaks up at the wall
+  (calm-04).
+
+## Reference passes (2026-12-16)
+
+The golden references had 1 in 16 of the samples they claim. The accumulators update once per three frame, and three starts a
+new frame in its animation loop, not per `render()`; the page renders 16 passes between two waits, so they counted as one.
+Specular waits every 32 passes, so it had about 1 in 32: two seeds at 4096 differ by 2.73 (rms x 1000, tonemapped), and the
+fixed code gives 2.25 at 128 and 1.00 at 512, with no bias between sample counts.
+
+G2 frame 20, shadow, two seeds, effective rays from the noise between them (pixels with visibility 0.2 to 0.8):
+
+| asked for | before | after |
+|---|---|---|
+| 512, one ray per pass | 32 | 502 |
+| 2048, 2x2 stratified (the default) | 285 | 4403 |
+
+- `golden/engine.ts` now gives every pass its own frame. The noisy diffuse and shadow inputs are bit-identical to before; the
+  noisy specular is another 1 spp sample, and its colour depends on how many reference passes ran before it (repeatable for
+  the same settings; cause not looked for).
+- **The existing golden captures still have the old references**, and all G2 to G5 numbers and all three pair sets were
+  measured against them.
+
+How far it moves the scores, G2, 64 frames, FLIP. Shadow: the old capture's inputs, old reference against a fixed 512 spp one.
+Specular: two captures from today's code, 128 spp (about what the old specular had) against 512.
+
+| row | shadow, old | shadow, fixed | specular, 128 | specular, 512 |
+|---|---|---|---|---|
+| ours (package defaults) | 0.0195 | 0.0185 | 0.0208 | 0.0166 |
+| accumulate-32 | 0.0244 | 0.0240 | 0.0350 | 0.0342 |
+| FFX | 0.0476 | 0.0471 | 0.0342 | 0.0325 |
+
+- The noise costs the best rows most. The order of shadow rows and all five shadow gates stay the same; FFX and
+  accumulate-32 stay close together on specular, in the same order. Calm hardly moves (shadow, moving: 0.0137 to 0.0127).
+- So it does not explain FLIP's misses on the G2 shadow pairs, where the options are 0.013 to 0.05 apart.
+- **The old G2 capture's specular does not match today's page**, with or without the fix: it differs by 5.6, with a mean shift
+  of 0.14 (same units). The capture is from 2026-11-07 and three moved to r187 on 2026-11-20, which is the likely cause (not
+  checked). Do not mix old specular inputs with new references.
+- G3 to G5, and diffuse on any scene, were not redone. Data: `results/data/c41/`. The new capture is
+  `golden-G2-occluder-fix512` in the Windows calibration folder.
+- A real reference costs more: G2 at 512 spp takes 3 to 7 s per frame on the RTX 3060 laptop (about 0.5 s before).

@@ -281,6 +281,12 @@ export async function createEngine(canvas: HTMLCanvasElement, o: EngineOptions) 
     return { prevView, prevProj };
   };
 
+  /**
+   * Renders a pipeline as a frame of its own. Accumulators, SSR and denoisers update once per three frame, and three only
+   * starts a new frame in its animation loop, not per render() call: without this, the passes between two `idle()` waits
+   * count as one (the 4096 spp references had 256).
+   */
+  const renderNewFrame = (pipe: N) => { (renderer as N)._nodes.nodeFrame.update(); pipe.render(); };
   /** Accumulates the references of the current pose. */
   const accumulateRefs = async () => {
     const t0 = performance.now();
@@ -289,7 +295,7 @@ export async function createEngine(canvas: HTMLCanvasElement, o: EngineOptions) 
     const base = seedBase + (o.refSeed === 'frame' ? (lastFrame ?? 0) * 8191 : 0);
     for (let k = 0; k < n; k++) {
       uSeed.value = (base + k) >>> 0;
-      refPipe.render();
+      renderNewFrame(refPipe);
       if ((k & 15) === 15) await idle();
     }
     await idle();
@@ -298,7 +304,7 @@ export async function createEngine(canvas: HTMLCanvasElement, o: EngineOptions) 
     specRef.count.value = 0; specLen.count.value = 0;
     for (let k = 0; k < specFrames; k++) {
       ssrNoise.value = (base + 977 + k) % 0x7fffffff;
-      specPipe.render();
+      renderNewFrame(specPipe);
       if ((k & 31) === 31) await idle();
     }
     await idle();
@@ -332,10 +338,10 @@ export async function createEngine(canvas: HTMLCanvasElement, o: EngineOptions) 
     ssrNoise.value = ((seedBase + 31 * f + 5) % 0x7fffffff + 0x7fffffff - 1) % 0x7fffffff;
     await idle();
     const t0 = performance.now();
-    runPipe.render();
+    renderNewFrame(runPipe);
     await idle();
     const wallMs = performance.now() - t0;
-    if (refLitPipe) refLitPipe.render();
+    if (refLitPipe) renderNewFrame(refLitPipe);
     await idle();
     framesRendered++;
     // timestamp queries resolve asynchronously: give them a tick
