@@ -199,7 +199,8 @@ pairs apart. The second set's key and answers are kept as `calibration/key-2026-
 
 The golden references had 1 in 16 of the samples they claim. The accumulators update once per three frame, and three starts a
 new frame in its animation loop, not per `render()`; the page renders 16 passes between two waits, so they counted as one.
-Specular waits every 32 passes, so by the same rule it had 1 in 32 (not measured).
+Specular waits every 32 passes, so it had about 1 in 32: two seeds at 4096 differ by 2.73 (rms x 1000, tonemapped), and the
+fixed code gives 2.25 at 128 and 1.00 at 512, with no bias between sample counts.
 
 G2 frame 20, shadow, two seeds, effective rays from the noise between them (pixels with visibility 0.2 to 0.8):
 
@@ -209,7 +210,26 @@ G2 frame 20, shadow, two seeds, effective rays from the noise between them (pixe
 | 2048, 2x2 stratified (the default) | 285 | 4403 |
 
 - `golden/engine.ts` now gives every pass its own frame. The noisy diffuse and shadow inputs are bit-identical to before; the
-  noisy specular is another 1 spp sample.
-- **The existing golden captures still have the old references.** Every FLIP, PSNR and lag number on G2 to G5 and all three
-  pair sets were measured against them. How far that moves a number is not measured. A grainy reference favours grainy output.
-- A real reference costs more: G2 at 512 spp takes 4 to 8 s per frame on the RTX 3060 laptop (about 0.5 s before).
+  noisy specular is another 1 spp sample, and its colour depends on how many reference passes ran before it (repeatable for
+  the same settings; cause not looked for).
+- **The existing golden captures still have the old references**, and all G2 to G5 numbers and all three pair sets were
+  measured against them.
+
+How far it moves the scores, G2, 64 frames, FLIP. Shadow: the old capture's inputs, old reference against a fixed 512 spp one.
+Specular: two captures from today's code, 128 spp (about what the old specular had) against 512.
+
+| row | shadow, old | shadow, fixed | specular, 128 | specular, 512 |
+|---|---|---|---|---|
+| ours (package defaults) | 0.0195 | 0.0185 | 0.0208 | 0.0166 |
+| accumulate-32 | 0.0244 | 0.0240 | 0.0350 | 0.0342 |
+| FFX | 0.0476 | 0.0471 | 0.0342 | 0.0325 |
+
+- The noise costs the best rows most. The order of shadow rows and all five shadow gates stay the same; FFX and
+  accumulate-32 stay close together on specular, in the same order. Calm hardly moves (shadow, moving: 0.0137 to 0.0127).
+- So it does not explain FLIP's misses on the G2 shadow pairs, where the options are 0.013 to 0.05 apart.
+- **The old G2 capture's specular does not match today's page**, with or without the fix: it differs by 5.6, with a mean shift
+  of 0.14 (same units). The capture is from 2026-11-07 and three moved to r187 on 2026-11-20, which is the likely cause (not
+  checked). Do not mix old specular inputs with new references.
+- G3 to G5, and diffuse on any scene, were not redone. Data: `results/data/c41/`. The new capture is
+  `golden-G2-occluder-fix512` in the Windows calibration folder.
+- A real reference costs more: G2 at 512 spp takes 3 to 7 s per frame on the RTX 3060 laptop (about 0.5 s before).
