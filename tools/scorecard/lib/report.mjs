@@ -40,10 +40,13 @@ function notWorse(g, base, ours, bars, scene) {
   return { ...base, pass: !lost.length, tie: shown.pref === 'tie', ours: shown.a, vs: shown.b, vsLabel: shown.r.label };
 }
 
+/** a gate with `gpu` (regexp) is a target for that GPU: on any other one it is shown as a watch row and decides nothing */
+const offTarget = (g, results) => !!g.gpu && !new RegExp(g.gpu, 'i').test(results.cost?.gpu ?? '');
+
 export function evaluateGates(gates, scene, results) {
   return gates.map((g) => {
     const sig = scene.signals[g.signal];
-    const base = { name: g.name, signal: g.signal, metric: g.metric, op: g.op, ...(g.watch ? { watch: true } : {}) };
+    const base = { name: g.name, signal: g.signal, metric: g.metric, op: g.op, ...(g.watch || offTarget(g, results) ? { watch: true } : {}) };
     if (!sig) return { ...base, pass: null, note: 'signal not scored' };
     const value = (row) => {
       if (!row) return undefined;
@@ -117,8 +120,8 @@ export function toMarkdown(R) {
   L.push('# Scorecard (latest)', '', `_Generated ${R.generated} by \`node tools/scorecard/run.mjs\` (repo ${R.repoCommit}, packages ${R.packageCommit}). GPU: ${R.gpu ?? 'n/a'}. Details: [tools/scorecard/README.md](../../../../tools/scorecard/README.md)._`, '');
   L.push('Five numbers per scene and signal (TRACKS.md): **calm** = display error step (mean frame-to-frame change of out − reference as shown, 8-bit code values), then error boil per region, then motion-compensated boil at stride 8 and stride 1 with the reference\'s own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture\'s reference (PSNR secondary); **lag** = frames after the event until the error is within 10 % of the best settled level in the table (the common bar; "never" = it settles above the bar), and in brackets the excess: frames\' worth of extra error over the bar; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this machine.', '');
   if (R.cost) {
-    L.push(`## Cost at 1080p (${R.cost.measuredAt})`, '', `${R.cost.protocol}. Capture \`${R.cost.capture}\`.`, '', '| row | GPU ms | wall ms | wall ms, timestamps off | rounds (GPU ms) | passes (ms) |', '|---|---|---|---|---|---|');
-    for (const [id, c] of Object.entries(R.cost.rows)) L.push(c.skipped ? `| ${id} | – | – | skipped: ${c.skipped} | |` : `| ${c.label} | ${c.gpuMs.toFixed(3)} | ${c.wallMs.toFixed(2)} | ${c.wallNoTimestampsMs == null ? 'n/a (registry ignores timestamps=0)' : c.wallNoTimestampsMs.toFixed(2)} | ${c.gpuRounds.join(' / ')} | ${Object.entries(c.passes).map(([p, v]) => `${p} ${v.toFixed(3)}`).join(', ')} |`);
+    L.push(`## Cost at 1080p (${R.cost.measuredAt})`, '', `${R.cost.protocol}.`, '', '| row | GPU ms | wall ms | rounds (GPU ms) | passes (ms) |', '|---|---|---|---|---|');
+    for (const [id, c] of Object.entries(R.cost.rows)) L.push(c.skipped ? `| ${c.label ?? id} | – | – | skipped: ${c.skipped} | |` : `| ${c.label} | ${c.gpuMs.toFixed(3)} | ${c.wallMs.toFixed(2)} | ${c.gpuRounds.join(' / ')} | ${Object.entries(c.passes).map(([p, v]) => `${p} ${v.toFixed(3)}`).join(', ')} |`);
     L.push('');
   }
   for (const s of R.scenes) {
@@ -140,7 +143,7 @@ export function toMarkdown(R) {
     '- The calm and lag gates use the two numbers that held on blind pairs they were not found on (pmndrs/denoiser#41, 2026-12-16): display error step 8 of 10, visible lag 10 of 10. Both allow ties (10 %; 8 frames), and a tie passes. Gates marked **watch** are shown but decide nothing: error boil and excess 7 of 10, FLIP 11 of 20 over two sets, the rest lower or never tested.',
     '- Tail numbers (next to the mean boil): p99 of the per-pixel boil and the pop fraction (pixels whose boil exceeds the reference\'s own at that pixel by 0.03), per region; the means can be level while the tail differs. Motion compensation samples the reprojected history bilinearly (two hops, valid taps only), not the nearest tap.',
     '- Native rows are **imported** from `docs/research/rt-denoiser/native/results/*/score-captures.json` (default settings, RTX 3060 Laptop): FLIP, PSNR and lag (from per-frame PSNR) are comparable; boil regions, σ and bias need the native outputs (set `RT_NATIVE_OUTPUTS`). † = timed on the Windows RTX, not this GPU.',
-    '- Cost on the Windows laptop is measured with unlocked clocks and the laptop throttles: the rounds of one row differ by 2-3x. Read it as order of magnitude, compare rows only inside one run, and take locked-clock numbers from `native/results/golden/cost`. The cost gates are not meaningful there.',
+    '- Cost is timed under steady load, so rows of one run compare. The clock is not locked: compare runs only at the same GPU clock (printed with the table). The 0.6 ms shadow target is for the M5 Pro; on another GPU it is a watch row.',
     '- Cost "GPU ms" for `ours diffuse+specular` is the joint dispatch; the same figure is shown on both signals.', '');
   return L.join('\n');
 }
@@ -164,7 +167,7 @@ export function toHtml(R, outDir) {
     }).join('');
     return `<section id="${esc(s.id)}"><h2>${esc(s.id)}${s.golden ? ` <span class="tag">${esc(s.golden)}</span>` : ''} <small>${esc(s.title)}</small></h2><p class="muted">${s.width}x${s.height}, ${s.frames} frames, reference ${s.referenceSpp} spp, ${s.staticCamera ? 'static' : 'moving'} camera, events: ${esc(s.events.map((e) => `${e.kind}@${e.frame}`).join(', '))}. ${esc(s.status)}</p>${gates}${sigs}</section>`;
   }).join('');
-  const costHtml = R.cost ? `<section><h2>Cost at 1080p <small>${esc(R.cost.measuredAt)}</small></h2><p class="muted">${esc(R.cost.protocol)}. Capture <code>${esc(R.cost.capture)}</code>.</p><div class="scroll"><table><thead><tr><th>row</th><th>GPU ms</th><th>wall ms</th><th>wall ms, timestamps off</th><th>rounds</th><th>passes (ms)</th></tr></thead><tbody>${Object.entries(R.cost.rows).map(([id, c]) => c.skipped ? `<tr><th scope="row">${esc(id)}</th><td colspan="5">skipped: ${esc(c.skipped)}</td></tr>` : `<tr><th scope="row">${esc(c.label)}</th><td>${c.gpuMs.toFixed(3)}</td><td>${c.wallMs.toFixed(2)}</td><td>${c.wallNoTimestampsMs == null ? 'n/a' : c.wallNoTimestampsMs.toFixed(2)}</td><td>${c.gpuRounds.join(' / ')}</td><td class="muted">${Object.entries(c.passes).map(([p, v]) => `${esc(p)} ${v.toFixed(3)}`).join(', ')}</td></tr>`).join('')}</tbody></table></div></section>` : '<section><h2>Cost</h2><p class="muted">not measured in this run (use <code>--cost</code>).</p></section>';
+  const costHtml = R.cost ? `<section><h2>Cost at 1080p <small>${esc(R.cost.measuredAt)}</small></h2><p class="muted">${esc(R.cost.protocol)}.</p><div class="scroll"><table><thead><tr><th>row</th><th>GPU ms</th><th>wall ms</th><th>rounds</th><th>passes (ms)</th></tr></thead><tbody>${Object.entries(R.cost.rows).map(([id, c]) => c.skipped ? `<tr><th scope="row">${esc(c.label ?? id)}</th><td colspan="4">skipped: ${esc(c.skipped)}</td></tr>` : `<tr><th scope="row">${esc(c.label)}</th><td>${c.gpuMs.toFixed(3)}</td><td>${c.wallMs.toFixed(2)}</td><td>${c.gpuRounds.join(' / ')}</td><td class="muted">${Object.entries(c.passes).map(([p, v]) => `${esc(p)} ${v.toFixed(3)}`).join(', ')}</td></tr>`).join('')}</tbody></table></div></section>` : '<section><h2>Cost</h2><p class="muted">not measured in this run (use <code>--cost</code>).</p></section>';
   const nav = R.scenes.map((s) => `<a href="#${esc(s.id)}">${esc(s.id)}</a>`).join(' ');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RT denoiser scorecard</title><style>
 :root{--bg:#fff;--fg:#1b1f24;--muted:#6a737d;--line:#d8dee4;--head:#f3f5f7;--pass:#1a7f37;--fail:#cf222e;--na:#8c959f;--accent:#0969da}

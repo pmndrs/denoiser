@@ -38,6 +38,13 @@ const DEFS = {
   'gradient error': (o, r) => meanAbs(grad(o), grad(r)),
   'gradient error after a 1 px blur': (o, r) => meanAbs(grad(blur(o, 1)), grad(blur(r, 1))),
   '1 - SSIM': ssimErr,
+  'GMSD': (o,r)=>{const a=grad(blur(o,1)),b=grad(blur(r,1)),g=a.map((v,i)=>(2*v*b[i]+170)/(v*v+b[i]*b[i]+170)),m=g.reduce((s,v)=>s+v,0)/g.length;return Math.sqrt(g.reduce((s,v)=>s+(v-m)**2,0)/g.length);},
+  '1 - gradient correlation': (o,r)=>{const a=grad(blur(o,1)),b=grad(blur(r,1)),n=a.length,ma=a.reduce((s,v)=>s+v,0)/n,mb=b.reduce((s,v)=>s+v,0)/n;let x=0,y=0,z=0;for(let i=0;i<n;i++){const p=a[i]-ma,q=b[i]-mb;x+=p*q;y+=p*p;z+=q*q;}return 1-x/Math.sqrt(y*z+1e-9);},
+  'extra gradient only (noise)': (o,r)=>{const a=grad(o),b=grad(r);return a.reduce((s,v,i)=>s+Math.max(0,v-b[i]),0)/a.length;},
+  'missing gradient only (blur)': (o,r)=>{const a=grad(blur(o,1)),b=grad(blur(r,1));return a.reduce((s,v,i)=>s+Math.max(0,b[i]-v),0)/a.length;},
+  '|error| on reference edges': (o,r)=>{const b=grad(blur(r,1)),t=[...b].sort((x,y)=>y-x)[Math.floor(b.length*.1)];let s=0,n=0;b.forEach((v,i)=>{if(v>=t){s+=Math.abs(o[i]-r[i]);n++;}});return s/n;},
+  '|error| off reference edges': (o,r)=>{const b=grad(blur(r,1)),t=[...b].sort((x,y)=>y-x)[Math.floor(b.length*.1)];let s=0,n=0;b.forEach((v,i)=>{if(v<t){s+=Math.abs(o[i]-r[i]);n++;}});return s/n;},
+  'worst 32 px tile, |error|': (o,r)=>{let w=0;for(let y=0;y<S;y+=32)for(let x=0;x<S;x+=32){let s=0;for(let j=0;j<32;j++)for(let i=0;i<32;i++){const k=(y+j)*S+x+i;s+=Math.abs(o[k]-r[k]);}w=Math.max(w,s/1024);}return w;},
 };
 const pairs = [];
 for (const [k, s] of sets.entries()) {

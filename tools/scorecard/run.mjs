@@ -240,21 +240,16 @@ try {
 
   // ---- cost at 1080p (rule 11: lock + idle GPU)
   if (flag('cost') || flag('cost-only')) {
-    const capName = cfg.captureTimingScene;
-    const src = path.join(SRC_CAPTURES, capName), dst = path.join(WORK, 'captures', capName);
-    if (!existsSync(path.join(dst, 'capture.json')) && !existsSync(path.join(src, 'capture.json'))) {
-      log('generating the 1080p timing capture (tools/rt-capture/gen-synthetic.mjs)');
-      execSync(`node ${path.join(REPO, 'tools/rt-capture/gen-synthetic.mjs')} --name ${capName} --w 1920 --h 1080 --frames 10`, { env: process.env, stdio: 'inherit' });
-    } else if (!existsSync(dst)) symlinkSync(src, dst, process.platform === 'win32' ? 'junction' : 'dir');
     const release = await acquireGpu('cost 1080p', { log });
     const server = await startServer(BASE, log);
     try {
       results.gpu = (await probeAdapter({ log })).name;
       await waitForQuietGpu({ log });
       const ROUNDS = Number(opt('cost-rounds', 3));
-      log(`timing at 1080p (${ROUNDS} round(s) per row)`);
-      const cost = measureCost({ costRows: cfg.cost, capture: capName, base: BASE, captureDir: WORK, log, rounds: ROUNDS, noTimestampRuns: !flag('no-nts') });
-      results.cost = { measuredAt: new Date().toISOString(), gpu: results.gpu, capture: capName, protocol: 'rule 11: GPU lock, no other headless Chrome, 50 ms warm-up before each timed dispatch, first frame dropped, median of ' + ROUNDS + ' round(s)' + (process.platform === 'win32' ? '. Laptop GPU, clocks NOT locked (needs an admin shell): rounds differ by 2-3x, so these are order-of-magnitude only; locked-clock numbers are in docs/research/rt-denoiser/native/results/golden/cost' : ''), rows: cost };
+      log(`timing at 1080p, steady load (${ROUNDS} round(s) per row)`);
+      const { rows, clockMHz } = measureCost({ costRows: cfg.cost, base: BASE, outDir: WORK, log, rounds: ROUNDS });
+      results.cost = { measuredAt: new Date().toISOString(), gpu: results.gpu, ...(clockMHz ? { clockMHz } : {}), rows,
+        protocol: `Test bed under steady load: orbit path, 200 frames after 20 warm-up frames, median of ${ROUNDS} rounds in alternating order; GPU lock held, no other headless Chrome. ${clockMHz ? `GPU clock under load (median, not locked): ${clockMHz} MHz` : 'GPU clock not recorded'}` };
     } finally { await server.stop(); release(); }
   }
   // native cost (RTX, imported)

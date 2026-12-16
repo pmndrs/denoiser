@@ -255,6 +255,8 @@ issues keep the detail. Reopen one, or open a new issue, when its trigger happen
 | Learned filter weights for one realtime signal | OIDN 3's real-time model is measured, and the hand-tuned shadow filter still boils. | Run the bounded experiment on shadows. | #46, `docs/research/learned-filter-weights.md` |
 | RTLightmap models | Someone needs lightmap denoising. | Convert both with `tools/onnx-convert`, check parity, push a new weights tag. | #6 |
 | 27 transitive audit advisories | One of them reaches a runtime dependency of the published package. | Pin with `resolutions`. Today all are dev-only. | #4 |
+| Gain of the spike clamp on SH diffuse | A path-traced capture with ray directions (`diffuse_dir`) exists. | Replay it with `fireflyClamp` 0 and 16, `payload: 'sh'`. The clamp is written and off by default. | #54 |
+| Coverage input: the hallway in motion, diffuse with a smooth sky fallback | Someone wants `input: 'coverage'` for a moving camera or for diffuse. | Measure both. The hallway has no reference, so only flicker can be scored there. | #23, `docs/research/rt-denoiser/results/COVERAGE-INPUT.md` |
 
 ## Non-goals (documented so we stop re-litigating)
 - Photo denoising (wrong training domain).

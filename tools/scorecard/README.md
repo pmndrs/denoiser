@@ -62,8 +62,7 @@ scoring threads (default: cores - 2, at most 8). Raw outputs go to a per-run wor
 tools/gpu-lock.sh "<your id> cost" timeout 600 node tools/scorecard/run.mjs --cost-only
 ```
 
-Needs the GPU otherwise idle (no other headless Chrome). `--cost-rounds N` (default 3) and `--no-nts` (skip the
-timestamps-off wall time) shorten it. `--fast` reuses the cost stored in `latest.json`.
+Needs the GPU otherwise idle (no other headless Chrome). `--cost-rounds N` (default 3) shortens it. `--fast` reuses the cost stored in `latest.json`.
 
 ### Windows notes
 
@@ -93,7 +92,7 @@ test bed's Vite server on the port and stops it at the end.
 | visible lag | **Gate** (`lag.<event>.vis`): frames until the mean shown error stays within 2 code values of the best settled level. Gates compare row by row; lags within 8 frames are a tie. 10 of 10 on unseen blind pairs (#41). Needs output images, so imported native rows have none. |
 | lag | per event (start, `reset` frames, light intensity / colour changes found in the manifest), from the per-frame RMSE (tonemapped), all in `lib/lag.mjs`. **lag** = frames until a row is within 10 % of the **common bar**: the best settled level among the denoised rows of the table (settled = mean of the last quarter of the window to the next event). "never" = the row settles above the bar. **excess** (in brackets) = sum over the window of max(0, error / bar − 1): frames' worth of extra error; the lag gates use it because it always has a value. `own` in the JSON is the first definition (within 10 % of the row's own settled level); it agreed with Dennis on 4 of 10 A/B pairs, the common bar on 7 of 10, so it no longer gates. Lags within 2 frames are a tie. |
 | bias | mean over scored pixels of display luma(out) − display luma(ref), 8-bit levels, display = tonemap then sRGB OETF ×255 (Reinhard unless the scene says `tonemap: "aces"`, as the golden scenes do). |
-| cost | per-pass GPU ms (timestamp queries) and wall ms (dispatch → queue idle) at 1920×1080 on a synthetic capture, 50 ms warm-up before each dispatch, first frame dropped, median of 3 rounds, GPU lock held and no other headless Chrome running. |
+| cost | per-pass GPU ms (timestamp queries) and wall ms (dispatch → queue idle) at 1920×1080 in the test bed under steady load (orbit path, 200 frames after 20 warm-up frames), median of 3 rounds, GPU lock held and no other headless Chrome running. `accumulate-32` has no timestamps, so no GPU cost. The GPU clock under load is printed with the table (NVIDIA only). Until 2026-12-16 each frame was timed alone after a 50 ms warm-up; the GPU clocked down in between and the numbers were 3 to 5 times too high. |
 
 Rows: raw input; `accumulate-32`; plain SVGF (row `ours`: the pinned
 `svgf` / `occlusion-svgf` ids, and `shadows`; the gates and the cost rows use it); the package defaults (row `pkg`:
@@ -108,12 +107,15 @@ comparable). For region boil, σ and bias the native *outputs* are needed: put t
 Add an entry to `scenes.json` (`capture`, optional `tonemap: "aces"` for the golden scenes' display transform, optional `capturesDir`, `native` result folder name, `signals`, `gates`).
 Gate metrics are paths into a row (`calm.moving.errBoil`, `detail.flip`, `lag.0.excess`, `bias.levels`, `cost.gpuMs` with
 `"cost": "<cost row id>"`); `vs` is `ffx`, `native` (best native) or a number. `"op": "not worse"` works for `calm.dispStep` and
-`lag.<event>.vis`: a tie passes. `"watch": true` shows a gate without letting it decide anything.
+`lag.<event>.vis`: a tie passes. `"watch": true` shows a gate without letting it decide anything; `"gpu": "<regexp>"` does the same on any other GPU.
 
 ## Calibration (T1)
 
 `calibration/capture-long.mjs` writes a golden capture longer than the path's 64 frames (`--frames=128`) for calm clips of
 4 s or more; see its header. About 8 GB per 128 frames, and 2048 spp to stay under 10 minutes on the RTX 3060 laptop.
+
+`calibration/merge-references.mjs` copies a kept capture and swaps in better references rendered later, after checking that the
+new render had the same inputs, so native outputs of the old capture can still be compared.
 
 The refresh set (#41) is built from the golden captures with `sources-golden.json`:
 
