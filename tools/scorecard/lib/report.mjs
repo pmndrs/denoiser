@@ -1,6 +1,8 @@
 // Gate evaluation and the three outputs: latest.json, latest.md, index.html (self-contained).
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { calmPref } from './display.mjs';
+import { visibleLagAt } from './lag.mjs';
 
 const get = (obj, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -24,10 +26,24 @@ export function costFor(row, signal, results) {
   return e ? { gpuMs: e.gpuMs, wallMs: e.wallMs, note: id + (id === 'ours-diffuse-specular' ? ' (both signals together)' : ''), passes: e.passes } : null;
 }
 
+/** op "not worse": ours against each bar row with the tie band the blind A/B measured; a tie passes. Only for the two
+ *  numbers with such a rule: calm.dispStep and lag.<event>.vis. Reports the bar row ours loses to, else the best one. */
+function notWorse(g, base, ours, bars, scene) {
+  const ev = /^lag\.(\d+)\.vis$/.exec(g.metric)?.[1];
+  if (ev === undefined && g.metric !== 'calm.dispStep') throw new Error(`gate "${g.name}": no tie rule for ${g.metric}`);
+  const cmp = bars.map((r) => {
+    if (ev === undefined) { const a = ours?.calm?.dispStep, b = r.calm?.dispStep; return { r, a, b, pref: calmPref(a, b, 0) }; }
+    const v = ours && visibleLagAt(ours, r, scene.events, Number(ev), scene.frames); return { r, a: v?.a, b: v?.b, pref: v?.pref ?? null };
+  }).filter((x) => x.pref);
+  if (!cmp.length) return { ...base, pass: null, ours: ev === undefined ? ours?.calm?.dispStep ?? null : null, vs: null, vsLabel: g.vs, note: `no ${g.vs} outputs to compare on this capture` };
+  const lost = cmp.filter((x) => x.pref === 'b'), shown = (lost.length ? lost : cmp).sort((x, y) => x.b - y.b)[0];
+  return { ...base, pass: !lost.length, tie: shown.pref === 'tie', ours: shown.a, vs: shown.b, vsLabel: shown.r.label };
+}
+
 export function evaluateGates(gates, scene, results) {
   return gates.map((g) => {
     const sig = scene.signals[g.signal];
-    const base = { name: g.name, signal: g.signal, metric: g.metric, op: g.op };
+    const base = { name: g.name, signal: g.signal, metric: g.metric, op: g.op, ...(g.watch ? { watch: true } : {}) };
     if (!sig) return { ...base, pass: null, note: 'signal not scored' };
     const value = (row) => {
       if (!row) return undefined;
@@ -35,6 +51,7 @@ export function evaluateGates(gates, scene, results) {
       return get(row, g.metric);
     };
     const ours = sig.rows.find((r) => r.rowKey === 'ours');
+    if (g.op === 'not worse') return notWorse(g, base, ours, sig.rows.filter((r) => r.rowKey === g.vs), scene);
     const a = value(ours);
     let b, label;
     if (typeof g.vs === 'number') { b = g.vs; label = String(g.vs); }
@@ -56,6 +73,9 @@ const tailOne = (r) => (r && fin(r.p99) ? `${r.p99.toFixed(3)}/${(100 * r.popFra
 const tailCell = (c) => ['static', 'dense', 'moving'].map((k) => tailOne(c?.[k])).join(' · ');
 const tri = (c, k) => ['static', 'dense', 'moving'].map((r) => boilCell(k === 1 ? c?.k1?.[r] ?? c?.[r] : c?.strided?.[k]?.[r])).join(' · ');
 const sigK = (c) => (c?.sigmaK ? [1, 8].map((k) => (c.sigmaK[k] ? c.sigmaK[k].sigma.toFixed(4) : '–')).join(' / ') + (c.sigma ? ` / ${c.sigma.sigma.toFixed(4)}` : '') : '–');
+/** result text of a gate: a `watch` row is shown but decides nothing (its number failed the blind A/B or never had one) */
+const verdict = (g) => (g.pass === null ? `n/a (${g.note})` : `${g.watch ? 'watch: ' : ''}${g.pass ? (g.tie ? 'PASS (tie)' : 'PASS') : 'FAIL'}`);
+const visCell = (lags) => (lags?.some((l) => fin(l.vis)) ? lags.map((l) => `${l.kind} ${l.visNever ? 'never' : l.vis ?? '–'}`).join(', ') : '–');
 const lagCell = (lags) => (lags?.length ? lags.map((l) => `${l.kind} ${l.never ? 'never' : l.lag === null || l.lag === undefined ? '–' : l.lag}${fin(l.excess) ? ` (${l.excess.toFixed(1)})` : ''}`).join(', ') : '–');
 const errCell = (r) => (r && fin(r.errBoil) ? r.errBoil.toFixed(4) : '–');
 const triErr = (c) => ['static', 'dense', 'moving'].map((r) => errCell(c?.[r])).join(' · ');
@@ -79,8 +99,8 @@ function rowCells(row, signal, results) {
   const c = costFor(row, signal, results);
   return [
     row.label + (row.missing ? ' (no outputs)' : ''),
-    triErr(row.calm), tri(row.calm, 8), tri(row.calm, 1), boilCell(row.calm?.disocc), tailCell(row.calm), sigK(row),
-    f(row.detail?.flip, 4), f(row.detail?.psnrPooled, 2), lagCell(row.lag),
+    f(row.calm?.dispStep, 3), triErr(row.calm), tri(row.calm, 8), tri(row.calm, 1), boilCell(row.calm?.disocc), tailCell(row.calm), sigK(row),
+    f(row.detail?.flip, 4), f(row.detail?.psnrPooled, 2), visCell(row.lag), lagCell(row.lag),
     fin(row.bias?.levels) ? (row.bias.levels >= 0 ? '+' : '') + row.bias.levels.toFixed(2) : '–',
     c ? (f(c.gpuMs, 3) + (c.foreign ? ' †' : '')) : '–', c ? (f(c.wallMs, 2) + (c.foreign ? ' †' : '')) : '–',
   ];
@@ -88,14 +108,14 @@ function rowCells(row, signal, results) {
 function refCells(ref) {
   const t = (k) => ['static', 'dense', 'moving'].map((r) => { const v = k === 1 ? ref.regions?.[r]?.boil : ref.strided?.[k]?.[r]; return fin(v) ? v.toFixed(4) : '–'; }).join(' · ');
   const sg = ref.sigmaK ? [1, 8].map((k) => (fin(ref.sigmaK[k]) ? ref.sigmaK[k].toFixed(4) : '–')).join(' / ') + (fin(ref.sigma) ? ` / ${ref.sigma.toFixed(4)}` : '') : '–';
-  return ['reference floor (its own noise)', '0 · 0 · 0', t(8), t(1), fin(ref.regions?.disocc?.boil) ? ref.regions.disocc.boil.toFixed(4) : '–', '', sg, '0', '∞', '–', '0', '–', '–'];
+  return ['reference floor (its own noise)', '0', '0 · 0 · 0', t(8), t(1), fin(ref.regions?.disocc?.boil) ? ref.regions.disocc.boil.toFixed(4) : '–', '', sg, '0', '∞', '–', '–', '0', '–', '–'];
 }
-const HEAD = ['row', 'CALM error boil (smooth · dense · moving)', 'boil k=8 (smooth · dense · moving)', 'boil k=1 (smooth · dense · moving)', 'disoccluded k=1', 'tail p99 / pop % at k=1 (smooth · dense · moving)', 'still σ k=1 / k=8 / all frames', 'FLIP ↓', 'PSNR dB ↑', 'lag to the common bar, frames (excess) ↓', 'bias (8-bit levels)', 'GPU ms 1080p', 'wall ms 1080p'];
+const HEAD = ['row', 'CALM display error step ↓', 'error boil (smooth · dense · moving)', 'boil k=8 (smooth · dense · moving)', 'boil k=1 (smooth · dense · moving)', 'disoccluded k=1', 'tail p99 / pop % at k=1 (smooth · dense · moving)', 'still σ k=1 / k=8 / all frames', 'FLIP ↓', 'PSNR dB ↑', 'LAG visible, frames ↓', 'lag to the common bar, frames (excess) ↓', 'bias (8-bit levels)', 'GPU ms 1080p', 'wall ms 1080p'];
 
 export function toMarkdown(R) {
   const L = [];
   L.push('# Scorecard (latest)', '', `_Generated ${R.generated} by \`node tools/scorecard/run.mjs\` (repo ${R.repoCommit}, packages ${R.packageCommit}). GPU: ${R.gpu ?? 'n/a'}. Details: [tools/scorecard/README.md](../../../../tools/scorecard/README.md)._`, '');
-  L.push('Five numbers per scene and signal (TRACKS.md): **calm** = error boil per region (headline: the boil of out − reference, so the reference\'s own change does not count), then motion-compensated boil at stride 8 and stride 1 with the reference\'s own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture\'s reference (PSNR secondary); **lag** = frames after the event until the error is within 10 % of the best settled level in the table (the common bar; "never" = it settles above the bar), and in brackets the excess: frames\' worth of extra error over the bar; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this machine.', '');
+  L.push('Five numbers per scene and signal (TRACKS.md): **calm** = display error step (mean frame-to-frame change of out − reference as shown, 8-bit code values), then error boil per region, then motion-compensated boil at stride 8 and stride 1 with the reference\'s own boil as floor, plus still-camera σ of luma at stride 1 / 8 / all frames where the camera is static; **detail** = FLIP vs the capture\'s reference (PSNR secondary); **lag** = frames after the event until the error is within 10 % of the best settled level in the table (the common bar; "never" = it settles above the bar), and in brackets the excess: frames\' worth of extra error over the bar; **bias** = mean display luma minus the reference, 8-bit levels; **cost** = GPU ms and wall ms at 1080p on this machine.', '');
   if (R.cost) {
     L.push(`## Cost at 1080p (${R.cost.measuredAt})`, '', `${R.cost.protocol}. Capture \`${R.cost.capture}\`.`, '', '| row | GPU ms | wall ms | wall ms, timestamps off | rounds (GPU ms) | passes (ms) |', '|---|---|---|---|---|---|');
     for (const [id, c] of Object.entries(R.cost.rows)) L.push(c.skipped ? `| ${id} | – | – | skipped: ${c.skipped} | |` : `| ${c.label} | ${c.gpuMs.toFixed(3)} | ${c.wallMs.toFixed(2)} | ${c.wallNoTimestampsMs == null ? 'n/a (registry ignores timestamps=0)' : c.wallNoTimestampsMs.toFixed(2)} | ${c.gpuRounds.join(' / ')} | ${Object.entries(c.passes).map(([p, v]) => `${p} ${v.toFixed(3)}`).join(', ')} |`);
@@ -105,7 +125,7 @@ export function toMarkdown(R) {
     L.push(`## ${s.id}${s.golden ? ` (${s.golden})` : ''}: ${s.title}`, '', `${s.width}x${s.height}, ${s.frames} frames, reference ${s.referenceSpp} spp, ${s.staticCamera ? 'static camera' : 'moving camera'}, events: ${s.events.map((e) => `${e.kind}@${e.frame}`).join(', ')}. _${s.status}_`, '');
     if (s.gates.length) {
       L.push('| gate | ours | bar | result |', '|---|---|---|---|');
-      for (const g of s.gates) L.push(`| ${g.name} | ${g.ours == null ? '–' : f(g.ours, 4)} | ${g.vs == null ? '–' : `${g.op} ${f(g.vs, 4)} (${g.vsLabel})`} | ${g.pass === null ? `n/a (${g.note})` : g.pass ? 'PASS' : 'FAIL'} |`);
+      for (const g of s.gates) L.push(`| ${g.name} | ${g.ours == null ? '–' : f(g.ours, 4)} | ${g.vs == null ? '–' : `${g.op} ${f(g.vs, 4)} (${g.vsLabel})`} | ${verdict(g)} |`);
       L.push('');
     }
     for (const [signal, d] of Object.entries(s.signals)) {
@@ -117,7 +137,7 @@ export function toMarkdown(R) {
   }
   L.push('## Notes', '',
     '- Boil: RMS of the second temporal difference x_t − 2x_(t−1) + x_(t−2) along the reprojected history, / √6, on tonemapped values (Reinhard per channel for rgb, clamp for visibility / AO). **Stride k**: x_t − 2·x_(t−k) + x_(t−2k) with the reprojection chained over every hop (each hop must be valid; the valid fraction is in the JSON, `validFrac`), bilinear sample at the end; k = 8 is the headline calm, k = 1 the frame-to-frame boil (a temporal filter correlates neighbouring frames, so k = 1 can rank a slowly rippling filter as calm). Still σ: RMS of (x_t − x_(t−k)) / √2 on static pixels at k = 1 and 8, and σ over all settled frames. Regions (per pixel and frame, ≥ 8 frames after a reset): **moving** = the reference changed by > 0.05 along its history within 4 frames; **disoccluded** = history age 2..6 frames; **dense geometry** = static pixels within 1 px of a crease (normal > 10° off a neighbour within 2 px) or silhouette (view-z jump > 2 %); **static (smooth)** = the rest. Boil is shown absolute; the reference row is its own boil in the same pixels, context only (the 1024–2048-spp references boil more than most denoisers, so a ratio to it means nothing). Read calm together with FLIP: a filter can buy calm by smearing detail.',
-    '- Headline choices follow the blind A/B (pmndrs/denoiser#43, 10 pairs per number): error boil agreed with Dennis on 8 of 10 calm pairs, boil at stride 8 on 6, at stride 1 on 4. Lag against the row\'s own settled level agreed on 4 of 10; against the common bar on 7 of 10 (5 of 7 where he picked a side; lags within 2 frames count as a tie). In those pairs he picked the option with the lower error level every time, so most of what he judged was level, not timing. The old lag is kept in the JSON as `own`. The lag gates use the excess, which always has a value; it has not been checked against him yet.',
+    '- The calm and lag gates use the two numbers that held on blind pairs they were not found on (pmndrs/denoiser#41, 2026-12-16): display error step 8 of 10, visible lag 10 of 10. Both allow ties (10 %; 8 frames), and a tie passes. Gates marked **watch** are shown but decide nothing: error boil and excess 7 of 10, FLIP 11 of 20 over two sets, the rest lower or never tested.',
     '- Tail numbers (next to the mean boil): p99 of the per-pixel boil and the pop fraction (pixels whose boil exceeds the reference\'s own at that pixel by 0.03), per region; the means can be level while the tail differs. Motion compensation samples the reprojected history bilinearly (two hops, valid taps only), not the nearest tap.',
     '- Native rows are **imported** from `docs/research/rt-denoiser/native/results/*/score-captures.json` (default settings, RTX 3060 Laptop): FLIP, PSNR and lag (from per-frame PSNR) are comparable; boil regions, σ and bias need the native outputs (set `RT_NATIVE_OUTPUTS`). † = timed on the Windows RTX, not this GPU.',
     '- Cost on the Windows laptop is measured with unlocked clocks and the laptop throttles: the rounds of one row differ by 2-3x. Read it as order of magnitude, compare rows only inside one run, and take locked-clock numbers from `native/results/golden/cost`. The cost gates are not meaningful there.',
@@ -131,7 +151,7 @@ export function toHtml(R, outDir) {
   const cell = (v) => `<td>${esc(v)}</td>`;
   const sceneHtml = R.scenes.map((s) => {
     const gates = s.gates.length ? `<table class="gates"><tr><th>gate</th><th>ours</th><th>bar</th><th>result</th></tr>${s.gates.map((g) =>
-      `<tr><td>${esc(g.name)}</td><td>${g.ours == null ? '–' : f(g.ours, 4)}</td><td>${g.vs == null ? '–' : `${esc(g.op)} ${f(g.vs, 4)} <span class="muted">${esc(g.vsLabel)}</span>`}</td><td class="${g.pass === null ? 'na' : g.pass ? 'pass' : 'fail'}">${g.pass === null ? 'n/a <span class="muted">' + esc(g.note) + '</span>' : g.pass ? 'PASS' : 'FAIL'}</td></tr>`).join('')}</table>` : '';
+      `<tr><td>${esc(g.name)}</td><td>${g.ours == null ? '–' : f(g.ours, 4)}</td><td>${g.vs == null ? '–' : `${esc(g.op)} ${f(g.vs, 4)} <span class="muted">${esc(g.vsLabel)}</span>`}</td><td class="${g.pass === null ? 'na' : g.pass ? 'pass' : 'fail'}">${g.pass === null ? 'n/a <span class="muted">' + esc(g.note) + '</span>' : esc(verdict(g))}</td></tr>`).join('')}</table>` : '';
     const sigs = Object.entries(s.signals).map(([signal, d]) => {
       const crop = s.crops.find((c) => c.signal === signal);
       let img = '';
@@ -158,7 +178,7 @@ table.gates{width:auto;margin:.4rem 0}table.gates td,table.gates th{text-align:l
 figure{margin:.5rem 0}img{image-rendering:pixelated;max-width:100%;border:1px solid var(--line)}figcaption{color:var(--muted);font-size:12px}nav a{margin-right:.7rem}code{background:var(--head);padding:0 .25rem;border-radius:4px}
 </style></head><body><main><h1>Real-time denoiser scorecard</h1>
 <p class="muted">Generated ${esc(R.generated)} · repo ${esc(R.repoCommit)} · packages ${esc(R.packageCommit)} · GPU ${esc(R.gpu ?? 'n/a')} · <code>node tools/scorecard/run.mjs ${esc(R.params?.command ?? '')}</code>${R.wallMin ? ` · ${R.wallMin} min` : ''}</p>
-<p>Calm = error boil per region (headline), motion-compensated boil at stride 8 and 1, and still-camera σ; detail = FLIP (↓) and PSNR; lag = frames until within 10 % of the best settled level in the table after the event, and the excess error in brackets; bias = display-level difference to the reference; cost at 1080p on this machine. Native rows are imported from the Windows harness (FLIP, PSNR, lag comparable; † = RTX 3060 Laptop timing). Definitions and caveats: <code>tools/scorecard/README.md</code>.</p>
+<p>Calm = display error step (headline: frame-to-frame change of out − reference as shown, 8-bit code values), error boil per region, motion-compensated boil at stride 8 and 1, and still-camera σ; detail = FLIP (↓) and PSNR; visible lag = frames until the shown error is within 2 code values of the best settled level in the table; then the older lag (within 10 %), with the excess error in brackets; bias = display-level difference to the reference; cost at 1080p on this machine. Native rows are imported from the Windows harness (FLIP, PSNR, lag comparable; † = RTX 3060 Laptop timing). Definitions and caveats: <code>tools/scorecard/README.md</code>.</p>
 <nav>${nav}</nav>${costHtml}${sceneHtml}</main></body></html>`;
 }
 

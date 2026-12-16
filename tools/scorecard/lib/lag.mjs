@@ -12,7 +12,7 @@
 // Compare two lags as a tie when they are within LAG_TIE frames (he could not tell such pairs apart).
 export const LAG_TOL = 0.1;
 export const LAG_TIE = 2;
-// Visible lag (candidate from the second A/B set, pmndrs/denoiser#41; to be confirmed on pairs not seen yet): the same
+// Visible lag (found on the second A/B set, pmndrs/denoiser#41; 10 of 10 on the third, unseen; the lag gates use it): the same
 // idea on what the judge sees. Input: per option, mean |output - reference| of the crop per frame from the event, in
 // display code values (lib/display.mjs). lag = frames until the option stays within VIS_JND code values of the better
 // settled level of the two (window length when it never does). A tie when the lags are within VIS_TIE frames (1/3 s at
@@ -36,6 +36,21 @@ const usable = (win) => win.length >= MIN_WINDOW && win.every((x) => Number.isFi
 const settledOf = (win) => mean(win.slice(-Math.max(3, Math.floor(win.length / 4))));
 /** frames until `win` stays at or under `lim`; win.length when its last frame is still above */
 const kneeOf = (win, lim) => { let t = win.length; while (t > 0 && win[t - 1] <= lim) t--; return t; };
+
+/** adds `vis` to every row's lag entries: frames until the visible error (`visSeries`) stays within VIS_JND code values of
+ *  the best settled level among the denoised rows; `visNever` when it does not inside the window. Run after applyCommonBar. */
+export function applyVisibleBar(rows, events, nFrames) {
+  events.forEach((_, k) => {
+    const wins = rows.map((r) => windowOf(r.visSeries, events, k, nFrames));
+    const floors = rows.flatMap((r, i) => (r.rowKey !== 'raw' && r.kind !== 'baseline' && usable(wins[i]) ? [settledOf(wins[i])] : []));
+    if (!floors.length) return;
+    const floor = Math.min(...floors);
+    rows.forEach((r, i) => { if (!r.lag?.[k] || !usable(wins[i])) return; const t = kneeOf(wins[i], floor + VIS_JND); Object.assign(r.lag[k], { vis: t, visNever: t >= wins[i].length, visFloor: floor }); });
+  });
+  return rows;
+}
+/** visibleLag of two rows in the window of event k */
+export const visibleLagAt = (a, b, events, k, nFrames) => visibleLag(windowOf(a.visSeries, events, k, nFrames), windowOf(b.visSeries, events, k, nFrames));
 
 /** lag against the row's own settled level (unfiltered series, as first defined) */
 export function lagOwn(series, events, nFrames, tol = LAG_TOL) {

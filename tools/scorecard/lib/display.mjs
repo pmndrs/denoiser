@@ -2,14 +2,21 @@
 // 8-bit crop, so these work on the luma of renderTile()'s output, in code values (0..255).
 //
 //   contentOf   how much there is to look at in a crop (the second A/B set had near-blank crops he could not judge)
-//   errorStep   calm candidate: mean |e_t - e_(t-1)| with e = output - reference, per pixel and frame
-//   errorSeries lag candidate input: mean |output - reference| per frame (see lib/lag.mjs visibleLag)
-import { renderTile } from './crops.mjs';
+//   errorStep   calm (the scorecard's gate; 8 of 10 on unseen pairs): mean |e_t - e_(t-1)| with e = output - reference, per pixel and frame
+//   errorSeries lag input (visible lag, the scorecard's gate; 10 of 10 on unseen pairs): mean |output - reference| per frame (see lib/lag.mjs visibleLag)
+import { oetf, renderTile } from './crops.mjs';
 
 /** luma (code values) of a crop of `data`, rendered as the sheets show it */
 export function lumaTile(data, ch, W, win, size) {
   const t = renderTile(data, ch, W, win, size), L = new Float32Array(size * size);
   for (let i = 0; i < L.length; i++) L[i] = 0.2126 * t[3 * i] + 0.7152 * t[3 * i + 1] + 0.0722 * t[3 * i + 2];
+  return L;
+}
+
+/** luma (code values) of a whole frame, the same display transform as lumaTile */
+export function lumaFrame(data, ch, N) {
+  const L = new Float32Array(N), code = (v) => { const x = ch === 3 ? (v > 0 && Number.isFinite(v) ? v / (1 + v) : 0) : Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0; return Math.max(0, Math.min(255, Math.round(oetf(x)))); };
+  for (let i = 0; i < N; i++) L[i] = ch === 3 ? 0.2126 * code(data[3 * i]) + 0.7152 * code(data[3 * i + 1]) + 0.0722 * code(data[3 * i + 2]) : code(data[i]);
   return L;
 }
 
@@ -28,18 +35,25 @@ export const isBlank = (c) => c.std < MIN_STD && c.edge < MIN_EDGE;
 
 export const meanAbs = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
 
-/** Running display measures of one output over a clip: push(outLuma, refLuma) per frame, in order. */
+/** Running display measures of one output over a clip: push(outLuma, refLuma) per frame, in order. `mask` (a pixel counts
+ *  when non-zero, in this frame and the one before) and `calm` (does this frame's step count) are for whole frames. */
 export function displayTracker() {
-  let prevErr = null, step = 0, n = 0;
+  let prevErr = null, prevMask = null, step = 0, n = 0;
   const series = [];
   return {
-    push(o, r) {
-      const e = new Float32Array(o.length); let s = 0;
-      for (let i = 0; i < o.length; i++) { e[i] = o[i] - r[i]; s += Math.abs(e[i]); }
-      series.push(s / o.length);
-      if (prevErr) { step += meanAbs(e, prevErr); n++; }
-      prevErr = e;
+    push(o, r, mask = null, calm = true) {
+      const e = new Float32Array(o.length); let s = 0, c = 0;
+      for (let i = 0; i < o.length; i++) { e[i] = o[i] - r[i]; if (!mask || mask[i]) { s += Math.abs(e[i]); c++; } }
+      series.push(c ? s / c : NaN);
+      if (prevErr && calm) {
+        let d = 0, k = 0;
+        for (let i = 0; i < e.length; i++) if ((!mask || mask[i]) && (!prevMask || prevMask[i])) { d += Math.abs(e[i] - prevErr[i]); k++; }
+        if (k) { step += d / k; n++; }
+      }
+      prevErr = e; prevMask = mask;
     },
+    /** a frame without an output: no error, and no step across the gap */
+    gap() { series.push(NaN); prevErr = prevMask = null; },
     /** mean |e_t - e_(t-1)|, code values */
     get errorStep() { return n ? step / n : null; },
     /** mean |output - reference| per pushed frame, code values */
@@ -47,10 +61,11 @@ export function displayTracker() {
   };
 }
 
-/** Calm from the error step: a tie when the two are within 10 % of each other or within 0.05 code values. */
+/** Calm from the error step: a tie when the two are within 10 % of each other or within 0.05 code values. The absolute part
+ *  is for the 256 px crops of the A/B; pass 0 for a whole frame, where sky and flat walls pull every step down. */
 export const CALM_TIE_REL = 0.1, CALM_TIE_ABS = 0.05;
-export function calmPref(a, b) {
+export function calmPref(a, b, abs = CALM_TIE_ABS) {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
   const d = Math.abs(a - b);
-  return d <= CALM_TIE_ABS || d / Math.max(a, b, 1e-9) <= CALM_TIE_REL ? 'tie' : a < b ? 'a' : 'b';
+  return d <= abs || d / Math.max(a, b, 1e-9) <= CALM_TIE_REL ? 'tie' : a < b ? 'a' : 'b';
 }
