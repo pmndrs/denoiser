@@ -233,3 +233,31 @@ Specular: two captures from today's code, 128 spp (about what the old specular h
 - G3 to G5, and diffuse on any scene, were not redone. Data: `results/data/c41/`. The new capture is
   `golden-G2-occluder-fix512` in the Windows calibration folder.
 - A real reference costs more: G2 at 512 spp takes 3 to 7 s per frame on the RTX 3060 laptop (about 0.5 s before).
+
+## Gates on the calibrated numbers (2026-12-16)
+
+The calm gates use the display error step and the lag gates the visible lag. Both allow a tie (10 %; 8 frames) and a tie
+passes. The old gates stay in the report as **watch** rows and decide nothing; that includes FLIP (11 of 20 over two sets).
+
+`--fast`, 48 frames, RTX 3060 laptop (`plain` = the pinned SVGF row the gates read, `defaults` = package defaults):
+
+| scene | number | plain | defaults | bar | gate | old gate |
+|---|---|---|---|---|---|---|
+| G2 shadow | calm | 0.118 | 0.118 | FFX 0.170 | pass | 1 of 2 error boil |
+| G3 diffuse | calm | 4.855 | 3.993 | RELAX 4.437 | tie | fail |
+| G4 diffuse | calm | 9.912 | 8.426 | RELAX 9.705 | tie | fail |
+| G5 diffuse | calm | 0.468 | 0.410 | RELAX 0.432 | tie | fail |
+| G3 diffuse | lag after the start | 6 | 7 | RELAX 0 | tie | fail |
+| G4 diffuse | lag after light-on | 8 | 4 | RELAX 11 to 12 | tie | pass |
+
+- **Do not read the ties as "as good as native" yet.** No set had a native option, G3 and G5 sit 8 to 9 % behind on a 10 %
+  band, and on the third set's one near pair on G3 (calm-09) he did see a difference. The absolute 0.05 of the crops' tie band is
+  not used on whole frames, where sky and flat walls pull the step down.
+- **FLIP:** no tie band helps (best 13 of 20, and that band is fitted). It picks his side on 11 of the 15 pairs he decided.
+  Seven other measures (display error, the same after a blur, gradient error, SSIM) do no better: `calibration/detail-candidates.mjs`.
+
+### Fourth set (built, not answered)
+
+`sources-native.json`, 16 pairs, seed 12: package defaults against native RELAX (5 calm, 2 lag, 3 detail), today's spike clamp
+against `fireflyClampWide: 8` on the Sponza cold start (2 lag, #57), and the four detail pairs FLIP missed, shown again, to see
+whether the answers repeat. `key.json` is its key; the third set's is `key-2026-12-16.json`.

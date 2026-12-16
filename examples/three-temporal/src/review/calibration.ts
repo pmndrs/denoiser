@@ -22,7 +22,7 @@ const M = manifest as unknown as Manifest;
 const sheets = import.meta.glob('./calibration/sheets/*.{png,webp}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const sheetUrl = (name: string) => sheets[`./calibration/sheets/${name}`];
 const KEY = 'rv-calibration-v1';
-const METRICS: MetricId[] = (['calm', 'detail', 'lag', 'tradeoff'] as MetricId[]).filter((m) => M.metrics[m]);
+const METRICS: MetricId[] = (['calm', 'detail', 'lag', 'tradeoff'] as MetricId[]).filter((m) => M.metrics[m] && M.pairs.some((p) => p.metric === m));   // a set can leave a question out
 
 function load(): State {
   try {

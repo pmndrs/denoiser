@@ -22,6 +22,7 @@ import {
 } from '../../rt-capture/lib/capture.mjs';
 import { prepareFlip, flipMean } from '../../../examples/realtime-denoiser/src/flip.ts';
 import { lagOwn } from './lag.mjs';
+import { displayTracker, lumaFrame } from './display.mjs';
 
 export const SIG_CH = { diffuse: 3, specular: 3, visibility: 1, ao: 1 };
 export const REF_BUFFER = { diffuse: 'diffuse_ref', specular: 'specular_ref', visibility: 'visibility_ref', ao: 'ao_ref' };
@@ -176,6 +177,7 @@ export function scoreSignal({ capDir, m, info, signal, sources, opts = {}, log =
     mean: null, m2: null, nSig: 0,
     // E-2b additive: frame-0 / per-region / penumbra squared errors, fixed-pixel flicker
     sse0: 0, cnt0: 0, rse: Object.fromEntries([...REGIONS, 'penumbra', 'penumbra0'].map((r) => [r, { s: 0, n: 0 }])),
+    disp: displayTracker(),                    // what a viewer sees: calm step and visible error (lib/display.mjs)
     prevS: null, flk: 0, flkN: 0, flkS: 0, flkSN: 0,
   });
   const S = sources.map(mkSrc);
@@ -264,6 +266,8 @@ export function scoreSignal({ capDir, m, info, signal, sources, opts = {}, log =
     for (let i = 0; i < N * ch; i++) refT[i] = tm(ref[i], ch, tmode);
     const refL = new Float32Array(N);
     for (let i = 0; i < N; i++) refL[i] = lumaOf(refT, i);
+    const refD = lumaFrame(ref, ch, N), shown = new Uint8Array(N);
+    for (let i = 0; i < N; i++) shown[i] = isScored(depthW[i]) ? 1 : 0;
 
     // ---- history, age, dynamic flag, regions
     let tapW = null, tapPrevForT2 = null, fp = null;
@@ -345,10 +349,11 @@ export function scoreSignal({ capDir, m, info, signal, sources, opts = {}, log =
     }
     for (const src of S) {
       const out = src.get(f);
-      if (!out) { src.h1 = src.h2 = src.eh1 = src.eh2 = null; src.rmse.push(NaN); continue; }
+      if (!out) { src.h1 = src.h2 = src.eh1 = src.eh2 = null; src.rmse.push(NaN); src.disp.gap(); continue; }
       src.frames++;
       const outT = new Float32Array(N * ch);
       for (let i = 0; i < N * ch; i++) outT[i] = Number.isFinite(out[i]) ? tm(out[i], ch, tmode) : 0;
+      src.disp.push(lumaFrame(out, ch, N), refD, shown, sinceReset >= o.settle && inRange);
       const r = scoreFrame(out, ref, depthW, ch, reset ? null : src.prevS);
       src.sse += r.sse; src.cnt += r.sseCount; src.nonFinite += r.nonFinite;
       if (sinceReset >= o.settle) { src.sseS += r.sse; src.cntS += r.sseCount; }
@@ -485,12 +490,14 @@ export function scoreSignal({ capDir, m, info, signal, sources, opts = {}, log =
         k1: { static: regionRes(s.boil.static, R.boil.static), dense: regionRes(s.boil.dense, R.boil.dense), moving: regionRes(s.boil.moving, R.boil.moving), disocc: regionRes(s.boil.disocc, R.boil.disocc), all: regionRes(sumAcc(s.boil), sumAcc(R.boil)) },
         strided: stridedOf(s),
         sigmaK: sigmaKOf(s),
+        dispStep: s.disp.errorStep,
         legacyBoil: s.legacy.n ? Math.sqrt(s.legacy.s / s.legacy.n / 6) : NaN,
         sigma: sig && sigmaMask ? { sigma: meanMasked(sig, sigmaMask), refSigma: meanMasked(refSig, sigmaMask), pixels: sigmaMask.reduce((a, b) => a + b, 0) } : null,
       },
       lag: lagOf(s.rmse),
       bias: { levels: s.biasN ? s.biasSum / s.biasN : NaN, rawTonemapped: s.biasN ? s.biasRaw / s.biasN : NaN },
       nonFinite: s.nonFinite,
+      visSeries: s.disp.series.map((x) => (Number.isFinite(x) ? +x.toFixed(3) : null)),
       rmseSeries: s.rmse.map((x) => (Number.isFinite(x) ? +x.toFixed(5) : null)),
     };
   }

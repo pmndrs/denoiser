@@ -67,3 +67,27 @@ test('two events: each window has its own bar; a short window gives no lag', () 
   assert.equal(rows[0].lag[1].lag, null);
   assert.equal(rows[0].lag[1].note, 'window too short');
 });
+
+test('visible bar and the "not worse" gates: a tie passes, a clear loss fails, missing outputs are n/a', async () => {
+  const { applyVisibleBar } = await import('./lag.mjs');
+  const { evaluateGates } = await import('./report.mjs');
+  const row = (rowKey, dispStep, visSeries) => ({ rowKey, label: rowKey, kind: rowKey, calm: { dispStep }, visSeries, lag: [{ kind: 'start' }] });
+  const gates = [{ name: 'c', signal: 's', metric: 'calm.dispStep', op: 'not worse', vs: 'native' }, { name: 'l', signal: 's', metric: 'lag.0.vis', op: 'not worse', vs: 'native' }];
+  const events = [{ kind: 'start', frame: 0 }];
+  const run = (rows) => { applyVisibleBar(rows, events, 32); return evaluateGates(gates, { events, frames: 32, signals: { s: { rows } } }, {}).map((g) => g.pass); };
+  const fast = decay(32, 30, 4, 1.5), slow = decay(32, 30, 4, 8);
+  assert.deepEqual(run([row('ours', 1.05, fast), row('native', 1, fast)]), [true, true]);
+  assert.deepEqual(run([row('ours', 1.5, slow), row('native', 1, fast)]), [false, false]);
+  assert.deepEqual(run([row('ours', 1.5, slow), row('native', 2, slow), row('native', 1, fast)]), [false, false], 'against the best native, not any');
+  assert.deepEqual(run([row('ours', 1, fast), row('native', undefined, undefined)]), [null, null]);
+  const r = [row('ours', 1, decay(32, 30, 9, 1.5)), row('native', 1, fast)]; applyVisibleBar(r, events, 32);
+  assert.equal(r[0].lag[0].visNever, true); assert.equal(r[1].lag[0].visNever, false);
+});
+
+test('display step: masked pixels and frames without outputs do not count', async () => {
+  const { displayTracker } = await import('./display.mjs');
+  const t = displayTracker(), ref = Float32Array.of(0, 0);
+  t.push(Float32Array.of(1, 99), ref, Uint8Array.of(1, 0)); t.push(Float32Array.of(3, 0), ref, Uint8Array.of(1, 1));
+  assert.equal(t.errorStep, 2); assert.deepEqual(t.series, [1, 1.5]);
+  t.gap(); t.push(Float32Array.of(50, 50), ref); assert.equal(t.errorStep, 2);
+});

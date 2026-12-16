@@ -1,0 +1,272 @@
+{
+ "_about": "Fourth set (#41, #57): a fixed list. ours against native RELAX (the calm and lag gates compare those and no set had a native option), today's spike clamp against fireflyClampWide 8 on a cold start, and the four detail pairs FLIP missed in the third set, shown again. `window`: index into the crops the builder picks, or [x, y].",
+ "size": 256,
+ "sources": [
+  {
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "metrics": [
+    "calm"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "nrd-relax",
+     "native": true
+    },
+    {
+     "id": "svgf-auto-wide8",
+     "denoiser": "svgf-auto",
+     "query": "fireflyClampWide=8"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G4-pan-light-on",
+   "signal": "diffuse",
+   "metrics": [
+    "calm"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "nrd-relax",
+     "native": true
+    },
+    {
+     "id": "recurrent",
+     "denoiser": "recurrent"
+    },
+    {
+     "id": "svgf",
+     "denoiser": "svgf"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G5-turntable",
+   "signal": "diffuse",
+   "metrics": [
+    "calm"
+   ],
+   "variants": [
+    {
+     "id": "svgf-auto",
+     "denoiser": "svgf-auto"
+    },
+    {
+     "id": "nrd-relax",
+     "native": true
+    }
+   ]
+  },
+  {
+   "capture": "golden-G2-occluder-128",
+   "signal": "visibility",
+   "metrics": [
+    "detail"
+   ],
+   "variants": [
+    {
+     "id": "shadows-nostabilize",
+     "denoiser": "shadows",
+     "query": "sh.stabilize=false"
+    },
+    {
+     "id": "shadows-noisecap",
+     "denoiser": "shadows",
+     "query": "sh.noiseCap=2"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    },
+    {
+     "id": "accumulate-32",
+     "denoiser": "accumulate-32"
+    }
+   ]
+  },
+  {
+   "capture": "golden-G2-occluder-128",
+   "signal": "specular",
+   "metrics": [
+    "detail"
+   ],
+   "variants": [
+    {
+     "id": "ffx-reflections",
+     "denoiser": "ffx-reflections"
+    },
+    {
+     "id": "accumulate-8",
+     "denoiser": "accumulate-8"
+    }
+   ]
+  }
+ ],
+ "pairs": [
+  {
+   "set": "native",
+   "metric": "calm",
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "native",
+   "metric": "calm",
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 1
+  },
+  {
+   "set": "native",
+   "metric": "calm",
+   "capture": "golden-G4-pan-light-on",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "native",
+   "metric": "calm",
+   "capture": "golden-G4-pan-light-on",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 1
+  },
+  {
+   "set": "native",
+   "metric": "calm",
+   "capture": "golden-G5-turntable",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "native",
+   "metric": "detail",
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "native",
+   "metric": "detail",
+   "capture": "golden-G4-pan-light-on",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "native",
+   "metric": "detail",
+   "capture": "golden-G5-turntable",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "repeat",
+   "metric": "detail",
+   "capture": "golden-G2-occluder-128",
+   "signal": "visibility",
+   "a": "shadows-nostabilize",
+   "b": "accumulate-8",
+   "window": [
+    288,
+    208
+   ]
+  },
+  {
+   "set": "repeat",
+   "metric": "detail",
+   "capture": "golden-G4-pan-light-on",
+   "signal": "diffuse",
+   "a": "recurrent",
+   "b": "svgf",
+   "window": [
+    576,
+    256
+   ]
+  },
+  {
+   "set": "repeat",
+   "metric": "detail",
+   "capture": "golden-G2-occluder-128",
+   "signal": "visibility",
+   "a": "shadows-noisecap",
+   "b": "accumulate-32",
+   "window": [
+    576,
+    64
+   ]
+  },
+  {
+   "set": "repeat",
+   "metric": "detail",
+   "capture": "golden-G2-occluder-128",
+   "signal": "specular",
+   "a": "ffx-reflections",
+   "b": "accumulate-8",
+   "window": [
+    464,
+    48
+   ]
+  },
+  {
+   "set": "native",
+   "metric": "lag",
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "native",
+   "metric": "lag",
+   "capture": "golden-G4-pan-light-on",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "nrd-relax",
+   "window": 0
+  },
+  {
+   "set": "wide",
+   "metric": "lag",
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "svgf-auto-wide8",
+   "window": 0
+  },
+  {
+   "set": "wide",
+   "metric": "lag",
+   "capture": "golden-G3-orbit",
+   "signal": "diffuse",
+   "a": "svgf-auto",
+   "b": "svgf-auto-wide8",
+   "window": 1
+  }
+ ]
+}

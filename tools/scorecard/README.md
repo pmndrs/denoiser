@@ -88,8 +88,9 @@ test bed's Vite server on the port and stops it at the end.
 
 | number | definition (all in `lib/metrics.mjs`) |
 |---|---|
-| calm | **Headline: error boil** (`errBoil`) = the boil below, taken on out − reference, per region. It is the calm number the gates use: in the blind A/B (#43) it agreed with Dennis on 8 of 10 pairs, stride 8 on 6, stride 1 on 4. **boil** = RMS of the second temporal difference x_t − 2x_(t−1) + x_(t−2) along the reprojected history, / √6, on tonemapped values (Reinhard per channel for rgb, clamp for visibility / AO), per region and relative to the clean reference's own boil in the same pixels. Regions, per pixel and frame, only ≥ 8 frames after a reset: **moving** = the reference changed by > 0.05 along its history within 4 frames, **disoccluded** = history age 2–6 frames, **static** = the rest. Plus **still σ**: per-pixel temporal σ of luma over the settled frames, where the camera is static, on pixels whose reference σ < 0.01. `legacyBoil` is score-captures.mjs's smooth-mask boil, kept so imported native rows compare. |
+| calm | **Headline and gate: display error step** (`calm.dispStep`, `lib/display.mjs`) = mean change of out − reference from one frame to the next, per screen pixel, on the luma as shown (Reinhard, sRGB, 8-bit code values), settled frames. 8 of 10 on unseen blind pairs (#41). On a moving camera it also counts error that slides across the screen. **error boil** (`errBoil`) = the boil below, taken on out − reference, per region (7 of 10). **boil** = RMS of the second temporal difference x_t − 2x_(t−1) + x_(t−2) along the reprojected history, / √6, on tonemapped values (Reinhard per channel for rgb, clamp for visibility / AO), per region and relative to the clean reference's own boil in the same pixels. Regions, per pixel and frame, only ≥ 8 frames after a reset: **moving** = the reference changed by > 0.05 along its history within 4 frames, **disoccluded** = history age 2–6 frames, **static** = the rest. Plus **still σ**: per-pixel temporal σ of luma over the settled frames, where the camera is static, on pixels whose reference σ < 0.01. `legacyBoil` is score-captures.mjs's smooth-mask boil, kept so imported native rows compare. |
 | detail | FLIP (`examples/realtime-denoiser/src/flip.ts`, image spans 46.4°, every 4th frame) against the capture's `<signal>_ref`; PSNR pooled as secondary. |
+| visible lag | **Gate** (`lag.<event>.vis`): frames until the mean shown error stays within 2 code values of the best settled level. Gates compare row by row; lags within 8 frames are a tie. 10 of 10 on unseen blind pairs (#41). Needs output images, so imported native rows have none. |
 | lag | per event (start, `reset` frames, light intensity / colour changes found in the manifest), from the per-frame RMSE (tonemapped), all in `lib/lag.mjs`. **lag** = frames until a row is within 10 % of the **common bar**: the best settled level among the denoised rows of the table (settled = mean of the last quarter of the window to the next event). "never" = the row settles above the bar. **excess** (in brackets) = sum over the window of max(0, error / bar − 1): frames' worth of extra error; the lag gates use it because it always has a value. `own` in the JSON is the first definition (within 10 % of the row's own settled level); it agreed with Dennis on 4 of 10 A/B pairs, the common bar on 7 of 10, so it no longer gates. Lags within 2 frames are a tie. |
 | bias | mean over scored pixels of display luma(out) − display luma(ref), 8-bit levels, display = tonemap then sRGB OETF ×255 (Reinhard unless the scene says `tonemap: "aces"`, as the golden scenes do). |
 | cost | per-pass GPU ms (timestamp queries) and wall ms (dispatch → queue idle) at 1920×1080 on a synthetic capture, 50 ms warm-up before each dispatch, first frame dropped, median of 3 rounds, GPU lock held and no other headless Chrome running. |
@@ -106,7 +107,8 @@ comparable). For region boil, σ and bias the native *outputs* are needed: put t
 
 Add an entry to `scenes.json` (`capture`, optional `tonemap: "aces"` for the golden scenes' display transform, optional `capturesDir`, `native` result folder name, `signals`, `gates`).
 Gate metrics are paths into a row (`calm.moving.errBoil`, `detail.flip`, `lag.0.excess`, `bias.levels`, `cost.gpuMs` with
-`"cost": "<cost row id>"`); `vs` is `ffx`, `native` (best native) or a number.
+`"cost": "<cost row id>"`); `vs` is `ffx`, `native` (best native) or a number. `"op": "not worse"` works for `calm.dispStep` and
+`lag.<event>.vis`: a tie passes. `"watch": true` shows a gate without letting it decide anything.
 
 ## Calibration (T1)
 
@@ -133,3 +135,7 @@ answers. See the header of each file. In the bench (`yarn workspace three-tempor
 `http://127.0.0.1:5262/review.html`) the **Blind A/B calibration** button in the header opens it: a pair per screen,
 labels hidden, left / right randomised, keys ← → ↓ Space, answers kept in localStorage, **Copy results**.
 Then `node tools/scorecard/calibration/analyze.mjs results.json`.
+
+A fixed list instead of random picks: give the sources file a `pairs` array (`sources-native.json`). A variant with
+`"native": true` is read from `$RT_NATIVE_OUTPUTS/outputs/<capture>/<id>`. `calibration/detail-candidates.mjs` scores other detail
+measures against the answered detail pairs.

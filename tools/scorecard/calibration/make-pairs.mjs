@@ -72,6 +72,11 @@ for (const s of cfg.sources) {
 }
 process.env.RT_CAPTURE_DIR = WORK;
 const outName = (v) => `cal-${v.id}`;
+// a `native` variant is read from the native outputs (never replayed, never written), every other one from its replay here
+const NATIVE = path.resolve(process.env.RT_NATIVE_OUTPUTS ?? 'C:/dev/nrd-reference', 'outputs');
+const isNative = (id) => cfg.sources.some((s) => s.variants.some((v) => v.id === id && v.native));
+const placeOf = (capture, id) => (isNative(id) ? [path.join(NATIVE, capture), id] : [path.join(WORK, 'outputs', capture), outName({ id })]);
+const sourceOf = (capture, id, signal) => outputSource(...placeOf(capture, id), signal);
 
 // ---- 1. replays
 if (!process.argv.includes('--skip-replay')) {
@@ -79,7 +84,7 @@ if (!process.argv.includes('--skip-replay')) {
     const byCap = new Map();
     for (const s of cfg.sources) {
       const set = byCap.get(s.capture) ?? new Map(); byCap.set(s.capture, set);
-      for (const v of s.variants) { const key = outName(v) + '|' + s.signal; set.set(key, { v, signal: s.signal }); }
+      for (const v of s.variants) { if (v.native) continue; const key = outName(v) + '|' + s.signal; set.set(key, { v, signal: s.signal }); }
     }
     const release = await acquireGpu('calibration replays', { log });
     const server = await startServer(BASE, log);
@@ -108,7 +113,7 @@ for (const s of cfg.sources) {
   const m = readManifest(capDir), info = captureInfo(m);
   const W = m.width, H = m.height, ch = SIG_CH[s.signal];
   const outRoot = path.join(WORK, 'outputs', s.capture);
-  const have = s.variants.filter((v) => existsSync(path.join(outRoot, outName(v), 'frame_0000', `${s.signal}.f32`)));
+  const have = s.variants.filter((v) => existsSync(path.join(...placeOf(s.capture, v.id), 'frame_0000', `${s.signal}.f32`)));
   if (have.length < 2) { log(`skip ${s.capture}/${s.signal}: ${have.length} variants with outputs`); continue; }
   const f0 = SETTLE, fDetail = Math.min(m.frames.length - 1, Math.floor(m.frames.length * 0.7));
   // windows: top reference-gradient windows (spread out) + a calmer one
@@ -134,10 +139,17 @@ for (const s of cfg.sources) {
   const take = (w, kind) => { if (!apart(w)) return; const c = content(w); if (isBlank(c)) { blank++; return; } wins.push({ x: w.x, y: w.y, kind, content: { std: +c.std.toFixed(1), edge: +c.edge.toFixed(3) } }); };
   for (const w of scored) { if (wins.length >= 3) break; take(w, 'edges'); }
   const mid = scored[Math.floor(scored.length * 0.4)]; if (mid) take(mid, 'smooth');
+  // a set with a fixed list (cfg.pairs) uses the first windows by index, and the exact ones it names
+  if (cfg.pairs) {
+    const mine = cfg.pairs.filter((p) => p.capture === s.capture && p.signal === s.signal), auto = wins.filter((_, i) => mine.some((p) => p.window === i));
+    mine.forEach((p) => { if (Number.isInteger(p.window)) { const w = wins[p.window]; if (!w) throw new Error(`${s.capture}/${s.signal}: no window ${p.window}`); p.at = [w.x, w.y]; } else p.at = p.window; });
+    const named = mine.filter((p) => Array.isArray(p.window)).map((p) => ({ x: p.window[0], y: p.window[1], kind: 'named' }));
+    wins.splice(0, wins.length, ...auto, ...named.filter((w, i) => named.findIndex((q) => q.x === w.x && q.y === w.y) === i && !auto.some((q) => q.x === w.x && q.y === w.y)));
+  }
   if (blank) log(`  ${s.capture}/${s.signal}: ${blank} blank crops skipped`);
   sourceMeta.push({ capture: s.capture, signal: s.signal, windows: wins, f0, fDetail, last: m.frames.length - 1 });
   log(`scoring ${s.capture}/${s.signal}: ${have.length} variants x ${wins.length} windows`);
-  const srcList = () => have.map((v) => outputSource(outRoot, outName(v), s.signal)).map((x, k) => ({ ...x, id: have[k].id }));
+  const srcList = () => have.map((v) => sourceOf(s.capture, v.id, s.signal)).map((x, k) => ({ ...x, id: have[k].id }));
   for (const win of wins) {
     const window = { x: win.x, y: win.y, w: SIZE, h: SIZE };
     // calm clip + detail frame in one pass; lag from the same pass's windowed error series
@@ -162,7 +174,7 @@ for (const s of cfg.sources) {
     const evFrame = info.events[info.events.length - 1].frame, from = Math.min(f0, evFrame), last = m.frames.length - 1;
     const mine = (candidates._v ?? []).filter((e) => e.capture === s.capture && e.signal === s.signal);
     const tr = new Map(mine.map((e) => [e, { calm: displayTracker(), lag: displayTracker() }]));
-    const srcs = new Map(have.map((v) => [v.id, outputSource(outRoot, outName(v), s.signal)]));
+    const srcs = new Map(have.map((v) => [v.id, sourceOf(s.capture, v.id, s.signal)]));
     for (let f = from; f <= last; f++) {
       const r = readBuffer(capDir, f, REF_BUFFER[s.signal]);
       const refL = new Map(wins.map((w) => [w, lumaTile(r, ch, W, w, SIZE)]));
@@ -192,7 +204,21 @@ const srcMetrics = Object.fromEntries(cfg.sources.map((s) => [`${s.capture}/${s.
 const shown = (a, b) => EXCLUDE.some((p) => p.capture === a.capture && p.signal === a.signal
   && [p.a.variant, p.b.variant].sort().join() === [a.variant, b.variant].sort().join()
   && Math.abs(p.window.x - a.window.x) < SIZE && Math.abs(p.window.y - a.window.y) < SIZE);
-for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
+const keepLag = (l, e) => ({ lag: l.never ? null : l.lag, never: l.never, own: l.own, settled: l.settled, start: l.start, bar: l.bar, excess: l.excess, event: e.lag.event, kind: e.lag.kind, series: e.lag.series.map((x) => (Number.isFinite(x) ? +x.toFixed(5) : null)) });
+for (const p of cfg.pairs ?? []) {
+  const of = (id) => all.find((e) => e.capture === p.capture && e.signal === p.signal && e.variant === id && e.window.x === p.at[0] && e.window.y === p.at[1]);
+  const a = of(p.a), b = of(p.b);
+  if (!a || !b) throw new Error(`no outputs for ${p.metric} ${p.capture}/${p.signal}: ${p.a} vs ${p.b}`);
+  const c = { key: `${a.source}|${p.at}`, a, b, r: 0, set: p.set };
+  if (p.metric === 'lag') {
+    const n = Math.min(a.lag.series.length, b.lag.series.length), rows = [a, b].map((e, k) => ({ id: k ? 'b' : 'a', rowKey: 'x', kind: 'ours', rmseSeries: e.lag.series.slice(0, n) }));
+    applyCommonBar(rows, [{ frame: 0, kind: a.lag.kind }], n);
+    const [la, lb] = rows.map((r) => r.lag[0]);
+    c.lag = { a: { ...keepLag(la, a), vis: a.lag.vis }, b: { ...keepLag(lb, b), vis: b.lag.vis } };
+  }
+  picks[p.metric].push(c);
+}
+for (const metric of cfg.pairs ? [] : ['calm', 'detail', 'lag', 'tradeoff']) {
   const cands = [];
   for (const [k, list] of groups) {
     if (!srcMetrics[list[0].source].includes(metric === 'tradeoff' ? 'calm' : metric)) continue;
@@ -230,13 +256,12 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
         const matched = rel(la.settled, lb.settled) <= LAG_TOL && !la.never && !lb.never;
         const timing = matched && Math.abs(of(la) - of(lb)) >= 3;
         const exc = Math.abs(la.excess - lb.excess) >= 1 && rel(la.excess, lb.excess) >= 0.4;
-        const keep = (l, e) => ({ lag: l.never ? null : l.lag, never: l.never, own: l.own, settled: l.settled, start: l.start, bar: l.bar, excess: l.excess, event: e.lag.event, kind: e.lag.kind, series: e.lag.series.map((x) => (Number.isFinite(x) ? +x.toFixed(5) : null)) });
         // chosen on the visible lag (display space); the common-bar numbers above stay in the key so analyze.mjs can compare the definitions
         const vis = visibleLag(a.lag.vis, b.lag.vis);
         if (!vis || Math.max(vis.dropA, vis.dropB) < 5) continue;
         const dv = Math.abs(vis.a - vis.b);
         const cls = dv >= 12 ? 'clear' : dv <= 3 ? 'near' : null;
-        if (cls) cands.push({ key: k, a, b, r: rnd(), cls, lagKind: timing ? 'timing' : exc ? 'excess' : 'other', lag: { a: { ...keep(la, a), vis: a.lag.vis }, b: { ...keep(lb, b), vis: b.lag.vis } } });
+        if (cls) cands.push({ key: k, a, b, r: rnd(), cls, lagKind: timing ? 'timing' : exc ? 'excess' : 'other', lag: { a: { ...keepLag(la, a), vis: a.lag.vis }, b: { ...keepLag(lb, b), vis: b.lag.vis } } });
         continue;
       }
       const va = metricsOf[metric](a), vb = metricsOf[metric](b);
@@ -289,7 +314,6 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     const sc = cfg.sources.find((s) => `${s.capture}/${s.signal}` === c.a.source);
     const capDir = path.join(WORK, 'captures', sc.capture), m = readManifest(capDir);
     const W = m.width, ch = SIG_CH[sc.signal];
-    const outRoot = path.join(WORK, 'outputs', sc.capture);
     const meta = sourceMeta.find((x) => x.capture === sc.capture && x.signal === sc.signal);
     const still = metric === 'detail', clip = metric === 'calm' || metric === 'tradeoff';
     const nClip = meta.last - meta.f0 + 1;
@@ -302,7 +326,7 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     const W2 = COLS * SIZE, H2 = BANDS * rows * SIZE;
     const rgb = Buffer.alloc(W2 * H2 * 3);
     frames.forEach((f, k) => {
-      const tiles = [outputSource(outRoot, outName({ id: va.variant }), sc.signal).get(f), outputSource(outRoot, outName({ id: vb.variant }), sc.signal).get(f)];
+      const tiles = [sourceOf(sc.capture, va.variant, sc.signal).get(f), sourceOf(sc.capture, vb.variant, sc.signal).get(f)];
       if (rows === 3) tiles.push(readBuffer(capDir, f, REF_BUFFER[sc.signal]));
       tiles.forEach((data, r) => {
         const t = renderTile(data, ch, W, c.a.window, SIZE);
@@ -320,7 +344,7 @@ for (const metric of ['calm', 'detail', 'lag', 'tradeoff']) {
     rmSync(tmp);
     pairsOut.push({ id, metric, sheet, frames: frames.length, size: SIZE, rows, cols: COLS, fps: FPS, ...(still ? { still: true } : {}) });
     key.push({ id, metric, capture: sc.capture, signal: sc.signal, window: c.a.window, frames: [frames[0], frames[frames.length - 1]],
-      dis: c.dis ?? null, ...(c.lagKind ? { lagKind: c.lagKind } : {}), ...(c.cls ? { cls: c.cls } : {}),
+      dis: c.dis ?? null, ...(c.set ? { set: c.set } : {}), ...(c.lagKind ? { lagKind: c.lagKind } : {}), ...(c.cls ? { cls: c.cls } : {}),
       a: { variant: va.variant, calm: va.calm, detail: va.detail, lag: c.lag ? (flip ? c.lag.b : c.lag.a) : { ...va.lag, series: undefined, vis: undefined } },
       b: { variant: vb.variant, calm: vb.calm, detail: vb.detail, lag: c.lag ? (flip ? c.lag.a : c.lag.b) : { ...vb.lag, series: undefined, vis: undefined } } });
   });

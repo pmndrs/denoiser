@@ -158,39 +158,51 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than FFX",
+          "signal": "visibility",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "ffx"
+        },
+        {
           "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.static.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm tail (k=1): moving p99 <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.p99",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm: still-camera sigma <= FFX",
           "signal": "visibility",
           "metric": "calm.sigmaK.8.sigma",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "detail: FLIP < FFX",
           "signal": "visibility",
           "metric": "detail.flip",
           "op": "<",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "cost: <= 0.6 ms GPU at 1080p",
@@ -216,10 +228,25 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than native",
+          "signal": "diffuse",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "native"
+        },
+        {
           "name": "calm: static boil <= native",
           "signal": "diffuse",
           "metric": "calm.legacyBoil",
           "op": "<=",
+          "vs": "native",
+          "watch": true
+        },
+        {
+          "name": "lag: visible lag after start not worse than native",
+          "signal": "diffuse",
+          "metric": "lag.0.vis",
+          "op": "not worse",
           "vs": "native"
         },
         {
@@ -227,7 +254,8 @@
           "signal": "diffuse",
           "metric": "lag.0.excess",
           "op": "<=",
-          "vs": "native"
+          "vs": "native",
+          "watch": true
         }
       ],
       "fast": true
@@ -246,10 +274,25 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than native",
+          "signal": "diffuse",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "native"
+        },
+        {
           "name": "calm: static boil <= native",
           "signal": "diffuse",
           "metric": "calm.legacyBoil",
           "op": "<=",
+          "vs": "native",
+          "watch": true
+        },
+        {
+          "name": "lag: visible lag after light-on not worse than native",
+          "signal": "diffuse",
+          "metric": "lag.1.vis",
+          "op": "not worse",
           "vs": "native"
         },
         {
@@ -257,7 +300,8 @@
           "signal": "diffuse",
           "metric": "lag.1.excess",
           "op": "<=",
-          "vs": "native"
+          "vs": "native",
+          "watch": true
         }
       ],
       "fast": true
@@ -277,11 +321,19 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than native",
+          "signal": "diffuse",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "native"
+        },
+        {
           "name": "calm: static boil <= native",
           "signal": "diffuse",
           "metric": "calm.legacyBoil",
           "op": "<=",
-          "vs": "native"
+          "vs": "native",
+          "watch": true
         }
       ]
     },
@@ -298,39 +350,51 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than FFX",
+          "signal": "visibility",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "ffx"
+        },
+        {
           "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.static.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm tail (k=1): moving p99 <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.p99",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm: still-camera sigma <= FFX",
           "signal": "visibility",
           "metric": "calm.sigmaK.8.sigma",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "detail: FLIP < FFX",
           "signal": "visibility",
           "metric": "detail.flip",
           "op": "<",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "cost: <= 0.6 ms GPU at 1080p",
@@ -354,32 +418,43 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than FFX",
+          "signal": "visibility",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "ffx"
+        },
+        {
           "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm: smooth error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.static.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "calm tail (k=1): moving p99 <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.p99",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "detail: FLIP < FFX",
           "signal": "visibility",
           "metric": "detail.flip",
           "op": "<",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         }
       ]
     },
@@ -396,10 +471,25 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than native",
+          "signal": "diffuse",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "native"
+        },
+        {
           "name": "calm: static boil <= native",
           "signal": "diffuse",
           "metric": "calm.legacyBoil",
           "op": "<=",
+          "vs": "native",
+          "watch": true
+        },
+        {
+          "name": "lag: visible lag after start not worse than native",
+          "signal": "diffuse",
+          "metric": "lag.0.vis",
+          "op": "not worse",
           "vs": "native"
         },
         {
@@ -407,7 +497,8 @@
           "signal": "diffuse",
           "metric": "lag.0.excess",
           "op": "<=",
-          "vs": "native"
+          "vs": "native",
+          "watch": true
         }
       ]
     },
@@ -424,18 +515,27 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than FFX",
+          "signal": "visibility",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "ffx"
+        },
+        {
           "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "detail: FLIP < FFX",
           "signal": "visibility",
           "metric": "detail.flip",
           "op": "<",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         }
       ]
     },
@@ -452,10 +552,25 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than native",
+          "signal": "diffuse",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "native"
+        },
+        {
           "name": "calm: static boil <= native",
           "signal": "diffuse",
           "metric": "calm.legacyBoil",
           "op": "<=",
+          "vs": "native",
+          "watch": true
+        },
+        {
+          "name": "lag: visible lag after start not worse than native",
+          "signal": "diffuse",
+          "metric": "lag.0.vis",
+          "op": "not worse",
           "vs": "native"
         },
         {
@@ -463,7 +578,8 @@
           "signal": "diffuse",
           "metric": "lag.0.excess",
           "op": "<=",
-          "vs": "native"
+          "vs": "native",
+          "watch": true
         }
       ]
     },
@@ -480,18 +596,27 @@
       ],
       "gates": [
         {
+          "name": "calm: display error step not worse than FFX",
+          "signal": "visibility",
+          "metric": "calm.dispStep",
+          "op": "not worse",
+          "vs": "ffx"
+        },
+        {
           "name": "calm: moving error boil <= FFX",
           "signal": "visibility",
           "metric": "calm.moving.errBoil",
           "op": "<=",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         },
         {
           "name": "detail: FLIP < FFX",
           "signal": "visibility",
           "metric": "detail.flip",
           "op": "<",
-          "vs": "ffx"
+          "vs": "ffx",
+          "watch": true
         }
       ]
     },
