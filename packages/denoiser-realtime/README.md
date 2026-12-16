@@ -154,6 +154,7 @@ every frame. `'auto'` handles those pixels on frames where `camera.jitter` is no
 display levels after the upscaler). About +0.5 ms at 1080p. Diffuse, payload 'radiance' only.
 `fireflyClampWide` [0 = off; try 8] looks further around before it cuts a sample. Turn it on if dark places start too dark
 and brighten over the first 40 frames. `fireflyClampWideAge` [16]: only where the history is shorter than this; 0 = always.
+Use 0 if lights switch on while the app runs: with 16 the wider look only helps after a reset.
 
 Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
 `OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the

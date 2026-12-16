@@ -771,7 +771,7 @@ silhouette. `pt-sponza-lamps-switch` (no jitter, option forced on), error agains
 
 On the four jitter captures the ring changes no score in the third digit (edge flicker 0.118 / 0.093 / 0.098 / 0.059
 with and without it), so it does not bring the edge flicker back. A slow fade does not trip it (next table).
-Not measured: a light change under jitter. No capture has both, so the two halves are measured apart.
+A light change under jitter was measured later: "A light switch under jitter" below.
 
 **3. `jitterGuidesAlpha` between 0.3 and 1.** Render resolution, edge flicker (def / 0.3 / 0.5 / 0.7 / 1):
 
@@ -821,6 +821,62 @@ upscaler 0.001 to 0.004 %, 0.109 to 0.103 %, 0.234 to 0.267 %, 0.132 to 0.140 %.
 
 Limits: diffuse signal only; specular with reflection reprojection or the hit test does not use the option at all (its
 temporal code path has no guide spread). One run per arm. Not looked at by eye.
+
+### A light switch under jitter (2026-12-16, issue #69)
+
+The missing capture: `pt-sponza-lamps-switch-jitter`, 64 frames at 640x360, upscaler jitter, the 64 lamps go off at
+frame 24, 2048-sample references. The same frames with the dark part first give the other direction
+(`data/c69/reorder.cjs`: 40 dark frames, then 24 lit). Scorer: `tools/rt-capture/jitter-switch.mjs`, error as shown on
+screen, in code values of 255. Full tables in `data/c69/`.
+
+Lamps off, error at edges:
+
+| arm | at the switch | +1 | +4 | +16 | settled |
+|---|---|---|---|---|---|
+| def (option off) | 8.9 | 4.8 | 3.9 | 3.0 | 2.9 |
+| `jitterGuides: 'auto'` | 11.4 | 6.1 | 4.0 | 2.8 | 2.4 |
+| 'auto', ring 4 | 12.9 | 7.1 | 4.7 | 3.2 | 2.6 |
+| 'auto', ring off | 73.7 | 69.2 | 60.4 | 46.3 | 33.2 |
+
+Lamps on, error at edges:
+
+| arm | at the switch | +4 | +8 | +16 | settled |
+|---|---|---|---|---|---|
+| def (option off) | 86.5 | 62.7 | 51.6 | 39.0 | 36.8 |
+| `jitterGuides: 'auto'` | 92.6 | 71.2 | 60.0 | 46.3 | 42.7 |
+| 'auto', `jitterGuidesAlpha` 1 | 89.3 | 63.0 | 50.0 | 36.0 | 33.0 |
+
+- **`jitterGuidesAntiLag` 2 works under jitter.** Off, the old light stays at edges for the rest of the clip. With it the
+  switch to dark is level with the option off after 4 frames and better once settled.
+- **Switching on, 'auto' is slower at edges:** 6 to 9 code values behind the option off. `jitterGuidesAlpha` 1 takes that
+  back from frame 8 on, as it did on the slow fade.
+
+**The larger finding is the spike clamp, not the jitter.** When the lamps come on, the default stays dark for a long time.
+Mean of the diffuse signal (reference 0.501 with jitter, 0.502 without):
+
+| arm | jitter: +0 | +8 | +23 | no jitter: +0 | +8 | +23 |
+|---|---|---|---|---|---|---|
+| def (clamp 16) | 0.098 | 0.254 | 0.371 | 0.104 | 0.255 | 0.373 |
+| `fireflyClampWide` 8 | 0.098 | 0.284 | 0.383 | 0.104 | 0.286 | 0.385 |
+| `fireflyClampWide` 8, `fireflyClampWideAge` 0 | 0.131 | 0.325 | 0.425 | 0.139 | 0.326 | 0.427 |
+| clamp off | 0.132 | 0.339 | 0.446 | 0.139 | 0.340 | 0.447 |
+
+![Lamps on: 0, 4, 8 and 23 frames after the switch](img/jitter-lamps-on.jpg)
+
+*Columns: 0, 4, 8 and 23 frames after the switch. Rows: default, `jitterGuides: 'auto'`, `fireflyClampWide` 8 at any age,
+reference.*
+
+- `fireflyClampWide` 8 fixes a cold start, but by default it only looks where the history is under 16 frames old. A lamp
+  that comes on later meets old history, so it hardly helps there. `fireflyClampWideAge: 0` removes that limit.
+- With the lamps on from the start (`pt-sponza-lamps-still`, frame 47, reference 0.502): default 0.423, wide 8 0.435,
+  wide 8 at any age 0.453, clamp off 0.472. So part of the dark is lasting, and about 6 % is not the clamp at all (not
+  looked into).
+- What any age costs is in the table of issue #57 above: cells stepping over 10 % from frame 16 go from 0.002 % to 0.006 %
+  on the Classroom still (clamp off: 0.032 %) and from 0.013 % to 0.017 % on the Sponza still.
+- No default is changed. If `fireflyClampWide` 8 becomes one, age 0 is the better partner for scenes whose lights switch.
+
+Limits: one scene, lit by 64 small lamps, which is the hard case for a spike clamp. One run per arm, diffuse only, before
+the upscaler. The lamps-on capture reuses the frames of the lamps-off one. Not judged by eye.
 
 ### Defaults since 2026-12-01 (Dennis)
 
