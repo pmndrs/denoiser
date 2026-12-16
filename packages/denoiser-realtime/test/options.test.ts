@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { clampOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
 import { resolveShadowOptions } from '../src/shadow';
-import { despikePassSh } from '../src/shaders/svgf-sh';
-import { atrousPass, despikePass, stabilizePass, temporalPass } from '../src/shaders/svgf';
+import { atrousPassSh, despikePassSh, temporalPassSh, variancePassSh } from '../src/shaders/svgf-sh';
+import { atrousPass, despikePass, stabilizePass, temporalPass, variancePass } from '../src/shaders/svgf';
 import { resolveRecurrent } from '../src/recurrent';
 import { DiffuseDenoiser, DiffuseSpecularDenoiser, SpecularDenoiser } from '../src/denoisers';
 
@@ -174,4 +174,25 @@ test('luminanceWeightFloor: the a-trous weight is max(exp(..), floor), floor 0 i
   const code = atrousPass(['diffuse'], { last: false, box: true }).code;
   assert.match(code, /max\(exp\(-abs\(luma\(s\.rgb\) - lc0\) \/ lumDenom0\), P0\.lumFloor\)/);
   assert.match(code, /varRadius: i32, lumFloor: f32/);
+});
+
+test('every Params field a pass reads is in the struct it declares (the SH struct swaps fields of the plain one)', () => {
+  const ds = ['diffuse', 'specular'] as const, both = [true, true], kinds = [...ds];
+  const passes = {
+    temporal: temporalPass(kinds), variance: variancePass(kinds), atrous: atrousPass(kinds, { last: false, box: true }),
+    temporalSh: temporalPassSh(kinds, ['raw', 'enc']), varianceSh: variancePassSh(kinds), varianceShDetail: variancePassSh(kinds, false, { detail: both }),
+    atrousSh: atrousPassSh(kinds, { last: false, box: true }, ['none', 'none']), atrousShLast: atrousPassSh(kinds, { last: true, box: true }, ['fused', 'fused']),
+    atrousShX: atrousPassSh(kinds, { last: false, box: true }, ['none', 'none'], false, { youngN: both, detail: both }),
+  };
+  for (const [name, { code }] of Object.entries(passes)) {
+    const struct = /struct Params \{([^}]*)\}/.exec(code)![1];
+    const fields = [...struct.matchAll(/(\w+): (f32|i32|u32|vec2i)/g)].map((m) => m[1]);
+    assert.equal(new Set(fields).size, fields.length, `${name}: a field twice`);
+    for (const [, f] of code.matchAll(/\bP[01]\.(\w+)/g)) assert.ok(fields.includes(f), `${name} reads Params.${f}, which its struct does not have`);
+  }
+  // float index of lumFloor in the SH struct = where svgf.ts writes it
+  const sh = /struct Params \{([^}]*)\}/.exec(passes.atrousSh.code)![1];
+  let at = 0, found = -1;
+  for (const [, n, ty] of sh.matchAll(/(\w+): (f32|i32|u32|vec2i)/g)) { if (n === 'lumFloor') found = at; at += ty === 'vec2i' ? 2 : 1; }
+  assert.equal(found, 30);
 });

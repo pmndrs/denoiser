@@ -896,6 +896,7 @@ export class SvgfPipeline {
       f[P_SH_OFFSET + 4] = o.shMaxRatio; f[P_SH_OFFSET + 5] = o.shFadeRoughness;
       // review target 5: youngNormalPower (Params.shPad) and shDetailNormalPower (shDetailPow), read only by the variants
       f[P_SH_OFFSET + 6] = o.youngNormalPower; f[P_SH_OFFSET + 7] = o.shDetailNormalPower; f[P_SH_OFFSET + 8] = 1;   // detail weight in every iteration (shDetailNormalStride removed in phase 3)
+      f[P_SH_OFFSET + 9] = o.luminanceWeightFloor;   // Params.lumFloor of the SH struct (its plain slot holds the ringing guard)
     }
     this.device.queue.writeBuffer(s.params, 0, f);
   }
