@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyCommonBar, lagOwn, visibleLag } from './lag.mjs';
+import { evaluateGates } from './report.mjs';
 
 test('visible lag: the faster option wins, close lags tie, an option above the shared level never settles', () => {
   const fast = decay(32, 30, 4, 1.5), slow = decay(32, 30, 4, 8), high = decay(32, 30, 9, 1.5);
@@ -90,4 +91,12 @@ test('display step: masked pixels and frames without outputs do not count', asyn
   t.push(Float32Array.of(1, 99), ref, Uint8Array.of(1, 0)); t.push(Float32Array.of(3, 0), ref, Uint8Array.of(1, 1));
   assert.equal(t.errorStep, 2); assert.deepEqual(t.series, [1, 1.5]);
   t.gap(); t.push(Float32Array.of(50, 50), ref); assert.equal(t.errorStep, 2);
+});
+
+test('a gate with a target GPU decides only on that GPU', () => {
+  const g = [{ name: 'cost', signal: 'visibility', metric: 'cost.gpuMs', op: '<=', vs: 0.6, gpu: 'apple' }];
+  const scene = { signals: { visibility: { rows: [{ rowKey: 'ours' }] } } };
+  const on = (gpu) => evaluateGates(g, scene, { cost: { gpu, rows: { 'ours-shadows': { gpuMs: 0.7, wallMs: 1 } } } })[0];
+  assert.equal(on('apple metal-3').pass, false); assert.equal(on('apple metal-3').watch, undefined);
+  assert.equal(on('NVIDIA GeForce RTX 3060 Laptop GPU').watch, true);
 });

@@ -1,6 +1,5 @@
 {
   "_about": "Scorecard scene registry. `capture` = a capture under the captures dir (replayed through the registry ids in `rows`, scored against its *_ref buffers). Provisional entries use the kept pre-golden captures; golden entries are added when T0-scenes lands GOLDEN.md (see tools/scorecard/README.md). Gates are the TRACKS.md exit measures; a gate with no data shows n/a. Scenes with \"fast\": true make up --fast (the golden captures that exist on the Windows machine; G1 is a live bench scene with no capture).",
-  "captureTimingScene": "synthetic-plane-1080p",
   "rows": {
     "raw": {
       "kind": "baseline",
@@ -205,7 +204,8 @@
           "watch": true
         },
         {
-          "name": "cost: <= 0.6 ms GPU at 1080p",
+          "name": "cost: <= 0.6 ms GPU at 1080p (M5 Pro target)",
+          "gpu": "apple",
           "signal": "visibility",
           "metric": "cost.gpuMs",
           "op": "<=",
@@ -397,7 +397,8 @@
           "watch": true
         },
         {
-          "name": "cost: <= 0.6 ms GPU at 1080p",
+          "name": "cost: <= 0.6 ms GPU at 1080p (M5 Pro target)",
+          "gpu": "apple",
           "signal": "visibility",
           "metric": "cost.gpuMs",
           "op": "<=",

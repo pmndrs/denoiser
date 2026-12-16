@@ -53,6 +53,7 @@
 //   tools/rt-capture/captures/<name>/ ($RT_CAPTURE_DIR/captures/ if set):
 //     &name=<capture>  (default testbed-<path>[-s<start>]-<frames>f-<W>x<H>)
 //     &refspp=0        no references (timing-only capture)
+//   mode=bench&signal=diffuse,specular&joint=1   one denoiser for all signals (times the joint dispatch)
 //     &denoiser=a,b    also evaluate these live in the same run (same results as eval)
 //   replay: runs a registry denoiser over a capture (tools/rt-capture/src/run.ts, same as
 //   the replay page on :5230) and writes tools/rt-capture/outputs/<capture>/<output>/:
@@ -124,7 +125,7 @@ const CAPTURE = mode === 'capture'
 // URL keys the test bed reads itself; every other key is a denoiser setting (registry `settings`)
 const TESTBED_KEYS = new Set(['signal', 'signals', 'denoiser', 'path', 'mode', 'preset', 'w', 'h', 'frames', 'start', 'refspp', 'refs',
   'noise', 'k', 'ffRate', 'ffGain', 'flip', 'flipEvery', 'ppd', 'ageK', 'n', 'show', 'dscale', 'err', 'stopAt', 'name', 'sampling', 'dump', 'dumpRect',
-  'refsalt', 'ref2spp', 'ref2salt', 'flip2', 'refK', 'refS', 'v1', 'rmCrops', 'rmHalf', 'jitter']);
+  'refsalt', 'ref2spp', 'ref2salt', 'flip2', 'refK', 'refS', 'v1', 'rmCrops', 'rmHalf', 'jitter', 'joint']);
 // v1: guard k and sharpening s of the SPEC M7-8 / M7-9 resolve applied to diffuse_sh_ref (vsShRef)
 const REF_K = Number(q.get('refK') ?? 1);
 const REF_S = Number(q.get('refS') ?? 0);
@@ -241,16 +242,18 @@ async function main() {
   const pairs: Pair[] = [];
   const settings = Object.fromEntries([...q].filter(([k]) => !TESTBED_KEYS.has(k) && !REPLAY_KEYS.includes(k)));
   const denParam = q.get('denoiser') ?? (mode === 'capture' ? '' : null);
-  for (const s of signals) {
+  const JOINT = mode === 'bench' && q.get('joint') === '1';
+  for (const s of JOINT ? signals.slice(0, 1) : signals) {
     const ids = (denParam ?? defaultDenoisers(s).join(',')).split(',').filter(Boolean);
     for (const key of ids) {
       // variant syntax id@key=v@key2=v2: extra settings for this pair only
       const [id, ...over] = key.split('@');
       const entry = denoiserById(id);
       if (!entry) throw new Error(`unknown denoiser "${id}" (have: ${DENOISERS.map((d) => d.id).join(', ')})`);
+      if (JOINT && !signals.every((x) => entry.signals.includes(x))) throw new Error(`joint=1: ${id} does not consume ${signals.join(' + ')}`);
       if (!entry.signals.includes(s)) { log(`skip ${id}: does not consume ${s}`); continue; }
       const own = { ...settings, ...Object.fromEntries(over.map((kv) => { const i = kv.indexOf('='); return [kv.slice(0, i), kv.slice(i + 1)]; })) };
-      const den = entry.entry.create(device, { width: W, height: H, signals: [toCaptureSignal(s)], settings: own });
+      const den = entry.entry.create(device, { width: W, height: H, signals: (JOINT ? signals : [s]).map(toCaptureSignal), settings: own });
       pairs.push({ signal: s, entry, den, frames: [], flip: [], timings: new Map(), key, frames2: [], flip2: [], framesSh: [], bandSums: [] });
     }
   }
