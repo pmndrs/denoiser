@@ -315,18 +315,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     } else {
       let dC = shDir${i}(g.n, vC, g.rough);
       let l = lumOk(shLum(cur, dC));
-      var s1 = 0.0;
-      var s2 = 0.0;
-      for (var dy = -2; dy <= 2; dy++) {
-        for (var dx = -2; dx <= 2; dx++) {
-          if (dx == 0 && dy == 0) { continue; }
-          let v = lumOk(shLum(loadCur${i}(clampPix(p + vec2i(dx, dy)), vC, g.rough), dC));
-          s1 += v;
-          s2 += v * v;
-        }
-      }
-      s1 /= 24.0;
-      var lim = s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0));
+      var lim = 0.0;
       if (useHist) {
         var m = vec2f(0.0);
         var hn = 0.0;
@@ -340,6 +329,20 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
           m /= hn;
           lim = max(lim, m.x + ${k[i]!.toFixed(6)} * sqrt(max(m.y - m.x * m.x, 0.0)));
         }
+      }
+      if (l > lim) {   // as in despikePass: no second look for a sample under the first limit
+        var s1 = 0.0;
+        var s2 = 0.0;
+        for (var dy = -2; dy <= 2; dy++) {
+          for (var dx = -2; dx <= 2; dx++) {
+            if (dx == 0 && dy == 0) { continue; }
+            let v = lumOk(shLum(loadCur${i}(clampPix(p + vec2i(dx, dy)), vC, g.rough), dC));
+            s1 += v;
+            s2 += v * v;
+          }
+        }
+        s1 /= 24.0;
+        lim = max(lim, s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0)));
       }
       lim = max(lim, l / ${DESPIKE_MAX_CUT.toFixed(1)});
       let sc = select(1.0, lim / l, l > lim);
