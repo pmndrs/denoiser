@@ -363,6 +363,30 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 // radius-1 max). Each recomputes a border (2.25x and 1.56x the strata of one iteration), which is cheap at 1/9 resolution.
 
 /**
+ * The cooperative tile fill of the fused passes: the 64 invocations of a workgroup cover tile slots `k = li, li + 64, ...`
+ * below TN (tile width TW, tile origin `origin`), and `body` runs for each slot with `k` and the clamped stratum `s` in
+ * scope. Written as straight-line copies (one per round, the last one guarded) instead of
+ * `for (var k = i32(li); k < TN; k += 64)`: the same work per invocation in the same order, but SwiftShader (the software
+ * adapter of Chrome's headless WebGPU, CI) never finishes compiling the loop around this body (the GPU process dies after about
+ * 60 s: "A valid external Instance reference no longer exists"), while the copies compile in about a second. The loop
+ * is not needed by any real GPU either: the trip count is 2-3.
+ */
+function tileFill(TN: number, TW: number, origin: string, body: string): string {
+  const rounds: string[] = [];
+  for (let k0 = 0; k0 < TN; k0 += 64) {
+    const guard = k0 + 64 <= TN ? '' : `if (k < ${TN}) `;
+    rounds.push(`  {
+    let k = i32(li) + ${k0};
+    ${guard}{
+    let s = clamp(${origin} + vec2i(k % ${TW}, k / ${TW}), vec2i(0), P0.gradDims - 1);
+    ${body}
+    }
+  }`);
+  }
+  return rounds.join('\n');
+}
+
+/**
  * One v2 a-trous iteration at stratum `s` (already clamped into the grid) as WGSL statements that leave the packed
  * result in `rg` (and `rc` with chroma). `ldG(q)` / `ldC(q)` load a packed stratum at a clamped coordinate; `st` is the
  * stride expression. The arithmetic is gradientAtrousPassV2's, expression for expression.
@@ -437,13 +461,10 @@ fn tIdx(q: vec2i, origin: vec2i) -> i32 { let l = q - origin; return l.y * ${TW}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) li: u32) {
   let origin = vec2i(wid.xy) * 8 - 2;
-  for (var k = i32(li); k < ${TN}; k += 64) {
-    let s = clamp(origin + vec2i(k % ${TW}, k / ${TW}), vec2i(0), P0.gradDims - 1);
-    ${I.map((i) => `{
+${tileFill(TN, TW, 'origin', `${I.map((i) => `{
       var rg: vec4u;${C ? ' var rc: vec4u;' : ''}${atrousIterWgsl(C, (q) => `textureLoad(inG${i}, ${q}, 0)`, (q) => `textureLoad(inC${i}, ${q}, 0)`, 's', 'It.stride')}
       tG${i}[k] = rg;${C ? ` tC${i}[k] = rc.xy;` : ''}
-    }`).join('\n    ')}
-  }
+    }`).join('\n    ')}`)}
   workgroupBarrier();
   let s = vec2i(gid.xy);
   if (!inStrata(s)) { return; }
@@ -488,13 +509,10 @@ fn tIdx(q: vec2i, origin: vec2i) -> i32 { let l = q - origin; return l.y * ${TW}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) li: u32) {
   let origin = vec2i(wid.xy) * 8 - 1;
-  for (var k = i32(li); k < ${TN}; k += 64) {
-    let s = clamp(origin + vec2i(k % ${TW}, k / ${TW}), vec2i(0), P0.gradDims - 1);
-    ${I.map((i) => `{
+${tileFill(TN, TW, 'origin', `${I.map((i) => `{
       var rg: vec4u;${C ? ' var rc: vec4u;' : ''}${atrousIterWgsl(C, (q) => `textureLoad(inG${i}, ${q}, 0)`, (q) => `textureLoad(inC${i}, ${q}, 0)`, 's', 'It.stride')}
       tG${i}[k] = rg;${C ? ` tC${i}[k] = rc.xy;` : ''}
-    }`).join('\n    ')}
-  }
+    }`).join('\n    ')}`)}
   workgroupBarrier();
   let s = vec2i(gid.xy);
   if (s.x >= P0.gradDims.x || s.y >= P0.gradDims.y) { return; }
