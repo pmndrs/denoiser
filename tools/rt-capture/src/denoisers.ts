@@ -189,7 +189,7 @@ const SVGF_SETTINGS = {
   normalSoftHistory: 'num', historyNormal: 'str', antiLagHistoryScale: 'bool', youngHistoryFeedback: 'num', fireflyClamp: 'num', fireflyClampWide: 'num', fireflyClampWideAge: 'num', jitterHistory: 'bool', jitterGuides: 'auto', jitterGuidesAntiLag: 'num', jitterGuidesAlpha: 'num', jitterGuidesNormal: 'num', jitterGuidesMotion: 'num', stabilize: 'bool', stabilizeAlpha: 'num',
   stabilizeClip: 'num', stabilizeAntiLagGain: 'num', shMaxRatio: null, shFadeRoughness: null,
   specularHistoryScale: 'num', specularHistoryCurve: 'num', lobeFraction: 'num', radiusScale: 'num', reflectionReprojection: 'str',
-  reflectionHitTest: 'bool', specularMinAlpha: 'num', specularMirrorHistory: 'num',
+  reflectionHitTest: 'bool', specularMinAlpha: 'num', specularMirrorHistory: 'num', luminanceWeightFloor: 'num',
 } satisfies Record<keyof SpecularSvgfOptions, 'num' | 'str' | 'bool' | 'auto' | null>;
 /** Every SpecularSvgfOptions key (OcclusionDenoiser's `o.<option>` check). */
 export const SVGF_OPTION_KEYS: readonly string[] = Object.keys(SVGF_SETTINGS);
