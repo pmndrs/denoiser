@@ -1,0 +1,51 @@
+diff --git a/examples/showcase/src/compare.ts b/examples/showcase/src/compare.ts
+index 31b0f57..18ea29f 100644
+--- a/examples/showcase/src/compare.ts
++++ b/examples/showcase/src/compare.ts
+@@ -470,6 +470,7 @@ async function main() {
+   Object.assign(window, {
+     __p: {
+       THREE, entries: () => entries.map((e) => e.id),
++      method: (id: MethodId) => get(id), camera: () => camera, read, // LOCAL TEST (denoiser #28)
+       load, setPose, poses: () => [...poseSel.options].map((o) => o.value),
+       /** The orbit camera as [pos, target] (scene units), and setting it (resets every method). */
+       view: () => [camera.position.toArray(), controls.target.toArray()],
+diff --git a/examples/showcase/src/compare/ours.ts b/examples/showcase/src/compare/ours.ts
+index 8f89724..92a67c2 100644
+--- a/examples/showcase/src/compare/ours.ts
++++ b/examples/showcase/src/compare/ours.ts
+@@ -122,6 +122,7 @@ export async function createOurs(id: Extract<MethodId, 'ours-raw' | 'ours-denois
+     if (params.has('dn.currentFrameStatistics')) o.currentFrameStatistics = params.get('dn.currentFrameStatistics') === '1';
+     if (params.has('dn.missDistance')) o.missDistance = Number(params.get('dn.missDistance'));
+     Object.assign(o, hitSourceDenoiserOptions(hitSourceFromQuery(params))); // W53
++    o.preserveEnergy = params.get('dn.preserveEnergy') === '1'; // LOCAL TEST (denoiser #28)
+     return o;
+   };
+   if (params.has('s.roughnessThreshold')) ssr.settings.roughnessThreshold = Number(params.get('s.roughnessThreshold'));
+@@ -422,6 +423,7 @@ export async function createOurs(id: Extract<MethodId, 'ours-raw' | 'ours-denois
+     'dn.roughnessThreshold': () => renewDenoiser(),
+     'dn.currentFrameStatistics': () => renewDenoiser(),
+     'dn.missDistance': () => renewDenoiser(),
++    'dn.preserveEnergy': () => renewDenoiser(), // LOCAL TEST
+     // W53 (D3660-D3662): the hit source / hit-distance weight, changed on the live denoiser (setOptions)
+     hitSource: () => setW53(),
+     hitMissAny: () => setW53(),
+diff --git a/examples/vite.config.ts b/examples/vite.config.ts
+index 4066d36..308b88a 100644
+--- a/examples/vite.config.ts
++++ b/examples/vite.config.ts
+@@ -93,11 +93,13 @@ export default defineConfig({
+   }, nrcSources, sharedDeps],
+   server: {
+     port: Number(process.env.REFLECTIONS_PORT ?? 5370), strictPort: true, host: '127.0.0.1',
+-    fs: { allow: [resolve(root, '..'), ...(nrcRoot ? [nrcRoot] : [])] },
++    fs: { allow: [resolve(root, '..'), 'C:/Users/denni/Documents/GitHub/pmndrs/denoiser/den-fixes/packages', ...(nrcRoot ? [nrcRoot] : [])] },
+   },
+   define: { __NRC_AVAILABLE__: JSON.stringify(!!nrcRoot), __EXAMPLES_SITE__: JSON.stringify(siteBuild) },
+   resolve: {
+     alias: [
++      { find: /^denoiser\/ffx$/, replacement: 'C:/Users/denni/Documents/GitHub/pmndrs/denoiser/den-fixes/packages/denoiser-ffx/src/index.ts' }, // LOCAL TEST (denoiser #28)
++      { find: /^@pmndrs\/denoiser-core$/, replacement: 'C:/Users/denni/Documents/GitHub/pmndrs/denoiser/den-fixes/packages/denoiser-core/src/index.ts' }, // LOCAL TEST
+       ...(hasPixi3d
+         ? [
+             { find: /^@pixi\/3d$/, replacement: resolve(pixi3dVendor, 'dist/index.mjs') },
