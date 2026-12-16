@@ -897,18 +897,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   {
     let c = textureLoad(input${i}, p, 0);
     let l = lumIn(c.rgb);
-    var s1 = 0.0;
-    var s2 = 0.0;
-    for (var dy = -2; dy <= 2; dy++) {
-      for (var dx = -2; dx <= 2; dx++) {
-        if (dx == 0 && dy == 0) { continue; }
-        let v = lumIn(textureLoad(input${i}, clampPix(p + vec2i(dx, dy)), 0).rgb);
-        s1 += v;
-        s2 += v * v;
-      }
-    }
-    s1 /= 24.0;
-    var lim = s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0));
+    var lim = 0.0;
 ${W && wide.age > 0 ? '    var age = 0.0;\n' : ''}    if (useHist) {
       var m = vec2f(0.0);
       var hn = 0.0;
@@ -923,6 +912,21 @@ ${W && wide.age > 0 ? '    var age = 0.0;\n' : ''}    if (useHist) {
         m /= hn;
         lim = max(lim, m.x + ${k[i]!.toFixed(6)} * sqrt(max(m.y - m.x * m.x, 0.0)));
       }
+    }
+    // the limit is the larger of the two estimates, so a sample under the first needs no second look (24 taps)
+    if (l > lim) {
+      var s1 = 0.0;
+      var s2 = 0.0;
+      for (var dy = -2; dy <= 2; dy++) {
+        for (var dx = -2; dx <= 2; dx++) {
+          if (dx == 0 && dy == 0) { continue; }
+          let v = lumIn(textureLoad(input${i}, clampPix(p + vec2i(dx, dy)), 0).rgb);
+          s1 += v;
+          s2 += v * v;
+        }
+      }
+      s1 /= 24.0;
+      lim = max(lim, s1 + ${k[i]!.toFixed(6)} * sqrt(max(s2 / 24.0 - s1 * s1, 0.0)));
     }
 ${W ? `    if (l > lim${wide.age > 0 ? ` && age < ${wide.age.toFixed(1)}` : ''}) {
       var w1 = 0.0;

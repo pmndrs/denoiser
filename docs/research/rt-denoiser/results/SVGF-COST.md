@@ -139,3 +139,23 @@ all under WebGPU's 16 KB default `maxComputeWorkgroupStorageSize`, so no device 
 `packages/denoiser-realtime/src/svgf.ts`: `ATROUS_TILE_MAX_STRIDE`, pipeline construction (only the à-trous variants that
 run are compiled now), the young-tile texture, `outputAliasing`; `tools/rt-capture/src/denoisers.ts`: `outputAliasing`
 setting. The SH payload passes (`svgf-sh.ts`) are unchanged; the same tiles would apply there (TASKS).
+
+## 7. Spike clamp, cheaper (2026-12-17, issue #45)
+
+The clamp's limit is the larger of two estimates: the history's and this frame's 5x5. A sample already under the first
+needs no second one, so the history is now tested first and the 24 taps are read only for samples still over it.
+
+| pass, 1080p, RTX 3060 laptop | before | after |
+|---|---|---|
+| spike clamp | 0.506 ms | 0.320 ms |
+| diffuse, all passes | 6.79 ms | 6.64 ms |
+| diffuse + specular, all passes | 10.75 ms | 10.57 ms |
+
+Mean of 3 alternating rounds of 200 frames at a steady 780 MHz (so the absolute numbers are higher than in older tables).
+
+- Output: byte-identical in the 13 sets of `replay-check.mjs`, on 512 frames of the two Sponza lamp-switch captures
+  (default, both `fireflyClampWide` settings, `jitterGuides`), and on 96 frames with the SH payload.
+- **M5: not measured.** The clamp was 0.64 ms there and diffuse + specular 4.97 ms against a target of 4. With the same
+  share saved that would be about 4.7, so this alone does not meet the target.
+- Tried and dropped: sharing the stabilize pass's 3x3 reads per 8x8 tile. Same output, slightly slower (0.88 against
+  0.87 ms).
