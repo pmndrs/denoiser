@@ -1,0 +1,319 @@
+{
+ "version": 2,
+ "kind": "rt-scorecard-calibration",
+ "session": "2026-12-15T00:07:25.765Z",
+ "manifest": "2026-12-14T23:58:55.064Z",
+ "exported": "2026-12-16T01:44:00.813Z",
+ "answers": [
+  {
+   "pair": "calm-01",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 4187,
+   "at": "2026-12-16T01:38:46.967Z"
+  },
+  {
+   "pair": "calm-02",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 2107,
+   "at": "2026-12-16T01:40:06.025Z"
+  },
+  {
+   "pair": "calm-03",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 2989,
+   "at": "2026-12-16T01:38:50.012Z"
+  },
+  {
+   "pair": "calm-04",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 48204,
+   "at": "2026-12-16T01:40:03.875Z",
+   "note": "the right one is smoother but where it messes up against the wall is way more active and broken looking. A is totally noisy though"
+  },
+  {
+   "pair": "calm-05",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 8887,
+   "at": "2026-12-16T01:38:58.954Z"
+  },
+  {
+   "pair": "calm-06",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 12944,
+   "at": "2026-12-16T01:38:33.711Z",
+   "note": "Its softer for sur but is calmer. The left has good darkness but boils"
+  },
+  {
+   "pair": "calm-07",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 1778,
+   "at": "2026-12-16T01:39:00.776Z"
+  },
+  {
+   "pair": "calm-08",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 8233,
+   "at": "2026-12-16T01:39:15.630Z"
+  },
+  {
+   "pair": "calm-09",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 8979,
+   "at": "2026-12-16T01:38:42.715Z"
+  },
+  {
+   "pair": "calm-10",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 6564,
+   "at": "2026-12-16T01:39:07.376Z"
+  },
+  {
+   "pair": "detail-01",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 24516,
+   "at": "2026-12-16T01:41:14.198Z",
+   "note": "both not great in the uderside of the tables"
+  },
+  {
+   "pair": "detail-02",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 2916,
+   "at": "2026-12-16T01:41:33.570Z"
+  },
+  {
+   "pair": "detail-03",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 4874,
+   "at": "2026-12-16T01:41:19.097Z"
+  },
+  {
+   "pair": "detail-04",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 7516,
+   "at": "2026-12-16T01:41:28.751Z"
+  },
+  {
+   "pair": "detail-05",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 1863,
+   "at": "2026-12-16T01:41:30.630Z"
+  },
+  {
+   "pair": "detail-06",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 1775,
+   "at": "2026-12-16T01:41:37.114Z"
+  },
+  {
+   "pair": "detail-07",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 4340,
+   "at": "2026-12-16T01:40:49.661Z"
+  },
+  {
+   "pair": "detail-08",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 22702,
+   "at": "2026-12-16T01:40:30.914Z"
+  },
+  {
+   "pair": "detail-09",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 2107,
+   "at": "2026-12-16T01:41:21.215Z"
+  },
+  {
+   "pair": "detail-10",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 14371,
+   "at": "2026-12-16T01:40:45.300Z"
+  },
+  {
+   "pair": "lag-01",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 956,
+   "at": "2026-12-16T01:41:51.980Z"
+  },
+  {
+   "pair": "lag-02",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 3385,
+   "at": "2026-12-16T01:41:42.468Z"
+  },
+  {
+   "pair": "lag-03",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 990,
+   "at": "2026-12-16T01:42:01.938Z"
+  },
+  {
+   "pair": "lag-04",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 4625,
+   "at": "2026-12-16T01:42:06.593Z"
+  },
+  {
+   "pair": "lag-05",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 1472,
+   "at": "2026-12-16T01:42:00.922Z"
+  },
+  {
+   "pair": "lag-06",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 1001,
+   "at": "2026-12-16T01:41:53.013Z"
+  },
+  {
+   "pair": "lag-07",
+   "metric": "lag",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 8510,
+   "at": "2026-12-16T01:41:50.993Z"
+  },
+  {
+   "pair": "lag-08",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 4672,
+   "at": "2026-12-16T01:42:11.284Z"
+  },
+  {
+   "pair": "lag-09",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 4603,
+   "at": "2026-12-16T01:42:15.917Z"
+  },
+  {
+   "pair": "lag-10",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 6399,
+   "at": "2026-12-16T01:41:59.435Z"
+  },
+  {
+   "pair": "tradeoff-01",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 2089,
+   "at": "2026-12-16T01:43:05.604Z"
+  },
+  {
+   "pair": "tradeoff-02",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 42568,
+   "at": "2026-12-16T01:43:01.202Z",
+   "note": "a is sharp but full of noise. B has less noise but the torus has a halo/glow"
+  },
+  {
+   "pair": "tradeoff-03",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 2056,
+   "at": "2026-12-16T01:43:07.695Z"
+  },
+  {
+   "pair": "tradeoff-04",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 2272,
+   "at": "2026-12-16T01:43:03.495Z"
+  },
+  {
+   "pair": "tradeoff-05",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 2300,
+   "at": "2026-12-16T01:43:57.930Z"
+  },
+  {
+   "pair": "tradeoff-06",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "tie",
+   "ms": 41851,
+   "at": "2026-12-16T01:43:49.582Z",
+   "note": "B has random high point flickering happening. maybe a clamp would fix it, A is closer to the reference which is full of noise"
+  },
+  {
+   "pair": "tradeoff-07",
+   "metric": "tradeoff",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 3458,
+   "at": "2026-12-16T01:43:55.602Z"
+  },
+  {
+   "pair": "tradeoff-08",
+   "metric": "tradeoff",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 2513,
+   "at": "2026-12-16T01:43:52.128Z"
+  }
+ ],
+ "notes": []
+}

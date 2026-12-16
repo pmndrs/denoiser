@@ -216,6 +216,9 @@ reference, measured as two seeds / sqrt 2 against the 1-spp noise (G2 and G3, 96
 specular 13 dB (SSR's own variance) below the 1-spp noise. For calm measurement use the `hold` paths with `referenceSpp=16384`
 (4x: 6 dB lower floor), where a denoiser's boil is measured against a static, near-noise-free target.
 
+Those floors, and the costs below, are from before 2026-12-16, when a reference had 1 in 16 of the samples it claimed (1 in 32 for
+specular): `docs/research/rt-denoiser/tracks/tooling.md`, "Reference passes".
+
 ## Light-change paths (G4)
 
 All five G4 paths run the same camera (`bistro-pan`; `hold-light-on`: pan frame 20, still). The references are converged per frame for that

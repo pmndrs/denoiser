@@ -138,6 +138,7 @@ ImageMagick when there is no `cwebp`), and one capture's replays per call keep e
 
 ## Unfinished
 
+- **Golden references are noisier than their label.** See "Reference passes" below: fixed in the page, captures not redone.
 - T2: lag metric on G1 without a resolver (reflection bench). `rb-run.mjs` is Mac only (Chrome path, Metal) and its scorer is
   Python; the model loads from GitHub when there is no three.js checkout, so a Windows port is possible.
 - The second pair set is answered (2026-12-07, 40 of 40). Detail: FLIP and PSNR 8 of 10, 8 of 8 decided: pass. Lag: he
@@ -171,3 +172,44 @@ pairs apart. The second set's key and answers are kept as `calibration/key-2026-
 
     node tools/scorecard/calibration/make-pairs.mjs --sources tools/scorecard/calibration/sources-golden.json \
       --work <work dir with the replays> --skip-replay --seed 11 --exclude-key tools/scorecard/calibration/key-2026-12-06.json
+
+### Answers (2026-12-16, 38 of 38)
+
+| number | definition | agree / answered | agree / decided | verdict |
+|---|---|---|---|---|
+| calm | **display error step** | 8 / 10 | 6 / 7 | pass |
+| calm | error boil (today's gate) | 7 / 10 | 7 / 7 | fail |
+| lag | **visible lag** | 10 / 10 | 7 / 7 | pass |
+| lag | common-bar lag | 8 / 10 | 7 / 7 | pass |
+| lag | excess (today's gate) | 7 / 10 | 7 / 7 | fail |
+| detail | FLIP, PSNR | 3 / 10 | 3 / 7 | fail (8 / 10 on the second set) |
+
+- **Calm and lag:** both candidates hold on pairs they were not found on. Calm passes with nothing to spare. Error boil and
+  excess pick the right side every time he picks one; they fail because they cannot call a tie. Not used by a gate yet.
+- **Detail:** 3 of the 7 misses are "can't tell" pairs, and FLIP has no tie band. The other 4: detail-03 and -08 (G2 shadow; he
+  took the grainier option, the other is smoother than the reference), detail-09 (G2 specular; he took the less noisy one,
+  with a glow), detail-04 (G4 diffuse; he took recurrent over the sharper SVGF). One frame per pair.
+- **Trade-off:** 5 of the 8 pairs are real trade-offs by the display error step: calmer 2, sharper 1, can't tell 2. Too few
+  to set a weight.
+- **His notes:** the G2 shadow reference "is full of noise" (tradeoff-06; true, next section); a glow around the torus in
+  ffx-reflections (tradeoff-02); flickering bright points in ffx-shadows (tradeoff-06); shadows-noisecap breaks up at the wall
+  (calm-04).
+
+## Reference passes (2026-12-16)
+
+The golden references had 1 in 16 of the samples they claim. The accumulators update once per three frame, and three starts a
+new frame in its animation loop, not per `render()`; the page renders 16 passes between two waits, so they counted as one.
+Specular waits every 32 passes, so by the same rule it had 1 in 32 (not measured).
+
+G2 frame 20, shadow, two seeds, effective rays from the noise between them (pixels with visibility 0.2 to 0.8):
+
+| asked for | before | after |
+|---|---|---|
+| 512, one ray per pass | 32 | 502 |
+| 2048, 2x2 stratified (the default) | 285 | 4403 |
+
+- `golden/engine.ts` now gives every pass its own frame. The noisy diffuse and shadow inputs are bit-identical to before; the
+  noisy specular is another 1 spp sample.
+- **The existing golden captures still have the old references.** Every FLIP, PSNR and lag number on G2 to G5 and all three
+  pair sets were measured against them. How far that moves a number is not measured. A grainy reference favours grainy output.
+- A real reference costs more: G2 at 512 spp takes 4 to 8 s per frame on the RTX 3060 laptop (about 0.5 s before).
