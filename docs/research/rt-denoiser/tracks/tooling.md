@@ -281,7 +281,8 @@ the Windows machine and were not run. Before this, `latest.*` held 4 scenes at 4
 | G3 | lag after the start | 6 | 7 | RELAX 0 | tie |
 | G4 | lag after light-on | 9 | 4 | RELAX 13 | tie |
 
-What the ties do not show is in the section above. The golden references still have the old sample count.
+What the ties do not show is in the section above. The golden references of that run still have the old
+sample count; the next section scores against better ones.
 
 **Cost was 3 to 5 times too high.** The old method timed one frame at a time, with a file read and a 50 ms warm-up in between,
 and the GPU clocked down in the gaps. The shadow pass read 2.2 and 6.9 ms within one page; a 2 s warm-up gave 15.8. The test
@@ -301,3 +302,25 @@ bed's bench (200 frames in a row) gives 1.53 +- 0.01 over three rounds, so `--co
   not recorded. The clock is printed with the table now; compare runs only at the same clock.
 - `mode=bench&signal=diffuse,specular&joint=1` times the joint dispatch. The bench could only time one signal at a time before.
 - The 0.6 ms shadow gate is a target for the M5 Pro. Gates can name a GPU (`"gpu"`); on any other one they are watch rows.
+
+## G3 to G5 against corrected references (2026-12-16)
+
+The references of these three captures had about 256 real samples a pixel instead of 4096. New ones with 1024 (diffuse, shadow and AO),
+rendered with the fixed code, change nothing about the result: every gate that decides still passes as a tie.
+
+| gate, diffuse | ours, old to new | native RELAX, old to new | now |
+|---|---|---|---|
+| G3 calm (display error step) | 5.25 to 4.78 | 5.18 to 4.71 | tie, 1 % behind |
+| G4 calm | 8.46 to 8.16 | 8.63 to 8.36 | tie, 2 % ahead |
+| G5 calm | 0.464 to 0.456 | 0.423 to 0.413 | tie, 9.3 % behind (the limit is 10 %) |
+| G3 lag after the start, frames | 6 to 7 | 0 to 0 | tie (the limit is 8) |
+| G4 lag after light-on, frames | 9 to 9 | 13 to 14 | tie |
+
+- The old references' noise added 2 to 9 % to everyone's calm number, ours and native alike, so the order stayed.
+- G5 calm and G3 lag sit close to the edge of their tie bands. The fourth pair set has native clips in it and will say more.
+- The package defaults are ahead of RELAX on calm in all three (3.87, 7.10, 0.392).
+- What the denoisers read is the old captures', so the native outputs still fit. The new renders repeat those inputs but for 17 pixels
+  in 12 of the 1728 files. Specular was left alone: its tracer changed since, and native would need new runs.
+- The committed scorecard is unchanged. The captures with the new references are on the Windows machine only
+  (`E:/dev/golden-refs/merged`, made by `calibration/merge-references.mjs`); score them with
+  `run.mjs --scenes G3-golden-orbit,G4-golden-pan-light-on,G5-golden-turntable --captures <that dir> --out <dir>`.

@@ -114,6 +114,9 @@ Gate metrics are paths into a row (`calm.moving.errBoil`, `detail.flip`, `lag.0.
 `calibration/capture-long.mjs` writes a golden capture longer than the path's 64 frames (`--frames=128`) for calm clips of
 4 s or more; see its header. About 8 GB per 128 frames, and 2048 spp to stay under 10 minutes on the RTX 3060 laptop.
 
+`calibration/merge-references.mjs` copies a kept capture and swaps in better references rendered later, after checking that the
+new render had the same inputs, so native outputs of the old capture can still be compared.
+
 The refresh set (#41) is built from the golden captures with `sources-golden.json`:
 
 ```sh
