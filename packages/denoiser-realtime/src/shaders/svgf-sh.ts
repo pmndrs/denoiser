@@ -25,11 +25,12 @@ export type ShResolve = 'none' | 'fused';
 
 /**
  * SH-mode fields of the 256-byte Params buffer, after the plain struct's fields (the
- * plain passes never read past `varRadius`; the three pads become SH fields here).
+ * plain struct's `lumFloor` slot and its two pads become SH fields here, and `lumFloor` moves to float index 30).
+ * `shDetailPow` (index 28) and `shX1` are read only by passes with `detail` on.
  */
 export const PARAMS_STRUCT_SH = PARAMS_STRUCT.replace(
   'varRadius: i32, lumFloor: f32, pad1: i32, pad2: i32,',
-  'varRadius: i32, shGuard: f32, shSharpen: f32, shFlags: u32,\n  shLightSharp: f32, shRhoMax: f32, shFadeR: f32, shPad: f32,',
+  'varRadius: i32, shGuard: f32, shSharpen: f32, shFlags: u32,\n  shLightSharp: f32, shRhoMax: f32, shFadeR: f32, shPad: f32,\n  shDetailPow: f32, shX1: f32, lumFloor: f32, shX3: f32,',
 );
 /** Float index of `shGuard` in the Params buffer (then shSharpen, shFlags, shLightSharp, shRhoMax, shFadeR). */
 export const P_SH_OFFSET = 21;
@@ -43,10 +44,6 @@ const headerSh = (b: Bindings) => header(b).replace(PARAMS_STRUCT, PARAMS_STRUCT
  * (guides.detailNormal), so a pixel's payload is averaged mostly with payloads sampled around similar hemispheres.
  */
 export interface ShVariant { youngN?: boolean[]; detail?: boolean[] }
-/** Params with the T5 field (shDetailPow, float index 28) after shPad; used only by passes with `detail` on. */
-const PARAMS_STRUCT_SH_X = PARAMS_STRUCT_SH.replace('shPad: f32,', 'shPad: f32,\n  shDetailPow: f32, shX1: f32, shX2: f32, shX3: f32,');
-const headerShX = (b: Bindings, x?: ShVariant) => (x?.detail?.some(Boolean)
-  ? header(b).replace(PARAMS_STRUCT, PARAMS_STRUCT_SH_X) + SH_CORE_WGSL : headerSh(b));
 /**
  * Detail-normal tap weight of signal i (centre normal ndC, tap normal ndq), applied in passes / iterations whose
  * stride is at least shX1 (`shDetailNormalStride`; the variance pass counts as stride 1).
@@ -366,7 +363,7 @@ export function variancePassSh(kinds: SignalKind[], p64 = false, x?: ShVariant):
   });
   const I = kinds.map((_, i) => i);
   const code = /* wgsl */ `
-${headerShX(b, x)}
+${headerSh(b)}
 ${p64 ? SH_PACK64_WGSL : ''}${pk ? OCT8_WGSL : ''}
 ${kinds.map((k, i) => weightsWgsl(k, i)).join('\n')}
 
@@ -497,7 +494,7 @@ export function atrousPassSh(kinds: SignalKind[], v: AtrousVariant, resolve: ShR
     }
   }`;
   const code = /* wgsl */ `
-${headerShX(b, xv)}
+${headerSh(b)}
 ${p64 ? SH_PACK64_WGSL : ''}${pk ? OCT8_WGSL : ''}
 ${v.last ? SH_RESOLVE_CORE_WGSL : ''}
 struct Iter { stride: i32, iteration: i32, pad0: i32, pad1: i32 }
