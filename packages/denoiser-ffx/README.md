@@ -37,6 +37,19 @@ changes are followed in a few frames (`'none'` is Capsaicin's history, which lag
 frames), and `changeReset` keeps the history short for 8 frames inside
 `inputs.changedRegions` (world boxes where the scene changed, or `'everything'`).
 
+For moving emitters, try `adaptiveHistory: 1` with local `changedRegions`. The
+default is zero. Inside a local box, GI-1 checks whether the current luminance
+change agrees with the previous smoothed residual relative to recent noise.
+Strong agreement lets the incoming sample take up to about 71% of the blend.
+Global events keep the original soft reset. Values between zero and one reduce
+the effect. This trades temporal stability for a faster response.
+
+For diagnostics, `historyInAlpha: true` writes the effective sample count into
+output alpha. Values at or below zero indicate no reusable history. The normal
+output uses alpha one. This option is independent of `hintInAlpha` on the input.
+The example page's `?checks=receiver-response` tests both toggles on a step
+with local and distant change boxes.
+
 See `docs/specs/temporal.md` (FidelityFX port and GI-1.0 port sections) for conventions,
 deviations from AMD's source and measured quality / cost, and
 `examples/ffx-denoiser` for the test bed (`gi1.html` for the GI-1.0 checks).

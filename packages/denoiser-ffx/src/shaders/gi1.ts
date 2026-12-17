@@ -90,7 +90,7 @@ struct Params {
   clipRadius: i32,
   // Port addition: changed regions (world boxes relative to the current eye).
   changeCount: u32,
-  _pad0: u32,
+  adaptiveHistory: f32,
   changeBoxes: array<vec4f, ${GI1_MAX_CHANGE_BOXES * 2}>,  // min, max pairs
 };
 @group(0) @binding(0) var<uniform> P: Params;
@@ -100,6 +100,7 @@ const FLAG_HINT_IN_ALPHA: u32 = 2u;
 const FLAG_REVERSED_DEPTH: u32 = 4u;
 const FLAG_NORMALS_UNORM: u32 = 8u;
 const FLAG_ALL_CHANGED: u32 = 16u;
+const FLAG_HISTORY_ALPHA: u32 = 32u;
 
 // gi_denoiser.hlsl:26
 const kGIDenoiser_MaxBlurMask: f32 = 8.0;
@@ -332,6 +333,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var color_delta = 0.0;
   var weight = 0.0;
   var changed = false;
+  var response = 0.0;
   let bufferDimensions = vec2f(P.renderSize);
   let uv = (vec2f(did) + 0.5) / bufferDimensions;
   let is_sky_pixel = dot(normal, normal) == 0.0;
@@ -403,6 +405,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         // Capsaicin's delta, on the unclipped history, so the history length still adapts.
         let lumaB = luminance(lighting.xyz / max(lighting.w, 1.0));
 
+        // Require two observations on the same side of the long mean. The
+        // previous filtered residual predates this sample, unlike the delta below.
+        if (changed && P.adaptiveHistory > 0.0 && weight > 0.0) {
+          let noise = max(max(0.05 * lumaB, 1e-4), sqrt(max(shortHistory.w, 0.0)));
+          let step = lumaA - lumaB;
+          let support = min(abs(step), 3.0 * color_delta * sign(step));
+          let threshold = 0.21;
+          response = P.adaptiveHistory * smoothstep(threshold, threshold + 0.55, support / noise);
+        }
         color_delta = mix(color_delta, lumaA - lumaB, 1.0 / 8.0); // smoothed delta
         alpha_blend = saturate(1.0 - abs(color_delta) / max(lumaB, 1e-4));
       }
@@ -449,6 +460,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     lighting = vec4f(clipToBox(lighting.xyz / count, toYCoCg(shortHistory.xyz), extent) * count, lighting.w);
   }
 
+  // Shorten after clipping, before the fresh sample is appended. A fractional
+  // prior gives the fresh estimate most of the weight on a confirmed change.
+  if (response > 0.0 && lighting.w > 0.0) {
+    let cap = 0.4;
+    lighting *= mix(1.0, min(cap / lighting.w, 1.0), response);
+  }
   if (color.w > 0.0 || lighting.w < 1.0) { // append new sample
     lighting += vec4f(color.xyz, select(-1.0, 1.0, color.w > 0.0));
   }
@@ -538,7 +555,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     lighting = vec4f((color / weight) * max(lighting.w, 1.0), lighting.w);
   }
 ${vertical ? `
-  textureStore(irradianceBuffer, did, nearestHalf4(vec4f(lighting.xyz / max(lighting.w, 1.0), 1.0)));` : ''}
+  textureStore(irradianceBuffer, did, nearestHalf4(vec4f(lighting.xyz / max(lighting.w, 1.0), select(1.0, lighting.w, (P.flags & FLAG_HISTORY_ALPHA) != 0u))));` : ''}
 
   textureStore(colorBuffer, did, nearestHalf4(lighting));
 }

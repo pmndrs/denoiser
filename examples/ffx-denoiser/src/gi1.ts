@@ -13,6 +13,7 @@
 //   &ghostNoise=0          noise amplitude on the ghosting check
 //
 // Checks (results in window.__ffx.results, one entry per check, `pass` where there is a gate):
+//   receiver-response  adaptive history shortens only for a sustained local lighting change
 //   still-constant   a noise-free constant field, still camera: unchanged (every pixel within 0.1%)
 //   moving-constant  the same while the camera pans and the box moves: unchanged, also at the
 //                    disocclusions the blur mask marks (no darkening at their edges)
@@ -33,7 +34,7 @@ import { FAR, invert, lookAt, mul, NEAR, perspective, type V3 } from './camera';
 const q = new URLSearchParams(location.search);
 const W = Number(q.get('w') ?? 640);
 const H = Number(q.get('h') ?? 360);
-const CHECKS = ['still-constant', 'moving-constant', 'still-noisy', 'blur-mask', 'reprojection', 'ghosting', 'nan-injection'] as const;
+const CHECKS = ['still-constant', 'moving-constant', 'still-noisy', 'blur-mask', 'reprojection', 'ghosting', 'nan-injection', 'receiver-response'] as const;
 type CheckName = (typeof CHECKS)[number];
 const selected = (q.get('checks') ?? 'all') === 'all' ? [...CHECKS] : (q.get('checks')!.split(',') as CheckName[]);
 const FOVY = (50 * Math.PI) / 180;
@@ -350,6 +351,35 @@ async function runCheck(device: GPUDevice, name: CheckName): Promise<Record<stri
   const base: Omit<FrameSpec, 'cam' | 'prevCam'> = { box: [0, 0.5, 0], prevBox: [0, 0.5, 0], mode: MODE.constant, noise: 0, hint: 1, flags: 0 };
 
   try {
+    if (name === 'receiver-response') {
+      const center = Math.floor(H / 2) * W + Math.floor(W / 2);
+      // A static scene goes dark. An unrelated changed region must not
+      // accelerate this pixel, and the first observation has no prior support.
+      dn.historyClamp = 'none';
+      dn.changeReset = true;
+      const trial = async (strength: number, here: boolean, debug: boolean) => {
+        dn.resetHistory();
+        dn.adaptiveHistory = strength;
+        dn.historyInAlpha = debug;
+        for (let i = 0; i < 20; i++) step({ ...base, ...still() });
+        const x = here ? 0 : 100;
+        const region = { min: [x - 20, -20, -20], max: [x + 20, 20, 20] } as const;
+        const values = [];
+        for (let i = 0; i < 3; i++) {
+          const camera = bed.render({ ...base, ...still(), flags: FLAG_ZERO_SIGNAL });
+          const out = dn.dispatch({ radiance: bed.signal, changedRegions: [region] }, guides, camera);
+          values.push({ e: (await bed.readHalf4(out))[center], count: (await bed.readHalf4(out, 3))[center] });
+        }
+        return values;
+      };
+      const slow = await trial(0, true, false);
+      const fast = await trial(1, true, true);
+      const far = await trial(1, false, true);
+      const pass = slow.every((v) => v.count === 1) && Math.abs(slow[0].e - fast[0].e) < 0.001 &&
+        fast[1].count < fast[0].count && fast[2].e < slow[2].e && far[2].e > slow[2].e && far[2].count > 4;
+      return { pass, slow, fast, far };
+    }
+
     if (name === 'still-constant') {
       let worst = { min: Infinity, max: -Infinity };
       const means: number[] = [];

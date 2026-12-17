@@ -62,6 +62,12 @@ export interface Gi1DenoiserOptions {
   changeReset?: boolean;
   /** Frames a reported change keeps its region's history short. Default 8. */
   changeFrames?: number;
+  /** During change events, accelerate sustained per-pixel lighting changes.
+   * Strength from 0 (disabled, default) to 1. Only local receiver boxes qualify. */
+  adaptiveHistory?: number;
+  /** Debug output. Write the effective retained sample count to output alpha.
+   * Counts at or below zero indicate no reusable history. Default false. */
+  historyInAlpha?: boolean;
   /**
    * The screen-probe size in pixels that sizes the reprojection's distance test
    * (Capsaicin's `g_ScreenProbesConstants.cell_size`, gi1.cpp:1839-1843:
@@ -151,6 +157,8 @@ export class Gi1Denoiser implements TemporalDenoiser<Gi1Inputs> {
       historyClipRadius: options.historyClipRadius ?? 1,
       changeReset: options.changeReset ?? true,
       changeFrames: options.changeFrames ?? 8,
+      adaptiveHistory: options.adaptiveHistory ?? 0,
+      historyInAlpha: options.historyInAlpha ?? false,
     };
     if (this.opts.timestamps && PassTimer.supported(device)) this.timer = new PassTimer(device);
     this.params = device.createBuffer({ label: 'gi1 params', size: PARAMS_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -168,6 +176,10 @@ export class Gi1Denoiser implements TemporalDenoiser<Gi1Inputs> {
   get historyClipRadius(): number { return this.opts.historyClipRadius; }
   set changeReset(value: boolean) { this.opts.changeReset = value; }
   get changeReset(): boolean { return this.opts.changeReset; }
+  set adaptiveHistory(value: number) { this.opts.adaptiveHistory = value; }
+  get adaptiveHistory(): number { return this.opts.adaptiveHistory; }
+  set historyInAlpha(value: boolean) { this.opts.historyInAlpha = value; }
+  get historyInAlpha(): boolean { return this.opts.historyInAlpha; }
   set changeFrames(value: number) { this.opts.changeFrames = value; }
   get changeFrames(): number { return this.opts.changeFrames; }
   set normalEncoding(value: 'signed' | 'unorm') { this.opts.normalEncoding = value; }
@@ -349,10 +361,12 @@ export class Gi1Denoiser implements TemporalDenoiser<Gi1Inputs> {
     f[40] = 0.5; f[41] = -0.5;
     f[42] = cellSize;
     u32[43] = (historyValid ? 1 : 0) | (this.opts.hintInAlpha ? 2 : 0) | (camera.reversedDepth ? 4 : 0)
-      | (this.opts.normalEncoding === 'unorm' ? 8 : 0) | (changes.everything ? 16 : 0);
+      | (this.opts.normalEncoding === 'unorm' ? 8 : 0) | (changes.everything ? 16 : 0) | (this.opts.historyInAlpha ? 32 : 0);
     f[44] = this.opts.historyClamp === 'neighbourhood' ? this.opts.historyClip : 0;
     new Int32Array(buf)[45] = Math.max(0, Math.round(this.opts.historyClipRadius));
     u32[46] = changes.boxes.length;
+    const strength = this.opts.adaptiveHistory;
+    f[47] = changes.boxes.length && Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 0;
     changes.boxes.forEach((box, i) => {
       // Relative to the current eye, as the shader's positions are.
       f.set([box.min[0] - eye[0], box.min[1] - eye[1], box.min[2] - eye[2], 0], 48 + i * 8);
