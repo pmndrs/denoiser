@@ -259,11 +259,33 @@ passes. The old gates stay in the report as **watch** rows and decide nothing; t
   tile) don't either: the best two, extra gradient and error off the edges, get 12 of 20. One G2 shadow pair of the third set
   (detail-08) beats all 15 and another (detail-03) beats 12; both are in the fourth set again.
 
-### Fourth set (built, not answered)
+### Fourth set (answered 2026-12-17)
 
 `sources-native.json`, 16 pairs, seed 12: package defaults against native RELAX (5 calm, 2 lag, 3 detail), today's spike clamp
 against `fireflyClampWide: 8` on the Sponza cold start (2 lag, #57), and the four detail pairs FLIP missed, shown again, to see
 whether the answers repeat. `key.json` is its key; the third set's is `key-2026-12-16.json`.
+
+All 16 answered (`answers-2026-12-17.json`).
+
+| metric | definition | agree / answered | third and fourth set |
+|---|---|---|---|
+| calm | display error step (the gate) | 3 / 5 | 11 / 15 |
+| lag | visible lag (the gate) | 3 / 4 | 13 / 14 |
+| detail | FLIP | 2 / 7 | 5 / 17 |
+
+- **Calm:** both misses (calm-01 on G3, calm-05 on G5) are pairs the metric calls a tie, 3 to 4 % apart. He saw a difference and
+  took RELAX both times; a narrower band would have picked ours. So a calm tie against native does not mean "as good as
+  native", and on these two it means slightly worse. Where the metric does pick a side, he agrees (3 of 3).
+- **Ours against native RELAX:** calm 3 to 2 for ours (G4 twice, G3 once), detail 2 to 1 (G3 and G4 ours, G5 RELAX), lag level
+  twice. G5, the turntable, goes to RELAX on both calm and detail. His note on lag-02: ours looks better, both settle in the same time.
+- **`fireflyClampWide: 8` against today, G3 from a cold start:** "can't tell" on both pairs.
+- **FLIP** stays a watch row. Three of the four repeated pairs got the same answer again, so those misses are the metric's, not
+  chance. The fourth (G4, recurrent against SVGF) flipped to SVGF, FLIP's pick.
+- **The old references are not the reason.** He noted that some references are noisy and dark. The G3, G4 and G5 pairs were scored again
+  on the corrected references (next to the old ones): no verdict changes, calm or detail. G2 was not rescored, it has no corrected
+  reference.
+- His note on detail-04 (the repeated G2 shadow pair): the one he did not take is closer to the reference, the one he took is more
+  useful, though it probably flickers in motion. One still frame cannot show that.
 
 ## Full scorecard and steady-load cost (2026-12-16)
 
