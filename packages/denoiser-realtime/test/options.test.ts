@@ -53,7 +53,7 @@ test('svgf: an unknown filter throws', () => {
 
 test('per-signal defaults: firefly clamp', () => {
   const d = resolveOptions();
-  assert.equal(clampOf('diffuse', d), 16);
+  assert.equal(clampOf('diffuse', d), 64);
   assert.equal(clampOf('specular', d), 0);
   assert.equal(clampOf('diffuse', resolveOptions({ payload: 'sh' })), 0);
   assert.equal(clampOf('diffuse', resolveOptions({ fireflyClamp: 0 })), 0);

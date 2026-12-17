@@ -140,11 +140,12 @@ pass through unfiltered; 0.001 matches three's GGX sampler, which never traces a
 surfaces rougher than that. `specularMirrorHistory` [1 = off] keeps at least this many frames (e.g. 8) where camera
 motion would cut the history shorter, and clips that extra history to the current frame's 3×3 so slid reflections and
 screen-space hit / miss flips don't linger.
-Spike clamp: `fireflyClamp` [16 for diffuse; off (0) for specular, the SH payload and `OcclusionDenoiser`]: an input
+Spike clamp: `fireflyClamp` [64 for diffuse; off (0) for specular, the SH payload and `OcclusionDenoiser`]: an input
 sample more than this many standard deviations above what its spot normally sees is scaled down before anything reads
 it. Without it one rare bright path at 1 spp flashes a whole surface for a frame or two. It removes a little light where
-a scene is lit by rare bright samples (about 15 % on a Sponza lit by 64 small lamps, 1 to 2 % elsewhere); raise it or set
-0 if that matters more than the flashes. One pass and one texture per clamped signal, about +0.3 ms at 1080p.
+a scene is lit by rare bright samples (at the old default 16: about 15 % on a Sponza lit by 64 small lamps, 1 to 2 %
+elsewhere; 64 keeps nearly all of it with no extra flashes, for a little more still-camera flicker); lower it (16) for
+calmer frames, or set 0 if the light matters more than the flashes. One pass and one texture per clamped signal, about +0.3 ms at 1080p.
 Leave it off for specular: it removes 35 to 50 % of the specular light. It works with the SH payload, where it is off by
 default because its gain is not measured yet. Occlusion does not need it.
 Jittered input: `jitterGuides` ['auto' for diffuse; off for specular, the SH payload and `OcclusionDenoiser`]. If the frames are traced with a per-frame camera jitter (for a temporal
