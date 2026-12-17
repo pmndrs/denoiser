@@ -454,7 +454,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // would widen the box on every gradient, a contact shadow's edge, and keep the trail.)
     let temporalSigma = sqrt(max(shortHistory.w, 0.0));
     let mature = lighting.w >= SHORT_HISTORY_SAMPLES;
-    let sigma = select(max(spatialSigma(did), vec3f(temporalSigma)), vec3f(temporalSigma / sqrt(SHORT_HISTORY_SAMPLES)), mature);
+    var sigma = vec3f(temporalSigma / sqrt(SHORT_HISTORY_SAMPLES));
+    if (!mature) {
+      sigma = max(spatialSigma(did), vec3f(temporalSigma));
+    }
     let extent = P.clipGamma * sigma;
     let count = max(lighting.w, 1.0);
     lighting = vec4f(clipToBox(lighting.xyz / count, toYCoCg(shortHistory.xyz), extent) * count, lighting.w);
