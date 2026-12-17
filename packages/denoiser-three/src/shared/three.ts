@@ -31,6 +31,20 @@ export function getGPUTexture(renderer: WebGPURenderer, texture: Texture): GPUTe
 }
 
 /**
+ * Sub-pixel jitter of a frame in render pixels (y down, as `camera.setViewOffset` takes it), from the projection it was
+ * rendered with and the one without the jitter. An offset of more than 1.5 pixels is not a jitter (tiled rendering): [0, 0].
+ */
+export function jitterFromProjection(jittered: Matrix4, plain: Matrix4, width: number, height: number): [number, number] {
+  const a = jittered.elements, b = plain.elements;
+  const ortho = b[15] === 1;
+  const x = ortho ? (b[12] - a[12]) * width / 2 : (a[8] - b[8]) * width / 2;
+  const y = ortho ? (a[13] - b[13]) * height / 2 : (b[9] - a[9]) * height / 2;
+  // below 1e-4 px it is rounding of the two matrices
+  if (!(Math.hypot(x, y) > 1e-4) || Math.max(Math.abs(x), Math.abs(y)) > 1.5) return [0, 0];
+  return [x, y];
+}
+
+/**
  * Builds the `FrameCamera` a TemporalDenoiser needs from a three camera, keeping
  * the previous frame's matrices. Call `update()` once per frame, after the
  * camera has moved and before dispatch. `reset()` on camera cuts (the denoiser's

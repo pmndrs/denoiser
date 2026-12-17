@@ -300,10 +300,14 @@ export interface TemporalVariant {
    * (GUIDE_SPREAD_WGSL, js in 0..1) the history is fetched without the plane / normal test, the anti-lag lambda is scaled
    * by 1 - js and the blend floors alpha / momentsAlpha by 1 - (1 - alphaScale) js. js fades to 0 between motion / 3 and
    * `motion` pixels of image motion per frame. Elsewhere the text is today's. far > 0 (option `jitterGuidesAntiLag`):
-   * lambda is scaled down only as far as the ring `far` strata away allows (antilagFarWgsl).
+   * lambda is scaled down only as far as the ring `far` strata away allows (antilagFarWgsl). on: which signals it applies
+   * to (default all); the others keep the tested footprint, so their output is the one without the option.
    */
-  guides?: { alphaScale: number; motion: number; far?: number };
+  guides?: GuidesVariant;
 }
+
+/** Option `jitterGuides` in the temporal and stabilize passes. */
+export interface GuidesVariant { alphaScale: number; motion: number; far?: number; on?: boolean[] }
 
 /** `jitterHistory`: needs F, geoCur, geoPrev. */
 const JITTER_TAP_WGSL = /* wgsl */ `
@@ -515,7 +519,10 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
   const RP = (tol: string) => (geoN ? `reprojectG(p, g, gnC, P0.planeTol, ${tol})` : `reproject(p, g, P0.planeTol, ${tol})`);
   const TV = (q: string, tol: string) => (geoN ? `tapValidG(${q}, gnC, r.expPrev, P0.planeTol, ${tol})` : `tapValid(${q}, g, r.expPrev, P0.planeTol, ${tol})`);
   // jitterGuides: blend floor and anti-lag lambda scaled where the guides disagree (empty text when off)
-  const GA = tv.guides ? ` * (1.0 - ${(1 - tv.guides.alphaScale).toFixed(6)} * js)` : '';
+  const gOn = (i: number) => !!tv.guides && (tv.guides.on?.[i] ?? true);
+  const GA = (i: number) => (gOn(i) ? ` * (1.0 - ${(1 - tv.guides!.alphaScale).toFixed(6)} * js)` : '');
+  // on for some signals only: `r` stays the tested footprint and the guided signals read their own (rG, sG)
+  const gMixed = !!tv.guides && !kinds.every((_, i) => gOn(i));
   const softN = (i: number) => (soft ? `
         if (sAgree <= 1.0) { n = min(n, 1.0 + ${((soft.frames[i] ?? 1) - 1).toFixed(6)} * sAgree); }   // normalTest 'soft'` : '');
   // track R F2 (specularMinAlpha / specularMirrorHistory): per specular signal, compiled in only when set
@@ -739,10 +746,10 @@ export function temporalPass(kinds: SignalKind[], tv: TemporalVariant = {}): Pas
         mHist /= sumW;
         ${mH(i) > 1 ? `let capR = historyCap${i}(g, r.world, r.expPrev);
         n = min(nPrev + 1.0, max(capR, ${mH(i).toFixed(6)}));   // specularMirrorHistory` : `n = min(nPrev + 1.0, historyCap${i}(g, r.world, r.expPrev));`}${softN(i)}${mClip(i)}
-        var a = max(${P}.alpha${GA}, 1.0 / n);
-        var am = max(${P}.momentsAlpha${GA}, 1.0 / n);
+        var a = max(${P}.alpha${GA(i)}, 1.0 / n);
+        var am = max(${P}.momentsAlpha${GA(i)}, 1.0 / n);
         if ((${P}.flags & P_ANTILAG) != 0u) {
-          ${tv.guides ? 'var' : 'let'} lam = antilagLambda${i}(p);${guideLambdaWgsl(i, tv.guides)}
+          ${gOn(i) ? 'var' : 'let'} lam = antilagLambda${i}(p);${guideLambdaWgsl(i, gOn(i) ? tv.guides : undefined)}
           a = mix(a, 1.0, lam);
           am = mix(am, 1.0, lam);
           // A-SVGF code: n = 1/alpha. Compounded every frame, a persistent lambda settles at
@@ -764,7 +771,7 @@ ${FRAME_WGSL}
 ${PARAMS_STRUCT}
 ${b.wgsl}
 ${REPROJECT_WGSL}${rel ? REL_NORMAL_WGSL : ''}${geoN ? GEO_NORMAL_PACK_WGSL + GEO_NORMAL_REPROJECT_WGSL : ''}${tv.jitter ? JITTER_TAP_WGSL : ''}
-${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (tv.guides?.far ? antilagFarWgsl(i, tv.guides.far) : '') + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
+${kinds.map((k, i) => capWgsl(k, i, mA(i)) + antilagWgsl(i) + (gOn(i) && tv.guides!.far ? antilagFarWgsl(i, tv.guides!.far) : '') + (mH(i) > 1 ? mirrorClipWgsl(i) : '')).join('\n')}${anyVirt ? '\n' + VIRTUAL_WGSL + kinds.map((_, i) => (rv(i) ? virtualUvWgsl(i, refl(i) !== 'surface') : '')).join('\n') : ''}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
@@ -782,7 +789,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var fbMask = 0u;
   var fb0 = vec2i(0);${tv.guides ? `
   var js = 0.0;   // jitterGuides: guide spread of this pixel` : ''}${soft ? `
-  var sAgree = 2.0;   // normalTest 'soft': normal agreement of a soft-accepted footprint (2: not soft)` : ''}
+  var sAgree = 2.0;   // normalTest 'soft': normal agreement of a soft-accepted footprint (2: not soft)` : ''}${gMixed ? `
+  var rG: Reproj;     // jitterGuides: the guided signals' footprint${soft ? `
+  var sG = 2.0;` : ''}` : ''}
   if (!reset) {${geoN ? `
     let gnC = unpackGN(textureLoad(gnCur, p, 0).x);   // historyNormal 'geometric'` : ''}
     r = ${RP('P0.normalTol')};${rel ? `
@@ -805,8 +814,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     // jitterGuides: several surfaces inside this pixel's neighbourhood: the test cannot tell a jitter switch from a
     // disocclusion here, so the footprint is taken as it is (a blend of those surfaces, as the pixel area holds)
     // (faded out as the image moves: a moving silhouette's disocclusion looks the same and would bleed)
-    js = textureLoad(spreadTex, p, 0).r * (1.0 - smoothstep(${(tv.guides.motion / 3).toFixed(6)}, ${tv.guides.motion.toFixed(6)}, length((uvOf(p) - r.prevUV) * F.dims)));
-    if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }` : ''}${fallback === '3x3' ? `
+    js = textureLoad(spreadTex, p, 0).r * (1.0 - smoothstep(${(tv.guides.motion / 3).toFixed(6)}, ${tv.guides.motion.toFixed(6)}, length((uvOf(p) - r.prevUV) * F.dims)));${gMixed ? `
+    let untested = !r.allValid && js > 0.5;` : `
+    if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }`}` : ''}${fallback === '3x3' ? `
     if (r.sumW <= 0.01) {
       // SVGF sec. 4.1: 3x3 fallback (thin geometry), equal weights.
       fb0 = vec2i(floor(r.prevUV * F.dims));
@@ -833,9 +843,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         r = rs;
         sAgree = sa / rs.sumW;
       }
-    }` : ''}
+    }` : ''}${gMixed ? `
+    rG = r;${soft ? `
+    sG = sAgree;` : ''}
+    if (untested) { rG = reproject(p, g, 1e6, -2.0);${soft ? ' sG = 2.0;' : ''} }` : ''}
   }
-${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : perSignal(i))).join('\n')}
+${kinds.map((_, i) => (rv(i) ? perSignalVirt(i, refl(i), hitT(i)) : gMixed && gOn(i) ? `  {
+  let r = rG;${soft ? `
+  let sAgree = sG;` : ''}${perSignal(i)}
+  }` : perSignal(i))).join('\n')}
 }
 `;
   return { code, entries: b.entries };
@@ -987,7 +1003,7 @@ export interface StabilizeVariant {
   /** Per signal: stabilize this one (default all). A signal that is off gets no bindings and no code in the pass. */
   on?: boolean[];
   /** Option `jitterGuides`: as in the temporal pass (TemporalVariant.guides): untested footprint, lambda and blend floor scaled, where the guides disagree. */
-  guides?: { alphaScale: number; motion: number; far?: number };
+  guides?: GuidesVariant;
 }
 
 /**
@@ -1014,11 +1030,13 @@ export function stabilizePass(kinds: SignalKind[], sv: StabilizeVariant): PassDe
     b.add(`dst${i}`, 'texture_storage_2d<rgba16float, write>', 'rgba16float');
   });
   const I = kinds.map((_, i) => i).filter(on);
+  const gOn = (i: number) => !!sv.guides && (sv.guides.on?.[i] ?? true);
+  const gMixed = !!sv.guides && !I.every(gOn);
   const k6 = (x: number) => x.toFixed(6);
   const code = /* wgsl */ `
 ${header(b)}
 ${REPROJECT_WGSL}
-${I.map((i) => antilagWgsl(i) + (sv.guides?.far ? antilagFarWgsl(i, sv.guides.far) : '')).join('\n')}
+${I.map((i) => antilagWgsl(i) + (gOn(i) && sv.guides!.far ? antilagFarWgsl(i, sv.guides!.far) : '')).join('\n')}
 fn toYCoCg(c: vec3f) -> vec3f { return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
 fn fromYCoCg(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 @compute @workgroup_size(8, 8)
@@ -1033,9 +1051,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   ${sv.guides ? `var r = reproject(p, g, P0.planeTol, P0.normalTol);
   let js = textureLoad(spreadTex, p, 0).r * (1.0 - smoothstep(${k6(sv.guides.motion / 3)}, ${k6(sv.guides.motion)}, length((uvOf(p) - r.prevUV) * F.dims)));
-  if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }` : 'let r = reproject(p, g, P0.planeTol, P0.normalTol);'}
+  ${gMixed ? `let rT = r;
+  ` : ''}if (!r.allValid && js > 0.5) { r = reproject(p, g, 1e6, -2.0); }` : 'let r = reproject(p, g, P0.planeTol, P0.normalTol);'}
   ${I.map((i) => /* wgsl */ `
-  {
+  {${gMixed && !gOn(i) ? `
+    let r = rT;` : ''}
     var m1 = vec3f(0.0);
     var m2 = vec3f(0.0);
     for (var dy = -1; dy <= 1; dy++) {
@@ -1067,9 +1087,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       let s = max(max(abs(d.x) / ext.x, abs(d.y) / ext.y), abs(d.z) / ext.z);
       let hc = fromYCoCg(select(yh, m1 + d / s, s > 1.0));
       n = min(hn + 1.0, ${k6(sv.maxHistory[i])});
-      var a = max(${k6(sv.alpha[i])}${sv.guides ? ` * (1.0 - ${k6(1 - sv.guides.alphaScale)} * js)` : ''}, 1.0 / n);
+      var a = max(${k6(sv.alpha[i])}${gOn(i) ? ` * (1.0 - ${k6(1 - sv.guides!.alphaScale)} * js)` : ''}, 1.0 / n);
       if ((P${i}.flags & P_ANTILAG) != 0u) {
-        ${sv.guides ? 'var' : 'let'} lam = ${(sv.lambdaGain?.[i] ?? 1) !== 1 ? `min(1.0, ${k6(sv.lambdaGain![i])} * antilagLambda${i}(p))` : `antilagLambda${i}(p)`};${guideLambdaWgsl(i, sv.guides)}
+        ${gOn(i) ? 'var' : 'let'} lam = ${(sv.lambdaGain?.[i] ?? 1) !== 1 ? `min(1.0, ${k6(sv.lambdaGain![i])} * antilagLambda${i}(p))` : `antilagLambda${i}(p)`};${guideLambdaWgsl(i, gOn(i) ? sv.guides : undefined)}
         a = mix(a, 1.0, lam);
         n = min(n, 1.0 / a);
       }

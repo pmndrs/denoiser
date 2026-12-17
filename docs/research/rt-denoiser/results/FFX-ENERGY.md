@@ -2,7 +2,7 @@
 
 2026-12-09. `FfxReflectionDenoiser` comes out darker than its input on glossy surfaces that see small bright things.
 pmndrs/reflections measured 26 to 46 % on a car scene. This reproduces it on captures, finds the two steps that cause
-it, and adds an option that turns them off: **`preserveEnergy`** (default false, FFX as is).
+it, and adds an option that turns them off: **`preserveEnergy`** (on by default since 2026-12-17; `false` = FFX as is).
 
 ## What loses the light
 
@@ -99,7 +99,21 @@ machine's paths in it).
 - GPU time not measured. The option removes work and adds two uniform tests, so no cost is expected.
 - With the option on, FFX is still far from ours on the mirror itself (error 0.15 against 0.03 at roughness 0.02):
   FFX prefilters a roughness-0.02 surface, which blurs a sharp reflection. That is a separate matter from the light.
-- The default is unchanged. Whether `preserveEnergy` should be the default is open: it makes the output differ from
-  FFX's, which this port otherwise keeps.
+- **On by default since 2026-12-17.** Dennis compared both on the moving mirror and on the car: off is much darker and the
+  light in the reflection almost vanishes. Still visible with it on: ghosting behind the moving light, and sparkles.
+- **The ghosting and sparkles follow FFX's history setting, `temporalStabilityFactor`** (0.7, the FidelityFX sample's value).
+  Both were there before and are stronger with the option on, because more of the light is kept. 0.3 halves the trail and
+  takes a quarter off the sparkles, with about the same light. Frames 8 on, as a share of the reference's light:
+
+  | capture | setting | light where the reference has less | light missing | pixels jumping by > 0.25 per frame |
+  |---|---|---|---|---|
+  | `rm540-cam-plane-r10` | option off | 0.006 | 0.181 | 270 |
+  | | on, 0.7 (default) | 0.030 | 0.086 | 544 |
+  | | on, 0.3 | 0.015 | 0.083 | 398 |
+  | `hold540-plane-r20` | option off | 0.002 | 0.187 | 128 |
+  | | on, 0.7 (default) | 0.012 | 0.072 | 199 |
+  | | on, 0.3 | 0.007 | 0.078 | 149 |
+
+  Two clips of one small bright light, not looked at by eye. The default stays 0.7.
 
 Per-capture tables: `data/c28/`.
