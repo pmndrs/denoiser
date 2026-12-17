@@ -1,0 +1,141 @@
+{
+ "version": 2,
+ "kind": "rt-scorecard-calibration",
+ "session": "2026-12-17T02:15:22.356Z",
+ "manifest": "2026-12-16T04:17:39.219Z",
+ "exported": "2026-12-17T02:19:13.608Z",
+ "answers": [
+  {
+   "pair": "calm-01",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 7641,
+   "at": "2026-12-17T02:15:41.677Z"
+  },
+  {
+   "pair": "calm-02",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 6345,
+   "at": "2026-12-17T02:15:48.058Z"
+  },
+  {
+   "pair": "calm-03",
+   "metric": "calm",
+   "leftIs": "b",
+   "pick": "right",
+   "ms": 6303,
+   "at": "2026-12-17T02:16:01.591Z"
+  },
+  {
+   "pair": "calm-04",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 7136,
+   "at": "2026-12-17T02:15:55.232Z"
+  },
+  {
+   "pair": "calm-05",
+   "metric": "calm",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 5922,
+   "at": "2026-12-17T02:16:07.571Z"
+  },
+  {
+   "pair": "detail-01",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 5918,
+   "at": "2026-12-17T02:17:18.429Z"
+  },
+  {
+   "pair": "detail-02",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 2834,
+   "at": "2026-12-17T02:16:27.961Z"
+  },
+  {
+   "pair": "detail-03",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 12351,
+   "at": "2026-12-17T02:16:22.817Z"
+  },
+  {
+   "pair": "detail-04",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "right",
+   "ms": 47953,
+   "at": "2026-12-17T02:18:06.425Z",
+   "note": "B is closer to the reference but A is more useful although I know in motion it likely flickers badly If I recall correctly"
+  },
+  {
+   "pair": "detail-05",
+   "metric": "detail",
+   "leftIs": "b",
+   "pick": "left",
+   "ms": 1759,
+   "at": "2026-12-17T02:18:20.752Z",
+   "note": "So the reference is full of noise and darkness. some of the earlier ones had bad refs too . A matches but B is a bit smoother better looking."
+  },
+  {
+   "pair": "detail-06",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 6585,
+   "at": "2026-12-17T02:18:13.049Z"
+  },
+  {
+   "pair": "detail-07",
+   "metric": "detail",
+   "leftIs": "a",
+   "pick": "left",
+   "ms": 2278,
+   "at": "2026-12-17T02:16:25.117Z"
+  },
+  {
+   "pair": "lag-01",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 11720,
+   "at": "2026-12-17T02:18:45.567Z"
+  },
+  {
+   "pair": "lag-02",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 19386,
+   "at": "2026-12-17T02:19:04.993Z",
+   "note": "B looks better but they both settle in the same time"
+  },
+  {
+   "pair": "lag-03",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 3622,
+   "at": "2026-12-17T02:19:08.641Z"
+  },
+  {
+   "pair": "lag-04",
+   "metric": "lag",
+   "leftIs": "b",
+   "pick": "tie",
+   "ms": 1837,
+   "at": "2026-12-17T02:19:10.490Z"
+  }
+ ],
+ "notes": []
+}
