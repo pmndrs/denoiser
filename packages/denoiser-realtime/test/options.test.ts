@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { clampOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
+import { clampOf, jitterGuidesOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
 import { resolveShadowOptions } from '../src/shadow';
 import { atrousPassSh, despikePassSh, temporalPassSh, variancePassSh } from '../src/shaders/svgf-sh';
 import { atrousPass, despikePass, stabilizePass, temporalPass, variancePass } from '../src/shaders/svgf';
@@ -95,6 +95,25 @@ test('jitterGuides: off leaves the passes alone, the anti-lag ring is compiled i
   assert.ok(stabilizePass(['diffuse'], { ...sv, guides: { ...g, far: 2 } }).code.includes('antilagFar0(p)'));
   assert.equal(resolveOptions({ jitterGuides: 'auto' }).jitterGuides, 'auto');
   assert.equal(resolveOptions({ jitterGuidesAntiLag: 3.4 }).jitterGuidesAntiLag, 3);
+});
+
+test("jitterGuides: by default 'auto' for diffuse only; a given value applies to every signal", () => {
+  const d = resolveOptions();
+  assert.equal(jitterGuidesOf('diffuse', d), 'auto');
+  assert.equal(jitterGuidesOf('specular', d), false);
+  assert.equal(jitterGuidesOf('diffuse', resolveOptions({ payload: 'sh' })), false);
+  assert.equal(jitterGuidesOf('diffuse', resolveOptions({ jitterGuides: false })), false);
+  assert.equal(jitterGuidesOf('specular', resolveOptions({ jitterGuides: 'auto' })), 'auto');
+});
+
+test('jitterGuides on one signal of two: the other one keeps the tested footprint', () => {
+  const g = { alphaScale: 0.3, motion: 1, far: 2 };
+  const all = temporalPass(['diffuse', 'specular'], { guides: g, normalTest: 'soft' }).code;
+  const one = temporalPass(['diffuse', 'specular'], { guides: { ...g, on: [true, false] }, normalTest: 'soft' }).code;
+  assert.ok(!/\brG\b/.test(all) && all.includes('antilagFar1'));
+  assert.equal(one.split('let r = rG;').length, 2);
+  assert.ok(one.includes('antilagFar0') && !one.includes('antilagFar1'));
+  assert.equal(temporalPass(['diffuse'], { guides: { ...g, on: [true] } }).code, temporalPass(['diffuse'], { guides: g }).code);
 });
 
 test('per-signal defaults: robust anti-lag', () => {

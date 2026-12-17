@@ -22,6 +22,7 @@ import {
   atrousPass, P_ANTILAG, P_CATMULL, P_GRADIENT_INPUT, P_KERNEL_BOX3, P_REMODULATE, P_VAR_OF_MEAN,
   PARAMS_SIZE, despikePass, guideSpreadPass, stabilizePass, temporalPass, variancePass, geoNormalPackPass, type HistoryFallback, type NormalTest, type ReflectionReprojection, type SignalKind,
 } from './shaders/svgf';
+import type { GuidesVariant } from './shaders/svgf';
 
 /** SVGF / A-SVGF settings shared by every signal. All optional. */
 export interface SvgfOptions {
@@ -280,10 +281,11 @@ export interface SvgfOptions {
    * Second look for `fireflyClamp` (issues #57 and #54, our design): a sample over the limit is also compared with the
    * pixels up to this far away before it is cut. Where light arrives in rare bright samples the 5x5 is often all dark and
    * real light is taken for a spike: those places start dark and brighten over about 40 frames. Only samples about to be
-   * cut pay for it. Payload 'radiance' only. Try 8. 0 = off. Default 0.
+   * cut pay for it. Payload 'radiance' only. 0 = off. Default 8 (since 2026-12-17, issue #69; was 0).
    */
   fireflyClampWide?: number;
-  /** `fireflyClampWide` applies only where the history is shorter than this many frames. 0 = at any age. Default 16. */
+  /** `fireflyClampWide` applies only where the history is shorter than this many frames. 0 = at any age, so lights that
+   * come on later are not cut either. Default 0 (since 2026-12-17, issue #69; was 16). */
   fireflyClampWideAge?: number;
   /**
    * For input traced with a per-frame camera jitter (issue #51, our design; results/JITTER-NATIVE-BENCH.md). Where the
@@ -296,7 +298,10 @@ export interface SvgfOptions {
    * `jitterGuidesMotion` pixels per frame), and a slow lighting change arrives later on detailed geometry (a fast one
    * does not: `jitterGuidesAntiLag`). 'auto' (issue #58): on in a frame whose `camera.jitter`, or the one before it, is
    * not zero; on other frames no extra pass runs and the output is the one `false` gives, byte for byte. Measured in
-   * results/JITTER-NATIVE-BENCH.md, "jitterGuides: what a default needs". Payload 'radiance' only. Default false.
+   * results/JITTER-NATIVE-BENCH.md, "jitterGuides: what a default needs". Payload 'radiance' only. Default (since
+   * 2026-12-17, Dennis, issue #69; was false): 'auto' for diffuse, off for specular, the SH payload and OcclusionDenoiser
+   * (jitterGuidesOf). On specular it makes flashes more frequent; AO / SO are not measured. A value given here applies to
+   * every signal.
    */
   jitterGuides?: boolean | 'auto';
   /**
@@ -400,7 +405,9 @@ export interface SpecularSvgfOptions extends SvgfOptions, SpecularShOptions {
   specularMirrorHistory?: number;
 }
 
-export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve' | 'stabilize' | 'antiLagRobust'> & {
+export type ResolvedOptions = Omit<Required<Omit<SpecularSvgfOptions, 'filter'>>, 'resolve' | 'stabilize' | 'antiLagRobust' | 'jitterGuides'> & {
+  /** 'signal' = the signal's default (jitterGuidesOf). */
+  jitterGuides: boolean | 'auto' | 'signal';
   /** 'auto' = the signal's default (shResolveOf). */
   resolve: 'none' | 'fused' | 'auto';
   /** 'auto' = the signal's default (stabilizeOf). */
@@ -489,10 +496,10 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
     antiLagHistoryScale: o.antiLagHistoryScale ?? false,
     youngHistoryFeedback: Math.max(0, o.youngHistoryFeedback ?? 0),
     fireflyClamp: o.fireflyClamp ?? -1,   // -1 = per signal (clampOf)
-    fireflyClampWide: Math.min(16, Math.max(0, Math.round(o.fireflyClampWide ?? 0))),
-    fireflyClampWideAge: Math.max(0, o.fireflyClampWideAge ?? 16),
+    fireflyClampWide: Math.min(16, Math.max(0, Math.round(o.fireflyClampWide ?? 8))),
+    fireflyClampWideAge: Math.max(0, o.fireflyClampWideAge ?? 0),
     jitterHistory: o.jitterHistory ?? false,
-    jitterGuides: o.jitterGuides ?? false,
+    jitterGuides: o.jitterGuides ?? 'signal',   // per signal (jitterGuidesOf)
     jitterGuidesAlpha: Math.min(1, Math.max(0.01, o.jitterGuidesAlpha ?? 0.3)),
     jitterGuidesNormal: Math.max(0, o.jitterGuidesNormal ?? 32),
     jitterGuidesMotion: Math.max(0.01, o.jitterGuidesMotion ?? 1),
@@ -547,9 +554,14 @@ export function stabilizeOf(kind: SignalKind, o: ResolvedOptions): boolean {
   return o.stabilize === 'auto' ? kind === 'diffuse' && o.payload === 'radiance' && !o.remodulate : o.stabilize;
 }
 
-/** jitterGuides: the variant of the temporal and stabilize passes (TemporalVariant.guides). */
-function guidesOf(o: ResolvedOptions): { alphaScale: number; motion: number; far?: number } {
-  return { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion, ...(o.jitterGuidesAntiLag > 0 && o.antiLag !== 'off' ? { far: o.jitterGuidesAntiLag } : {}) };
+/** Effective `jitterGuides` of a signal: the option, else 'auto' for diffuse with payload 'radiance', off for the rest. */
+export function jitterGuidesOf(kind: SignalKind, o: ResolvedOptions): boolean | 'auto' {
+  return o.jitterGuides !== 'signal' ? o.jitterGuides : kind === 'diffuse' && o.payload === 'radiance' ? 'auto' : false;
+}
+
+/** jitterGuides: the variant of the temporal and stabilize passes; on: the signals it applies to. */
+function guidesOf(o: ResolvedOptions, on: boolean[]): GuidesVariant {
+  return { alphaScale: o.jitterGuidesAlpha, motion: o.jitterGuidesMotion, ...(on.every(Boolean) ? {} : { on }), ...(o.jitterGuidesAntiLag > 0 && o.antiLag !== 'off' ? { far: o.jitterGuidesAntiLag } : {}) };
 }
 
 /** Effective SH resolve of a signal: the option, else 'none' for diffuse and 'fused' for specular (SPEC M7-11). */
@@ -665,6 +677,8 @@ export class SvgfPipeline {
   private gradVariant?: GradientVariant;
   /** historyNormal 'geometric': packed geometric normals, ping-pong (current = gn[cur]) */
   private gn: GPUTexture[] = [];
+  /** jitterGuides in effect: the value of the signals that use it, false when none does */
+  private guided: boolean | 'auto' = false;
   /** jitterGuides: this frame's guide spread (guideSpreadPass) */
   private spread?: GPUTexture;
   /** D4: the anti-lag reconstruction's iterations 0 + 1 run as one pass ('gatrous2') */
@@ -683,6 +697,8 @@ export class SvgfPipeline {
     this.opts = signals[0].opts;
     const o = this.opts;
     const kinds = signals.map((s) => s.kind);
+    const jgOn = signals.map((s) => !!jitterGuidesOf(s.kind, s.opts));
+    this.guided = signals.map((s) => jitterGuidesOf(s.kind, s.opts)).find(Boolean) ?? false;
     for (let i = 0; i < Math.max(o.atrousIterations, GRADIENT_ITERATIONS); i++) {
       const b = d.createBuffer({ label: `${label} iter ${i}`, size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       d.queue.writeBuffer(b, 0, new Int32Array([1 << i, i, 0, 0]));
@@ -715,7 +731,7 @@ export class SvgfPipeline {
       if (o.historyFallback !== '3x3' || o.normalTest !== 'center') throw new Error(`${label}: historyFallback / normalTest need payload 'radiance'`);
       if (o.historyNormal !== 'normal' || signals.some((s) => s.opts.antiLagHistoryScale)) throw new Error(`${label}: historyNormal / antiLagHistoryScale need payload 'radiance'`);
       if (o.jitterHistory) throw new Error(`${label}: jitterHistory needs payload 'radiance'`);
-      if (o.jitterGuides) throw new Error(`${label}: jitterGuides needs payload 'radiance'`);
+      if (this.guided) throw new Error(`${label}: jitterGuides needs payload 'radiance'`);
       if (signals.some((s) => s.opts.youngHistoryFeedback > 0)) throw new Error(`${label}: youngHistoryFeedback needs payload 'radiance'`);
       for (const s of signals) {
         if (s.opts.remodulate && shResolveOf(s.kind, s.opts) !== 'fused') throw new Error(`${label}: remodulate with payload 'sh' needs resolve 'fused' (otherwise remodulate after your resolve)`);
@@ -738,14 +754,14 @@ export class SvgfPipeline {
         ...(o.normalTest === 'soft' ? { soft: { tol: o.normalSoftThreshold, frames: signals.map((s) => (s.opts.normalSoftHistory >= 1 ? s.opts.normalSoftHistory : s.kind === 'specular' ? 1 : 3)) } } : {}),
         ...(o.historyNormal === 'geometric' ? { geoNormal: true } : {}),
         ...(o.jitterHistory ? { jitter: true } : {}),
-        ...(o.jitterGuides ? { guides: guidesOf(o) } : {}),
+        ...(this.guided ? { guides: guidesOf(o, jgOn) } : {}),
         ...(signals.some((s) => s.opts.antiLagHistoryScale) ? { lamScale: signals.map((s) => s.opts.antiLagHistoryScale) } : {}),
         // track R F2 (specularMinAlpha / specularMirrorHistory), specular signals only
         ...(signals.some((s) => mirrorOn(s.kind, s.opts)) ? { mirror: {
           minAlpha: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMinAlpha : 0)),
           minHistory: signals.map((s) => (s.kind === 'specular' ? s.opts.specularMirrorHistory : 1)) } } : {}) };
       if (o.historyNormal === 'geometric') make('gnpack', geoNormalPackPass());
-      if (o.jitterGuides) make('gspread', guideSpreadPass(kinds));
+      if (this.guided) make('gspread', guideSpreadPass(kinds));
       if (signals.some((s) => clampOf(s.kind, s.opts) > 0)) make('despike', despikePass(kinds, signals.map((s) => clampOf(s.kind, s.opts)), { radius: signals[0].opts.fireflyClampWide, age: signals[0].opts.fireflyClampWideAge }));
       make('temporal', signals.some((s) => reflVariant(s.kind, s.opts)) ? temporalPass(kinds, { reflection: rr, hitTest: ht, ...fb })
         : Object.keys(fb).length ? temporalPass(kinds, fb) : temporalPass(kinds));
@@ -758,7 +774,7 @@ export class SvgfPipeline {
       this.feeds = signals.some((s) => s.opts.youngHistoryFeedback > 0);
       const av = { ...(yn.some(Boolean) ? { youngNormal: yn } : {}),
         ...(this.youngTiles ? { youngTile: true } : {}),
-        ...(o.jitterGuides && o.jitterGuidesNormal > 0 ? { guides: signals.map((s) => (s.kind === 'diffuse' ? o.jitterGuidesNormal : 0)) } : {}),
+        ...(this.guided && o.jitterGuidesNormal > 0 ? { guides: signals.map((s, i) => (jgOn[i] && s.kind === 'diffuse' ? o.jitterGuidesNormal : 0)) } : {}),
         // joint: one depth weight per tap when the signals share sigmaDepth (results/SVGF-COST.md)
         ...(signals.length > 1 && signals.every((s) => s.opts.sigmaDepth === signals[0].opts.sigmaDepth) ? { sharedDepth: true } : {}) };
       for (let it = 0; it < o.atrousIterations; it++) {
@@ -795,7 +811,7 @@ export class SvgfPipeline {
       if (this.sh || signals.some((s, i) => this.stab[i] && s.opts.remodulate)) throw new Error(`${label}: stabilize needs payload 'radiance' without remodulate`);
       make('stabilize', stabilizePass(kinds, { alpha: signals.map((s) => s.opts.stabilizeAlpha), clip: signals.map((s) => s.opts.stabilizeClip),
         maxHistory: signals.map(() => STABILIZE_MAX_HISTORY), lambdaGain: signals.map((s) => s.opts.stabilizeAntiLagGain),
-        ...(this.stab.every(Boolean) ? {} : { on: this.stab }), ...(o.jitterGuides ? { guides: guidesOf(o) } : {}) }));
+        ...(this.stab.every(Boolean) ? {} : { on: this.stab }), ...(this.guided ? { guides: guidesOf(o, jgOn) } : {}) }));
     }
     if (o.antiLag !== 'off' && this.sh) {
       make('gatrous', gradientAtrousPassV2(kinds.length));
@@ -826,7 +842,7 @@ export class SvgfPipeline {
       label: `${this.label} geometric normal ${k}`, size: [width, height], format: 'r32uint', usage: storageTex(),
     })) : [];
     this.spread?.destroy();
-    this.spread = this.opts.jitterGuides && !this.sh ? d.createTexture({
+    this.spread = this.guided && !this.sh ? d.createTexture({
       label: `${this.label} guide spread`, size: [width, height], format: 'r32float', usage: storageTex(),
     }) : undefined;
     this.youngTex?.destroy();
@@ -1006,7 +1022,7 @@ export class SvgfPipeline {
 
     // jitterGuides: the guide spread once, for the temporal, a-trous and stabilize passes
     if (this.spread) {
-      if (o.jitterGuides === 'auto' && !gp.jittered) {
+      if (this.guided === 'auto' && !gp.jittered) {
         // 'auto' on input without jitter: no pass, and a 1x1 texture of zeros for the readers (a load outside a texture
         // gives a texel inside it or zero: zero either way), so the frame is the one jitterGuides: false makes
         shared.spreadTex = gp.dummy32;

@@ -25,7 +25,7 @@ import {
   type Camera, type Matrix4, type Texture, type WebGPURenderer,
   HalfFloatType, LinearFilter, NoColorSpace, NodeUpdateType, RGBAFormat, StorageTexture, Node,
 } from 'three/webgpu';
-import { CameraHistory, getDevice, getGPUTexture } from '../shared/three';
+import { CameraHistory, getDevice, getGPUTexture, jitterFromProjection } from '../shared/three';
 
 /** Anything that resolves to a texture: pass/RTT/texture nodes, or a bare three Texture. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,6 +56,12 @@ export interface TemporalDenoiseNodeOptions {
   unjitteredProjection?: () => Matrix4;
   /** Strip `camera.view` (jitter) offsets from the projection. Default true. */
   ignoreViewOffset?: boolean;
+  /**
+   * This frame's sub-pixel jitter in render pixels (y down, as `camera.setViewOffset` takes it). By default it is read from
+   * the camera's view offset, or from the difference to `unjitteredProjection`. Give it if neither holds the jitter when the
+   * node runs. SVGF's `jitterGuides: 'auto'` (the default for diffuse) steadies edges on jittered frames.
+   */
+  jitter?: () => readonly [number, number];
   /** Called after each dispatch with the denoiser (e.g. to read `gpuTimings`). */
   onDispatch?: (denoiser: TemporalDenoiser<never>) => void;
 }
@@ -276,7 +282,9 @@ export class TemporalDenoiseNode<I extends object = object> extends Node {
       this._needsReset = false;
     }
 
-    const cam: FrameCamera = this.cameraHistory.update(this.camera, { unjitteredProjection: this._projection() });
+    const plain = this._projection();
+    const jitter = this.options.jitter?.() ?? (plain ? jitterFromProjection(this.camera.projectionMatrix, plain, w, h) : undefined);
+    const cam: FrameCamera = this.cameraHistory.update(this.camera, { unjitteredProjection: plain, jitter });
     // dispatch() records + submits its own work (denoiser contract); the copy
     // below is submitted after it on the same queue.
     const results = this.dispatchDenoiser(denoiser, inputs, guides, cam);

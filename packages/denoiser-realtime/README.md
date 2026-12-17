@@ -147,14 +147,15 @@ a scene is lit by rare bright samples (about 15 % on a Sponza lit by 64 small la
 0 if that matters more than the flashes. One pass and one texture per clamped signal, about +0.3 ms at 1080p.
 Leave it off for specular: it removes 35 to 50 % of the specular light. It works with the SH payload, where it is off by
 default because its gain is not measured yet. Occlusion does not need it.
-Jittered input: `jitterGuides` [false]. If the frames are traced with a per-frame camera jitter (for a temporal
+Jittered input: `jitterGuides` ['auto' for diffuse; off for specular, the SH payload and `OcclusionDenoiser`]. If the frames are traced with a per-frame camera jitter (for a temporal
 upscaler after the denoiser), silhouettes and geometry finer than a pixel flicker, because their guides change surface
 every frame. `'auto'` handles those pixels on frames where `camera.jitter` is not zero and does nothing on the others;
 `true` always does. At the denoiser's output edge flicker falls to a quarter to a half of what it was; edges get a little softer (2 to 5 of 255
-display levels after the upscaler). About +0.5 ms at 1080p. Diffuse, payload 'radiance' only.
-`fireflyClampWide` [0 = off; try 8] looks further around before it cuts a sample. Turn it on if dark places start too dark
-and brighten over the first 40 frames. `fireflyClampWideAge` [16]: only where the history is shorter than this; 0 = always.
-Use 0 if lights switch on while the app runs: with 16 the wider look only helps after a reset.
+display levels after the upscaler). About +0.5 ms at 1080p, only on jittered frames. Pass `camera.jitter` (the three.js
+nodes read it from the camera's view offset). Leave it off for specular, where it makes bright flashes more frequent.
+`fireflyClampWide` [8; 0 = off] looks further around before it cuts a sample. Without it dark places start too dark
+and brighten over the first 40 frames. `fireflyClampWideAge` [0 = always]: only where the history is shorter than this
+many frames. With 16 the wider look only helps after a reset, not when lights switch on later.
 
 Output stabilization: `stabilize` [on for diffuse since phase 3 (2026-11-29); off for specular and in
 `OcclusionDenoiser`; needs the radiance payload without `remodulate`, so it stays off there]: one more pass after the

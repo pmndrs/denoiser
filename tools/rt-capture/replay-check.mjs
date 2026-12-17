@@ -39,12 +39,18 @@ const SETS = [
   ['svgf-auto defaults', 'replay-check', 'svgf-auto', ''],
   ['ffx-reflections', 'replay-check', 'ffx-reflections', ''],
   ['ffx-reflections preserveEnergy', 'replay-check', 'ffx-reflections', 'preserveEnergy=1'],
+  ['ffx-reflections as FFX', 'replay-check', 'ffx-reflections', 'preserveEnergy=0'],
   ['svgf-auto fireflyClamp 0', 'replay-check', 'svgf-auto', 'fireflyClamp=0'],
   ['svgf (antiLag off)', 'replay-check', 'svgf', ''],
   ['svgf-auto jittered', 'replay-check-jitter', 'svgf-auto', ''],
+  // the defaults before 2026-12-17 (issue #69), spelled out
+  ['svgf-auto old defaults', 'replay-check', 'svgf-auto', 'jitterGuides=false&fireflyClampWide=0'],
+  ['svgf-auto old defaults, jittered', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=false&fireflyClampWide=0'],
+  ['svgf-auto jitterGuides auto + wide clamp, jittered', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=auto&fireflyClampWide=8&fireflyClampWideAge=0'],
   ['svgf-auto jitterGuides', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=true&jitterGuidesAntiLag=0'],
   ['svgf-auto jitterGuides, anti-lag ring', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=true'],
-  // 'auto' must equal the set above on the jittered capture and 'svgf-auto defaults' on the other one
+  // 'auto' must equal the set above on the jittered capture and 'svgf-auto defaults' on the other one. A value given
+  // applies to both signals; the default is 'auto' for diffuse only
   ['svgf-auto jitterGuides auto, jittered', 'replay-check-jitter', 'svgf-auto', 'jitterGuides=auto'],
   ['svgf-auto jitterGuides auto, no jitter', 'replay-check', 'svgf-auto', 'jitterGuides=auto'],
   ['recurrent', 'replay-check', 'recurrent', ''],
@@ -52,6 +58,8 @@ const SETS = [
   ['shadows jittered', 'replay-check-jitter', 'shadows', ''],
 ].map(([name, capture, denoiser, settings], k) => ({ name, capture, denoiser, settings, output: `rc${String(k).padStart(2, '0')}-${denoiser}` }))
   .filter((s) => !ONLY || s.name.includes(ONLY));
+// The diffuse signal of the jittered synthetic capture does not react to jitterGuides (only specular does): check a change
+// to it on a path-traced jitter capture as well.
 // Not covered: the synthetic capture has no SH payload and no AO / SO signal (svgf-sh, the occlusion entries).
 
 const die = (msg) => { console.error(msg); process.exit(2); };

@@ -62,7 +62,7 @@
 //   16 keeps FFX's clip box width in the resolve, centred on the centre's own samples.
 // - Port addition, off by default (P.resolveFlags = 0): the temporal resolve's early-out for black
 //   radiance (output 0, history dropped) skipped, so a black sample accumulates like any other.
-// - Port addition, off by default (P.resolveFlags bits 2 and 4, preserveEnergy; issue #28). FFX suppresses
+// - Port addition, on by default (P.resolveFlags bits 2 and 4, preserveEnergy; issue #28). FFX suppresses
 //   fireflies in two places, and both take light away where rare bright samples are the signal: the 8x8
 //   average weights each sample by exp(-0.3 luminance) (bit 2 makes it a plain mean), and the prefilter
 //   weights every tap by its radiance distance to that average (bit 4 drops that weight; the normal,

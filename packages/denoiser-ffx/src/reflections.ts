@@ -128,8 +128,8 @@ export interface FfxReflectionDenoiserOptions {
    */
   keepHistoryOnBlack?: boolean;
   /**
-   * Port addition (default false: FFX as is; issue #28). FFX suppresses fireflies by pulling toward an 8x8 average
-   * that down-weights bright samples, in the average itself and in the prefilter's tap weights. Where rare bright
+   * Port addition (default true since 2026-12-17, Dennis, issue #69; false: FFX as is; issue #28).
+   * FFX suppresses fireflies by pulling toward an 8x8 average that down-weights bright samples, in the average itself and in the prefilter's tap weights. Where rare bright
    * samples are the signal (a glossy surface that sees a small light), that removes 9 to 30 % of the reflection's
    * light. true makes the average a plain mean and drops the prefilter's radiance weight: 93 to 102 % of the light
    * is kept and the error against a reference falls, at the price of 1.1 to 2.4 times the (small) flicker, since
@@ -202,7 +202,7 @@ export class FfxReflectionDenoiser implements TemporalDenoiser<FfxReflectionInpu
       hitDistanceWeight: options.hitDistanceWeight ?? 0,
       missesMatchAnySource: options.missesMatchAnySource ?? false,
       keepHistoryOnBlack: options.keepHistoryOnBlack ?? false,
-      preserveEnergy: options.preserveEnergy ?? false,
+      preserveEnergy: options.preserveEnergy ?? true,
       f16Rounding: options.f16Rounding ?? 'nearest',
     };
     const mvs = options.motionVectorScale ?? [-0.5, 0.5];

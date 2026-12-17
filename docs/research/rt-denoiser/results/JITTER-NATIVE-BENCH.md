@@ -812,7 +812,7 @@ Slow fade (`lc540-fade`, no jitter, option forced on), PSNR in dB:
   resolution and from 71.5 % to 65.0 % after the upscaler.
 - The default stays 0.3 (the value Dennis looked at on 2026-12-01). 1 is the better number where lights change slowly.
 
-**Not changed: the default of `jitterGuides` (false).** With 'auto' and the ring, what a default of 'auto' would cost
+**Not changed here: the default of `jitterGuides` (false; changed on 2026-12-17, last section).** With 'auto' and the ring, what a default of 'auto' would cost
 is: on jittered input, 2 to 5 code values of edge error after the upscaler for 12 to 45 % less edge flicker, and about
 +0.5 ms at 1080p (not measured again here; on these replays at 640x360 the whole denoiser went from 8.7 to 9.0 ms to
 9.3 to 9.7 ms). On input without jitter: nothing. Cell steps over 10 % at render resolution, def to jitterGuides: 0.160 to
@@ -885,6 +885,33 @@ payload and `OcclusionDenoiser` keep no clamp and the floors 1 / 2 / 2 (not meas
 opt-in. Checked: the default replay of `pt-sponza-lamps-switch` is byte-identical to the measured arm `ffnf8`, and
 `fireflyClamp=0&antiLagNoiseFloor=2` to the old default; the test bed's `signal=all` evaluation runs clean. The bench
 arm `ours` in every table is the old default; the new default is arm `def` (previous section).
+
+### Defaults since 2026-12-17 (Dennis, issue #69)
+
+- **`jitterGuides`: 'auto' for diffuse**, off for specular, the SH payload and `OcclusionDenoiser`. Dennis saw edges flicker
+  less with it and no slower light switch; `jitterGuidesAlpha` stays 0.3 (0.3 and 1 looked the same).
+- **`fireflyClampWide`: 8, at any age** (`fireflyClampWideAge` 0). By eye it looked the same as off, so the numbers above
+  decided: dark places are right from the start, and lights that come on later are not cut.
+
+Why not specular: `svgf-auto`, specular alone, render resolution, option off and 'auto':
+
+| capture | edge flicker | edge error | error elsewhere | cells stepping over 10 % |
+|---|---|---|---|---|
+| `pt-classroom-still-jitter` | 1.324 -> 0.792 | 1.116 -> 0.889 | 0.714 -> 0.689 | 1.31 -> 11.98 % |
+| `pt-classroom-strafe-jitter` | 1.333 -> 1.195 | 1.144 -> 1.080 | 0.875 -> 0.901 | 1.03 -> 7.41 % |
+
+Edges are calmer, but whole cells jump 7 to 9 times as often. In the joint denoiser the specular signal keeps the tested
+history, so its output is the one from before. Specular with reflection reprojection ignores the option.
+
+The two flickering spots Dennis saw on the Sponza still (display pixels 592,208 and 560,440) are left-over noise of 1 ray per
+pixel in dark places: one bright sample after a dark stretch, and a run of dark samples. Anti-lag or stabilization off does
+not remove them. The new defaults make them smaller: mean of 5x5 pixels at the second spot, frames 40 to 59, 0.014 to 0.116
+without `jitterGuides`, 0.050 to 0.092 with it (reference 0.085).
+
+The GPU time of `fireflyClampWide` at any age was not measured.
+
+The three.js nodes now pass the jitter on (from the camera's view offset). Before, `camera.jitter` was always zero there
+and 'auto' could not turn on.
 
 ## Next (each is one replay and one row on this bench)
 

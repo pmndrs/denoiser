@@ -443,7 +443,7 @@ export const OPTIONS: ReviewOption[] = [
   {
     id: 'svgf.fireflyClampWide', filter: 'svgf', key: 'fireflyClampWide', targets: ['gi'],
     radianceOnly: true,
-    values: [0, 4, 8], valueLabels: { 0: 'off (5x5 only)' }, default: 0, status: 'opt-in',
+    values: [0, 4, 8], valueLabels: { 0: 'off (5x5 only)' }, default: 8, changes: [{ on: '2026-12-17', from: 0, by: 'Dennis, #69' }], status: 'default',
     look: 'Dark corners that get light from a few bright samples: off, they start too dark after a reset and brighten over about 40 frames; 8 should have them right from the start. Check that no surface flashes.',
     where: { scene: 'sponza', path: 'sponza-orbit', signal: 'diffuse', note: 'press reset and watch the dark parts of the arcade' },
   },

@@ -7,8 +7,8 @@
 //     |- compose at render resolution (linear HDR)
 //     '- upscale() 2x (FSR3-style temporal, @pmndrs/upscaler) -> ACES -> sRGB
 //
-// The denoisers never see the jitter: three's velocity is jitter-free and the nodes strip the view offset from the
-// projection (TemporalDenoiseNode). That is the recommended set-up; nothing compensates for jitter.
+// Reprojection is jitter-free: three's velocity is, and the nodes strip the view offset from the projection
+// (TemporalDenoiseNode). They hand the jitter itself to the denoiser; only SVGF's diffuse signal uses it (jitterGuides).
 //
 // View: what goes into the upscaler (the raw signal, a denoiser's output, for shadows also a noise-free signal), or the
 // reference: the same frame at display resolution, many samples per pixel, accumulated under a jittered camera while it
@@ -54,7 +54,7 @@ const LABEL: Record<Signal, Record<View, string>> = {
     clean: 'noise-free shadow (64 rays/pixel)', ref: 'reference',
   },
   reflections: {
-    raw: 'SSR, raw', ffx: 'ffxReflections()', ffxe: 'ffxReflections(), preserveEnergy', ours: 'realtimeSpecular()',
+    raw: 'SSR, raw', ffx: 'ffxReflections(), FFX as is', ffxe: 'ffxReflections()', ours: 'realtimeSpecular()',
     cov: 'realtimeSpecular(), coverage input',
     clean: '', ref: 'reference',
   },
@@ -265,7 +265,7 @@ async function main() {
       switch (v) {
         case 'raw': return base.rgb.add(ssrNode.rgb.mul(mask));
         case 'cov': return base.rgb.add(coverage().mul(mask));
-        case 'ffx': return base.rgb.add(keep(ffxReflections(ssrNode, spec)).rgb.mul(mask));
+        case 'ffx': return base.rgb.add(keep(ffxReflections(ssrNode, { ...spec, denoiser: { preserveEnergy: false } })).rgb.mul(mask));
         case 'ffxe': return base.rgb.add(keep(ffxReflections(ssrNode, { ...spec, denoiser: { preserveEnergy: true } })).rgb.mul(mask));
         default: return base.rgb.add(keep(realtimeSpecular(ssrNode, { ...spec, denoiser: FILTER })).rgb.mul(mask));
       }
