@@ -11,7 +11,7 @@ const SHADOW_OPTION_KEYS = {
   noiseCapSettled: true, stepTest: true, edgeBox: true, normalThreshold: true, normalTest: true, terminatorAnalytic: true,
   floorE: true, horizonSnap: true, lightMotion: true, backfacePass: true, translucency: true, translucencyEpsilon: true,
   translucencyHistory: true, translucencyClampSigma: true, translucencyClampFloor: true, translucencyOwnGate: true,
-  translucencyPath: true, light: true, timestamps: true, f16Rounding: true, antiLagSignificance: true,
+  translucencyPath: true, light: true, timestamps: true, f16Rounding: true, antiLagSignificance: true, clampSmallSample: true,
   stabilizeBoxSigma: true, uniformFastPath: true,
 } satisfies Record<keyof ShadowOptions, true>;
 

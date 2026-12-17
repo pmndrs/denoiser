@@ -532,7 +532,8 @@ const out = shadows.dispatch(
   [true] and `edgeBox` [true] (crisper hard edges and contacts, no trail behind moving hard shadows),
   `terminatorAnalytic` [true] and `horizonSnap` [true] (**need the exact light**, see below), `floorE` [0.05] (sharp
   contacts).
-- Opt-in: `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, above), `lightMotion` [0] (moving
+- Opt-in: `clampSmallSample` [false; 'thin' or 'all'] (dark blobs on thin ledges, noisy soft shadows, below),
+  `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, below), `lightMotion` [0] (moving
   lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
   `normalThreshold` [0] / `normalTest` ['center'] (history normal test; passes rule 9 but gains only +0.01 dB for
   +5.8 % cost). Translucency options: below.
@@ -547,6 +548,14 @@ const out = shadows.dispatch(
 - `{ antiLagSignificance: 3, stabilizeBoxSigma: 1 }` is the candidate for calmer soft shadows: on the moving-occluder
   capture it is calmer than FFX (fewer single-pixel pops) and sharper than today's default (+0.55 dB, FLIP −8 %), but
   it loses 0.27 dB on a panning capture, so it is not the default yet. Try it on your scene.
+
+### Dark blobs on thin ledges and in soft shadows (opt-in, 2026-12-17)
+
+`clampSmallSample: 'all'` helps where a soft shadow falls on a thin ledge, or where its dark part looks blotchy. Without it
+the filter can take a few samples that are all black by chance for a real change, and jump to black. Soft shadow edges get
+1 to 10 % closer to the reference and flicker less. The price is a faint trail behind moving shadows, and a slower finish
+after a light jumps. `'thin'` does it only on thin surfaces: less gain, next to no lag after a light jump.
+Numbers: `docs/research/rt-denoiser/tracks/s.md`, "Small samples in the clamp".
 
 ### Shadow defaults since 2026-10-27, and the exact-light requirement
 

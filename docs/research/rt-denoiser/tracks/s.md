@@ -969,3 +969,43 @@ out. The candidate stays opt-in. Next value-free step is the tune list's "split 
 on this split's penumbra row; the σ-box gate by history length would recover at most the young-history 19 %.
 Whether 0.26 dB in a 17.7 dB penumbra is visible next to the calmer result is a question for Dennis's eye (preset 9 on
 `realtime-shadows.html`, with a pan).
+
+## Small samples in the clamp: `clampSmallSample` (2026-12-17, opt-in, issue #69)
+
+Dennis, on G2: a little blob of noise on the baseboard that the filter cannot resolve. The baseboard's top is one pixel
+high. The temporal clamp there only counts the 5 or so samples on that surface. With one sample in five lit, they are all
+black about one time in three. Their spread is then 0, the window shuts, and the history jumps to black. A wider spatial
+filter on thin surfaces hardly helped (baseboard error 6.11 to 6.09, frames 24 on).
+
+The option takes the spread from the adjusted proportion of Agresti & Coull 1998 (two lit and two blocked samples added).
+`'thin'`: only windows of fewer than 25 samples. `'all'`: every window, so the dark end of a wide penumbra too.
+
+![baseboard](../results/img/shadow-clamp-small-sample.png)
+*Golden G2, frames 30 and 50, square root of visibility. Columns: off, 'thin', 'all', reference.*
+
+Frames 8 on, off / thin / all. Error and flicker of 255, on pixels where the reference is between 0.02 and 0.98;
+"elsewhere" is the error on the fully lit and fully dark rest.
+
+| capture | penumbra error | elsewhere | penumbra flicker | PSNR |
+|---|---|---|---|---|
+| golden G2 occluder | 6.93 / 6.83 / 6.23 | 0.159 / 0.159 / 0.172 | 0.49 / 0.47 / 0.42 | 36.70 / 36.80 / 37.07 |
+| G2, baseboard only (all pixels) | 4.86 / 4.39 / 3.61 | | 0.54 / 0.42 / 0.33 | |
+| golden G4 pan, light on | 12.89 / 12.52 / 11.93 | 2.316 / 2.376 / 2.389 | 6.33 / 6.09 / 5.81 | 24.24 / 24.23 / 24.24 |
+| golden G4 pan, lamp switch | 13.84 / 13.49 / 13.00 | 2.327 / 2.387 / 2.403 | 6.69 / 6.46 / 6.19 | 24.18 / 24.17 / 24.19 |
+| golden G3 orbit | 12.38 / 12.26 / 11.73 | 0.662 / 0.683 / 0.694 | 3.26 / 3.18 / 3.04 | 29.62 / 29.58 / 29.61 |
+| three-knot-orbit | 4.74 / 4.67 / 4.27 | 0.348 / 0.395 / 0.418 | 1.46 / 1.43 / 1.36 | 33.51 / 33.12 / 33.18 |
+| std540-object | 7.49 / 7.43 / 7.19 | 0.059 / 0.060 / 0.145 | 1.97 / 1.95 / 1.84 | 36.36 / 36.40 / 36.06 |
+| std540-light | 7.64 / 7.62 / 7.57 | 0.126 / 0.132 / 0.279 | 2.44 / 2.43 / 2.37 | 35.69 / 35.68 / 35.31 |
+
+- **Penumbrae get better on every capture**, most with 'all'.
+- **The price is a trail.** The window stays open, so a small leftover of the old shadow is blended out instead of cut. PSNR
+  falls by 0.3 to 0.4 dB with 'all' where an object or the light moves (knot orbit, std540-object, std540-light).
+- After the light jump of std540-light, the whole-image error with 'all' is 12 to 22 % higher for the first five frames and
+  7 % higher after 12. 'thin': 1 %.
+- 'all' leaves a small black patch in the darkest corner of the G2 shadow.
+- Tried and dropped: opening the window only as the history grows. Nearly the same trail (5 % after 12 frames).
+- The older candidate (`antiLagSignificance: 3`, `stabilizeBoxSigma: 1`) is calmer than 'all' on G2, but follows a light
+  jump far worse: 25.4 dB on std540-light, against 35.7 off and 35.3 with 'all'.
+- Cost at 1080p (RTX 3060 laptop, GPU shared with another job): 1.526 ms off, 1.537 'thin', 1.533 'all'.
+
+Limits: one run per arm, `warm=0`. Not looked at in motion. Not checked on Metal. Opaque path only.
