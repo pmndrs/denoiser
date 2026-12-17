@@ -118,6 +118,7 @@
   "horizonSnap": true,
   "lightMotion": 0,
   "antiLagSignificance": 0,
+  "clampSmallSample": false,
   "stabilizeBoxSigma": 0,
   "uniformFastPath": true,
   "backfacePass": true,

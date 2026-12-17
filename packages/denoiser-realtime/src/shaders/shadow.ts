@@ -184,6 +184,11 @@ export interface TemporalVariant {
    */
   significance?: number;
   /**
+   * (option clampSmallSample, our design) spread of the clamp window from the adjusted proportion of Agresti & Coull 1998
+   * (two lit and two blocked samples added), never less than the plain estimate. 'thin': windows of fewer than 25 taps only.
+   */
+  smallSample?: 'thin' | 'all';
+  /**
    * (option uniformFastPath, track S phase 2) exact shortcuts: in a workgroup whose shared raw tile is all 0 or all 1, the
    * clamp statistics, the noise estimate and the edge box are known (mean = the value, sigma = 0, E = 0) and not computed;
    * where the four history taps agree, the Catmull-Rom fetch is skipped (its clamp to the taps' range returns that value).
@@ -621,7 +626,11 @@ ${nb.join('\n')}
       }
       let mu = m1 / nS;
       let sigma = sqrt(max(m2 / nS - mu * mu, 0.0));
-${tv.lightMotion ? `      // (lightMotion, results/SHADOWS-FOLLOWUPS.md, our design from M12's penumbra geometry) motion vectors don't move
+${tv.smallSample ? `      // (clampSmallSample) a few 0 / 1 samples that all agree have sigma 0 by chance: with p = 0.2, 5 taps are all 0 one time
+      // in three. The window then shuts and the history snaps to 0 or 1. Adjusted proportion (Agresti & Coull 1998)
+      let pW = (m1 + 2.0) / (nS + 4.0);
+      let sigW = ${tv.smallSample === 'thin' ? 'select(sigma, max(sigma, sqrt(pW * (1.0 - pW))), nS < 25.0)' : 'max(sigma, sqrt(pW * (1.0 - pW)))'};
+` : ''}${tv.lightMotion ? `      // (lightMotion, results/SHADOWS-FOLLOWUPS.md, our design from M12's penumbra geometry) motion vectors don't move
       // shadows, but a moving light does: a shadow feature at penumbra scale g moves by g x (light displacement), i.e.
       // SP.q4 = (light displacement / light size) penumbra widths, max(W_px, 1) / (W_px q4) pixel-or-penumbra widths
       // per frame. Keep the history no longer than q5 such widths; where that is under one frame and the raw window
@@ -635,7 +644,7 @@ ${tv.lightMotion ? `      // (lightMotion, results/SHADOWS-FOLLOWUPS.md, our des
 ` : ''}      // near-hard edges (v2.1, our design): a 5x5 mean is a biased estimate of a pixel next to a
       // step (up to ~0.4 off), so the window grows by up to 1 (no clamp) as the penumbra width
       // falls below clampEdgePx; such pixels keep a short history anyway (cap ~ W_px^2)
-      let ${tv.significance ? 'win0' : 'win'} = SP.clampSigma * sigma${clampGeo ? ' * sqrt(25.0 / nS)' : ''} + SP.clampFloor
+      let ${tv.significance ? 'win0' : 'win'} = SP.clampSigma * ${tv.smallSample ? 'sigW' : 'sigma'}${clampGeo ? ' * sqrt(25.0 / nS)' : ''} + SP.clampFloor
         + select(0.0, saturate(1.0 - wPx / SP.clampEdgePx), SP.clampEdgePx > 0.0);${tv.significance ? `
       // (antiLagSignificance, track S phase 2, our design) the clamp compares two noisy estimates: the 5x5 mean (its
       // standard error is in win0) and the history, an (A + 1)-sample mean of 1-ray samples. Add the history's standard

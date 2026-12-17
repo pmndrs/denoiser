@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { clampOf, jitterGuidesOf, mirrorOn, reflVariant, resolveOptions, robustOf, robustOnOf, shResolveOf, stabilizeOf } from '../src/svgf';
 import { resolveShadowOptions } from '../src/shadow';
+import { shadowTemporalWgsl } from '../src/shaders/shadow';
 import { atrousPassSh, despikePassSh, temporalPassSh, variancePassSh } from '../src/shaders/svgf-sh';
 import { atrousPass, despikePass, stabilizePass, temporalPass, variancePass } from '../src/shaders/svgf';
 import { resolveRecurrent } from '../src/recurrent';
@@ -150,6 +151,16 @@ test('per-signal defaults: SH resolve and the specular variants', () => {
   assert.equal(reflVariant('specular', d), false);
   assert.equal(reflVariant('specular', resolveOptions({ reflectionHitTest: true })), true);
   assert.equal(reflVariant('diffuse', resolveOptions({ reflectionHitTest: true })), false);
+});
+
+test('shadows: clampSmallSample changes the clamp window only', () => {
+  const wgsl = (smallSample?: 'thin' | 'all') => shadowTemporalWgsl(false, true, 2, true, true, undefined, true, true, 0, false, smallSample ? { smallSample } : {});
+  assert.ok(!wgsl().includes('sigW'));
+  for (const k of ['thin', 'all'] as const) {
+    const on = wgsl(k).split('\n'), off = new Set(wgsl().split('\n'));
+    assert.deepEqual(on.filter((l) => !off.has(l) && !l.trim().startsWith('//')).map((l) => l.trim().split(' ')[1]), ['pW', 'sigW', 'win'], k);
+  }
+  assert.ok(wgsl('thin').includes('nS < 25.0') && !wgsl('all').includes('nS < 25.0'));
 });
 
 test('shadows: translucency changes the defaults that depend on it', () => {

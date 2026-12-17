@@ -360,7 +360,7 @@ const SHADOW_OPTION_KEYS = {
   noiseCapSettled: true, stepTest: true, edgeBox: true, normalThreshold: true, normalTest: true, terminatorAnalytic: true,
   floorE: true, horizonSnap: true, lightMotion: true, backfacePass: true, translucency: true, translucencyEpsilon: true,
   translucencyHistory: true, translucencyClampSigma: true, translucencyClampFloor: true, translucencyOwnGate: true,
-  translucencyPath: true, light: true, timestamps: true, f16Rounding: true, antiLagSignificance: true,
+  translucencyPath: true, light: true, timestamps: true, f16Rounding: true, antiLagSignificance: true, clampSmallSample: true,
   stabilizeBoxSigma: true, uniformFastPath: true,
 } satisfies Record<keyof ShadowDenoiserOptions, true>;
 /** Throws on a `sh.<name>` that is neither an input switch nor a current option (a typo, or removed in track S phase 3). */
