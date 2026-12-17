@@ -271,8 +271,10 @@ export interface SvgfOptions {
    * spot and this frame's 5x5 neighbourhood. Without it one rare bright path at 1 spp flashes a whole surface for a frame
    * or two. Lower = calmer, and darker where light arrives in rare bright samples. Try 8. Per signal; one pass and one
    * texture per clamped signal (+0.3 ms at 1080p on an RTX 3060 Laptop). With payload 'sh' all six coefficients of the
-   * sample are scaled (issue #54). Default (-1 = per signal, since 2026-12-01, Dennis): 16 for diffuse with payload
-   * 'radiance' (clampOf), 0 (off) for the rest. Measured for issue #54 (results/JITTER-NATIVE-BENCH.md, "Spike clamp on
+   * sample are scaled (issue #54). Default (-1 = per signal): 64 for diffuse with payload 'radiance' (clampOf; since
+   * 2026-12-18, was 16 from 2026-12-01: pmndrs/pathtracer#193 / #198 measured 16 cutting rare lamp light, -9.3 % of the
+   * final image on a Sponza lit by small lamps against -0.9 % at 64, at equal error and no extra single-frame flashes;
+   * the cost is about +20 % still-camera flicker where it fires), 0 (off) for the rest. Measured for issue #54 (results/JITTER-NATIVE-BENCH.md, "Spike clamp on
    * specular, SH and occlusion"): on specular it removes 35 to 50 % of the light at every value, so leave it off there;
    * on the SH payload it is harmless but its gain is not measured; occlusion does not need it. 0 = off.
    */
@@ -522,10 +524,10 @@ export function resolveOptions(o: SvgfOptionsInternal = {}): ResolvedOptions {
  * Used only where antiLagRobust is on for that signal (robustOnOf).
  */
 /**
- * Effective `fireflyClamp` of a signal: the option, else 16 for diffuse with payload 'radiance', 0 (off) otherwise
+ * Effective `fireflyClamp` of a signal: the option, else 64 for diffuse with payload 'radiance', 0 (off) otherwise
  * (specular: measured, it dims; SH: no capture with spikes to measure the gain on; issue #54).
  */
-export const clampOf = (kind: SignalKind, o: ResolvedOptions) => (o.fireflyClamp >= 0 ? o.fireflyClamp : kind === 'diffuse' && o.payload !== 'sh' ? 16 : 0);
+export const clampOf = (kind: SignalKind, o: ResolvedOptions) => (o.fireflyClamp >= 0 ? o.fireflyClamp : kind === 'diffuse' && o.payload !== 'sh' ? 64 : 0);
 export const robustOf = (kind: SignalKind, o: ResolvedOptions) => ({
   temporal: o.antiLagTemporalNoise >= 0 ? o.antiLagTemporalNoise : kind === 'specular' ? 0 : 0.25,
   persist: o.antiLagPersistence >= 0 ? o.antiLagPersistence : kind === 'specular' ? 0.15 : 0,
