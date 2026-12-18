@@ -1053,3 +1053,9 @@ Limits: one run per arm. The hard-contact clips (`sm-hard-*`) were not on this m
 measured. Not checked on Metal. GPU time not measured (one more atomic per pixel). Opaque path only.
 
 Dennis looked at 'all' + option on the marking bench (exact pixels, 64 frames): the square is gone.
+
+**Hard contact shadows, same day: no change, and the option is the default.** `sm-hard-frozen`, `-object` and `-camera`
+re-rendered (80 frames, 960x540, 256-spp reference), option off against on, frames 8 on, with 'thin' and with 'all':
+frozen and object are identical pixel for pixel; camera differs in 0.003 % of pixels, largest change 0.076. Contact
+PSNR 22.70 / 21.58 / 19.51 dB and static edge sharpness 0.954 / 0.953 / 0.941 are the same with and without
+(`shadow-regions.mjs`). Dennis's call: on by default. Still open: Metal, GPU time, a contact one pixel wide.
