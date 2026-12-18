@@ -119,7 +119,7 @@
   "lightMotion": 0,
   "antiLagSignificance": 0,
   "ignoreLoneOccluder": true,
-  "clampSmallSample": "thin",
+  "clampSmallSample": "mixed",
   "stabilizeBoxSigma": 0,
   "uniformFastPath": true,
   "backfacePass": true,

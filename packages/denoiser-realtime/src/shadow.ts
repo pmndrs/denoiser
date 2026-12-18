@@ -264,12 +264,12 @@ export interface ShadowDenoiserOptions {
    */
   ignoreLoneOccluder?: boolean;
   /**
-   * Clamp window for small samples (our design; default 'thin' since 2026-12-18, Dennis, issue #69; false = off). The temporal clamp takes its width from
+   * Clamp window for small samples (our design; default 'mixed' since 2026-12-19, 'thin' the day before, Dennis, issue #69; false = off). The temporal clamp takes its width from
    * the spread of the raw 0 / 1 samples around the pixel. Where those all agree by chance (a thin ledge has about 5
    * samples on its own surface; a dark penumbra) the spread is 0, the window shuts and the history jumps to pure black or
    * white. With this on, the spread counts two more lit and two more blocked samples (the adjusted proportion of Agresti &
    * Coull 1998), so the window stays open. 'thin': only where fewer than 25 samples are on the pixel's surface. 'all':
-   * everywhere; calmer and closer to the reference in penumbrae, a little slower after a hard light change. 'mixed' (2026-12-19, opt-in):
+   * everywhere; calmer and closer to the reference in penumbrae, a little slower after a hard light change. 'mixed' (the default):
    * as 'all', but not in 8x8 tiles whose samples all agree, so a shadow that has left a region leaves less of a trail. Needs
    * `uniformFastPath` and `clampGeometry` (the defaults); without them it is 'all'. Opaque path only.
    */
@@ -350,7 +350,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     lightMotion: o.lightMotion ?? 0,
     antiLagSignificance: o.antiLagSignificance ?? 0,
     ignoreLoneOccluder: o.ignoreLoneOccluder ?? true,
-    clampSmallSample: o.clampSmallSample ?? 'thin',
+    clampSmallSample: o.clampSmallSample ?? 'mixed',
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
     uniformFastPath: o.uniformFastPath ?? true,   // track S phase 3 (bit-identical to false, cheaper)
     backfacePass: o.backfacePass ?? true,

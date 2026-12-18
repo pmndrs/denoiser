@@ -1014,7 +1014,7 @@ Limits: one run per arm, `warm=0`. Not checked on Metal. Opaque path only.
 'thin'. His notes: neither setting fully fixes the baseboard (a small dark knot stays, with 'all' too), and all three
 still boil a lot. Both are open.
 
-## Where soft shadows boil, and `clampSmallSample: 'mixed'` (2026-12-19, opt-in, issue #69)
+## Where soft shadows boil, and `clampSmallSample: 'mixed'` (2026-12-19, the default, issue #69)
 
 Dennis: soft shadows still boil with every setting. Measured on golden G2, frames 16 on, pixels where the reference moves
 less than 0.01 per frame. Mean change per frame in display levels (gamma 2.2, of 255), by reference brightness:
@@ -1023,7 +1023,7 @@ less than 0.01 per frame. Mean change per frame in display levels (gamma 2.2, of
 |---|---|---|---|---|---|
 | reference | 0.44 | 0.33 | 0.13 | 0.09 | 1.4 % |
 | off | 1.39 | 0.92 | 0.31 | 0.24 | 6.2 % |
-| 'thin' (default) | 1.25 | 0.85 | 0.31 | 0.23 | 5.2 % |
+| 'thin' (the default then) | 1.25 | 0.85 | 0.31 | 0.23 | 5.2 % |
 | 'all' | 0.75 | 0.69 | 0.29 | 0.20 | 2.9 % |
 | 'mixed' | 0.77 | 0.69 | 0.29 | 0.20 | 2.9 % |
 | 'thin', `antiLagSignificance` 3, `stabilizeBoxSigma` 1 | 1.15 | 0.55 | 0.18 | 0.18 | 4.5 % |
@@ -1031,7 +1031,7 @@ less than 0.01 per frame. Mean change per frame in display levels (gamma 2.2, of
 | `clampFloor` 0.1 | 0.86 | 0.64 | 0.23 | 0.19 | 3.1 % |
 | FFX | 0.84 | 0.76 | 0.41 | 0.29 | 2.1 % |
 
-- **The boil is in the dark end.** From 0.1 up the default is level with FFX or calmer. Below 0.1 it is 1.5 times FFX, and
+- **The boil is in the dark end.** From 0.1 up 'thin' is level with FFX or calmer. Below 0.1 it is 1.5 times FFX, and
   the display curve makes a dark step two to five times larger than a bright one.
 - **Cause: the clamp.** In a dark penumbra the 25 raw samples are all blocked in many frames, the window shuts at its floor
   and the history is pulled to this frame's 25-sample mean. No anti-lag (`antiLagGain: 0`) gives 1.12, so restarts are a
@@ -1052,7 +1052,11 @@ less than 0.01 per frame. Mean change per frame in display levels (gamma 2.2, of
 | three-knot-orbit | 33.12 / 33.18 / 33.18 | 0.395 / 0.415 / 0.418 |
 
 'mixed' keeps the calm of 'all' and loses about half its trail; the rest sits within a tile of a shadow edge. One run per arm,
-`warm=0`. Not judged by eye, not timed, not run on Metal.
+`warm=0`. Not timed, not run on Metal.
+
+**2026-12-19: `'mixed'` is the default.** Dennis compared 'thin', 'mixed', 'all', FFX and the reference side by side on
+four clips, this time settled (from frame 16) and in display brightness. His notes: 'thin' still boils a lot, 'mixed'
+looks best.
 
 ## A lone near occluder: `ignoreLoneOccluder` (2026-12-18, opt-in, issue #69)
 
