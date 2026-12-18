@@ -124,7 +124,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (signal === 'shadows') {
     denoiser = new FFX.FfxShadowDenoiser(device);
   } else {
-    // &stats=current|ffx (see FfxReflectionDenoiserOptions.currentFrameStatistics), &tsf=0.7
+    // &stats=current|ffx (see FfxReflectionDenoiserOptions.currentFrameStatistics), &tsf=0.7 (FFX's value; default 0.3)
     const stats = q.get('stats');
     // &hitDistW=<k> (hitDistanceWeight), &hitSource=split (separateHitSources with a synthetic
     // source: screen-space hits on the left half, ray-traced on the right; the seam must stay sharp),
