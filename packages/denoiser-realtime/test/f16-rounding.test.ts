@@ -13,8 +13,37 @@ const u = new Uint32Array(f.buffer);
 const fromBits = (b: number) => { u[0] = b >>> 0; return f[0]; };
 const toBits = (x: number) => { f[0] = x; return u[0]; };
 
-/** Reference: f16 nearest to the f32 x, ties to even (Math.f16round rounds the double, which is exactly x). */
-const reference = (x: number) => Math.f16round(Math.fround(x));
+/**
+ * f16 nearest to the double x, ties to even, in exact double arithmetic: the f16 grid step at x is a power of two, so
+ * x / step is exact and only the integer rounding is left. Used where `Math.f16round` is missing (Node < 24, CI runs 20).
+ */
+function f16roundExact(x: number): number {
+  if (!Number.isFinite(x) || x === 0) return x;
+  const a = Math.abs(x);
+  if (a >= 65520) return Math.sign(x) * Infinity;   // 65504 + half a step rounds to infinity
+  const e = Math.max(Math.floor(Math.log2(a)), -14);
+  let step = 2 ** (e - 10);
+  if (a / step >= 2048) step *= 2;                    // log2 rounding at a binade edge
+  if (a / step < 1024 && e > -14) step /= 2;
+  const q = a / step, r = Math.floor(q), d = q - r;
+  const n = d > 0.5 || (d === 0.5 && r % 2 === 1) ? r + 1 : r;
+  const y = n * step;
+  return x < 0 ? -y : y === 0 && x < 0 ? -0 : y;
+}
+const f16round: (x: number) => number = (Math as unknown as { f16round?: (x: number) => number }).f16round ?? f16roundExact;
+
+/** Reference: f16 nearest to the f32 x, ties to even (rounding the double, which is exactly x). */
+const reference = (x: number) => f16round(Math.fround(x));
+
+test('the exact-arithmetic reference equals Math.f16round where the runtime has it', () => {
+  const native = (Math as unknown as { f16round?: (x: number) => number }).f16round;
+  if (!native) return;
+  for (let i = 0; i < 1 << 20; i++) {
+    const x = fromBits(Math.floor(Math.random() * 2 ** 32));
+    const a = native(x), b = f16roundExact(x);
+    if (!(Object.is(a, b) || (Number.isNaN(a) && Number.isNaN(b)))) assert.fail(`${x}: native ${a}, exact ${b}`);
+  }
+});
 
 /** Compares as bit patterns of the f32 result (so +0 / -0 and NaN are checked too). */
 function check(bits: number, rh = roundHalf) {
