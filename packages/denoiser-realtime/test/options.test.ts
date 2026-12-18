@@ -163,6 +163,14 @@ test('shadows: clampSmallSample changes the clamp window only', () => {
   assert.ok(wgsl('thin').includes('nS < 25.0') && !wgsl('all').includes('nS < 25.0'));
 });
 
+test('shadows: ignoreLoneOccluder only adds the second-smallest tile value', () => {
+  const wgsl = (loneOccluder?: boolean) => shadowTemporalWgsl(false, true, 2, true, true, undefined, true, true, 0, false, loneOccluder ? { loneOccluder } : {});
+  assert.ok(!wgsl().includes('wgMinG2') && !wgsl().includes('tileG'));
+  const on = wgsl(true);
+  assert.ok(on.includes('atomicMin(&wgMinG2, max(gOld, gB))') && on.includes('8.0 * bitcast<f32>(tileG)'));
+  assert.ok(on.includes('vec2u(tileG, atomicLoad(&wgFlags))') && !on.includes('vec2u(atomicLoad(&wgMinG)'));
+});
+
 test('shadows: translucency changes the defaults that depend on it', () => {
   const d = resolveShadowOptions(), t = resolveShadowOptions({ translucency: true });
   assert.deepEqual([d.rotationStep, d.stepTest, d.edgeBox], [0, true, true]);

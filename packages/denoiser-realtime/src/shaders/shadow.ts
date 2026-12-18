@@ -184,6 +184,11 @@ export interface TemporalVariant {
    */
   significance?: number;
   /**
+   * (option ignoreLoneOccluder, our design) the tile's nearest occluder needs a second pixel: where the smallest penumbra
+   * scale of the 8x8 tile is more than 8x below the second smallest, the second smallest is the tile's value.
+   */
+  loneOccluder?: boolean;
+  /**
    * (option clampSmallSample, our design) spread of the clamp window from the adjusted proportion of Agresti & Coull 1998
    * (two lit and two blocked samples added), never less than the plain estimate. 'thin': windows of fewer than 25 taps only.
    */
@@ -421,7 +426,8 @@ fn catmullRom16V(uv: vec2f) -> f32 {
 var<workgroup> sV: array<f32, ${SW * SW}>;     // raw visibility, ${SW}x${SW} = tile + ${HB}-px halo
 ${clampGeo ? `var<workgroup> sN: array<u32, ${SW * SW}>;     // unit world normal, pack4x8snorm (0 = sky / none), same tile` : ''}
 var<workgroup> wgMinG: atomic<u32>;     // min penumbra scale over the tile (f32 bits, >= 0)
-var<workgroup> wgFlags: atomic<u32>;    // 1 fractional history, 2 raw < 1, 4 raw > 0
+${tv.loneOccluder ? `var<workgroup> wgMinG2: atomic<u32>;    // (ignoreLoneOccluder) second smallest penumbra scale over the tile
+` : ''}var<workgroup> wgFlags: atomic<u32>;    // 1 fractional history, 2 raw < 1, 4 raw > 0
 ${clampGeo ? `var<workgroup> wgHi: atomic<u32>;       // max raw visibility over the shared tile (f32 bits; zero-initialized)
 var<workgroup> wgLoInv: atomic<u32>;    // max of 1 - raw visibility
 var<workgroup> wgMixed: u32;            // the shared tile's raw samples disagree (normal tile loaded)` : ''}${fast ? `
@@ -442,7 +448,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_id)
     tHi = max(tHi, v);
     tLo = min(tLo, v);
   }
-  if (li == 0u) { atomicStore(&wgMinG, G_INF); atomicStore(&wgFlags, 0u); }
+  if (li == 0u) { atomicStore(&wgMinG, G_INF); atomicStore(&wgFlags, 0u);${tv.loneOccluder ? ' atomicStore(&wgMinG2, G_INF);' : ''} }
 ${tr ? `  // translucency (M8): raw T of the shared tile (each thread its own texels of sV, no barrier needed)
   var trAny = false;
   for (var i = li; i < ${SW * SW}u; i += 64u) {
@@ -794,8 +800,15 @@ ${young ? `      // young history (our design): on a fresh pixel the 1-spp sampl
       pixW = g.z * SP.pixScale + SP.pixOrtho;` : ''}
 
       // ---- tile stats
-      if (nWn > 0.0) { atomicMin(&wgMinG, bitcast<u32>(max(gAcc, 0.0)) & 0x7FFFFFFFu); }   // (sign bit: as wgHi)
-      var fl = 0u;
+${tv.loneOccluder ? `      // (ignoreLoneOccluder) atomicMin returns the minimum it replaced, so the larger of that and this pixel's value is a
+      // candidate for the second smallest; the smallest of those candidates is the second smallest (ties count twice)
+      if (nWn > 0.0) {
+        let gB = bitcast<u32>(max(gAcc, 0.0)) & 0x7FFFFFFFu;
+        let gOld = atomicMin(&wgMinG, gB);
+        atomicMin(&wgMinG2, max(gOld, gB));
+      }
+` : `      if (nWn > 0.0) { atomicMin(&wgMinG, bitcast<u32>(max(gAcc, 0.0)) & 0x7FFFFFFFu); }   // (sign bit: as wgHi)
+`}      var fl = 0u;
       if (vAcc > 1e-3 && vAcc < 0.999) { fl |= 1u; }
       if (vRaw < 0.999) { fl |= 2u; }
       if (vRaw > 1e-3) { fl |= 4u; }
@@ -807,12 +820,17 @@ ${tr ? `      fl |= trFl;
     textureStore(outTr, p, vec4f(tau, nT));` : ''}
   }
   workgroupBarrier();
-  if (inside(p)) {
+${tv.loneOccluder ? `  // (ignoreLoneOccluder) one pixel whose occluder is far nearer than every other pixel's in the tile (a shadow ray that hit
+  // the surface it started on) would size the kernels of the 3x3 tiles around it like a contact shadow
+  var tileG = atomicLoad(&wgMinG);
+  let tileG2 = atomicLoad(&wgMinG2);
+  if (tileG2 != G_INF && bitcast<f32>(tileG2) > 8.0 * bitcast<f32>(tileG)) { tileG = tileG2; }
+` : ''}  if (inside(p)) {
     // unfiltered output copies (inputs of the spatial passes; final output of inactive tiles)
     var vOut = vAcc;
 ${young ? `    if (yW > 0.0) {
       // pass-0 kernel radius in px at A = 0 from the nearest occluder of this tile (own first)
-      let gT = bitcast<f32>(atomicLoad(&wgMinG));
+      let gT = bitcast<f32>(${tv.loneOccluder ? 'tileG' : 'atomicLoad(&wgMinG)'});
       var rPx = 0.0;
       if (spFlag(SF_NOISE)) {
         rPx = max(gOwn, 0.0) * SP.noiseScale;
@@ -857,7 +875,7 @@ ${packed ? '' : `    textureStore(outV, p, vec4f(vOut, 0.0, 0.0, 0.0));`}${tr ? 
     textureStore(outF, p, vec4f(vOut * tau, vOut));` : ''}
   }
   if (li == 0u) {
-    tileStats[wid.y * SP.tilesX + wid.x] = vec2u(atomicLoad(&wgMinG), atomicLoad(&wgFlags));
+    tileStats[wid.y * SP.tilesX + wid.x] = vec2u(${tv.loneOccluder ? 'tileG' : 'atomicLoad(&wgMinG)'}, atomicLoad(&wgFlags));
   }
 }
 `;
