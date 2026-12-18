@@ -40,7 +40,7 @@ test('the exact-arithmetic reference equals Math.f16round where the runtime has 
   if (!native) return;
   for (let i = 0; i < 1 << 20; i++) {
     const x = fromBits(Math.floor(Math.random() * 2 ** 32));
-    const a = native(x), b = f16roundExact(x);
+    const a: number = native(x), b: number = f16roundExact(x);
     if (!(Object.is(a, b) || (Number.isNaN(a) && Number.isNaN(b)))) assert.fail(`${x}: native ${a}, exact ${b}`);
   }
 });
