@@ -533,7 +533,7 @@ const out = shadows.dispatch(
   (surfaces facing away from the light stay black), `rotationStep` [0; 0.618 turns the kernel every frame], `stepTest`
   [true] and `edgeBox` [true] (crisper hard edges and contacts, no trail behind moving hard shadows),
   `terminatorAnalytic` [true] and `horizonSnap` [true] (**need the exact light**, see below), `floorE` [0.05] (sharp
-  contacts), `clampSmallSample` ['thin'; false or 'all'] (dark blobs on thin ledges, below), `ignoreLoneOccluder` [true]
+  contacts), `clampSmallSample` ['thin'; false, 'all' or 'mixed'] (dark blobs on thin ledges, below), `ignoreLoneOccluder` [true]
   (a noisy square in a soft shadow, below).
 - Opt-in: `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, below), `lightMotion` [0] (moving
   lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
@@ -556,7 +556,9 @@ const out = shadows.dispatch(
 On a thin ledge the filter has only a few samples. When they are all black by chance it used to take that for a real
 change and jump to black. `'thin'` (the default) stops that on thin surfaces, with next to no lag after a light jump.
 `'all'` does it everywhere: soft shadow edges get 1 to 10 % closer to the reference and flicker less, but a faint trail
-follows moving shadows and a light jump takes a few frames longer. `false` is the behaviour before 2026-12-18.
+follows moving shadows and a light jump takes a few frames longer. `'mixed'` (opt-in, 2026-12-19) is `'all'` except where
+every sample of an 8x8 tile agrees: as calm as `'all'` in the dark part of a soft shadow, with about half its trail.
+`false` is the behaviour before 2026-12-18.
 Dennis compared the three by eye and chose `'thin'`. A small dark knot at the baseboard of the test scene stays with every setting
 (its cause and fix: `ignoreLoneOccluder`, below), and soft shadows still boil.
 Numbers: `docs/research/rt-denoiser/tracks/s.md`, "Small samples in the clamp".

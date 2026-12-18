@@ -435,8 +435,8 @@ export const OPTIONS: ReviewOption[] = [
   },
   {
     id: 'shadows.clampSmallSample', filter: 'shadows', key: 'clampSmallSample', targets: ['shadows'],
-    values: [false, 'thin', 'all'], valueLabels: { thin: 'thin surfaces only' }, default: 'thin', changes: [{ on: '2026-12-18', from: false, by: 'Dennis, #69' }], status: 'default',
-    look: 'Soft shadows on thin ledges and in their dark part: off, small black blobs that flicker; all should be a smooth gradient. Then look for a faint trail behind the moving shadow, and press "light step" (key B): all takes a few frames longer to finish.',
+    values: [false, 'thin', 'all', 'mixed'], valueLabels: { thin: 'thin surfaces only', mixed: 'all, less trail' }, candidate: 'mixed', default: 'thin', changes: [{ on: '2026-12-18', from: false, by: 'Dennis, #69' }], status: 'default',
+    look: 'Soft shadows on thin ledges and in their dark part: off, small black blobs that flicker; all should be a smooth gradient. Then look for a faint trail behind the moving shadow, and press "light step" (key B): all takes a few frames longer to finish. mixed should be as calm as all in the dark part of a soft shadow, with less of a trail.',
     where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the knot's wall shadow where it crosses the baseboard" },
   },
   {

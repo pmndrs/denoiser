@@ -269,9 +269,11 @@ export interface ShadowDenoiserOptions {
    * samples on its own surface; a dark penumbra) the spread is 0, the window shuts and the history jumps to pure black or
    * white. With this on, the spread counts two more lit and two more blocked samples (the adjusted proportion of Agresti &
    * Coull 1998), so the window stays open. 'thin': only where fewer than 25 samples are on the pixel's surface. 'all':
-   * everywhere; calmer and closer to the reference in penumbrae, a little slower after a hard light change. Opaque path only.
+   * everywhere; calmer and closer to the reference in penumbrae, a little slower after a hard light change. 'mixed' (2026-12-19, opt-in):
+   * as 'all', but not in 8x8 tiles whose samples all agree, so a shadow that has left a region leaves less of a trail. Needs
+   * `uniformFastPath` and `clampGeometry` (the defaults); without them it is 'all'. Opaque path only.
    */
-  clampSmallSample?: false | 'thin' | 'all';
+  clampSmallSample?: false | 'thin' | 'all' | 'mixed';
   /**
    * Noise-scaled stabilizer box (track S phase 2, our design; default 0 = off, WGSL unchanged): the stabilization's box
    * gate (`stabilizeBox`) grows by stabilizeBoxSigma x E / sqrt(A + 1), the leftover noise of the temporal estimate (E =
@@ -542,7 +544,7 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
       if (o.lightMotion > 0) this.temporalVariant.lightMotion = true;
       if (o.antiLagSignificance > 0) this.temporalVariant.significance = o.antiLagSignificance;
       if (o.ignoreLoneOccluder) this.temporalVariant.loneOccluder = true;
-      if (o.clampSmallSample && !['thin', 'all'].includes(o.clampSmallSample)) throw new Error(`ShadowDenoiser: unknown clampSmallSample '${o.clampSmallSample}'`);
+      if (o.clampSmallSample && !['thin', 'all', 'mixed'].includes(o.clampSmallSample)) throw new Error(`ShadowDenoiser: unknown clampSmallSample '${o.clampSmallSample}'`);
       if (o.clampSmallSample) this.temporalVariant.smallSample = o.clampSmallSample;
       if (o.uniformFastPath && o.clampGeometry) this.temporalVariant.fast = true;
     }

@@ -154,13 +154,18 @@ test('per-signal defaults: SH resolve and the specular variants', () => {
 });
 
 test('shadows: clampSmallSample changes the clamp window only', () => {
-  const wgsl = (smallSample?: 'thin' | 'all') => shadowTemporalWgsl(false, true, 2, true, true, undefined, true, true, 0, false, smallSample ? { smallSample } : {});
+  const wgsl = (smallSample?: 'thin' | 'all' | 'mixed', fast = false) => shadowTemporalWgsl(false, true, 2, true, true, undefined, true, true, 0, false, { ...(smallSample ? { smallSample } : {}), ...(fast ? { fast: true } : {}) });
   assert.ok(!wgsl().includes('sigW'));
   for (const k of ['thin', 'all'] as const) {
     const on = wgsl(k).split('\n'), off = new Set(wgsl().split('\n'));
     assert.deepEqual(on.filter((l) => !off.has(l) && !l.trim().startsWith('//')).map((l) => l.trim().split(' ')[1]), ['pW', 'sigW', 'win'], k);
   }
   assert.ok(wgsl('thin').includes('nS < 25.0') && !wgsl('all').includes('nS < 25.0'));
+  // 'mixed' is 'all' except for one line, and is 'all' without the uniform-tile flag
+  assert.equal(wgsl('mixed'), wgsl('all'));
+  const mixed = wgsl('mixed', true).split('\n'), all = wgsl('all', true).split('\n');
+  assert.deepEqual(mixed.map((l, i) => (l === all[i] ? '' : l.trim().split(' ')[1])).filter(Boolean), ['sigW']);
+  assert.ok(mixed.some((l) => l.includes('uniTile != 0u && nS >= 25.0')));
 });
 
 test('shadows: ignoreLoneOccluder only adds the second-smallest tile value', () => {
