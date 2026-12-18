@@ -114,6 +114,8 @@ machine's paths in it).
   | | on, 0.7 (default) | 0.012 | 0.072 | 199 |
   | | on, 0.3 | 0.007 | 0.078 | 149 |
 
-  Two clips of one small bright light, not looked at by eye. The default stays 0.7.
+  **0.3 is the default since 2026-12-18.** Dennis compared 0.7 and 0.3 side by side on these two clips and on the
+  helmet turntable and the Sponza orbit, and chose 0.3. On those two, 0.3 flickers about a third less (0.0102 to 0.0063,
+  0.0222 to 0.0154 of the reference's light) and loses a little more light (missing 0.049 to 0.059, 0.123 to 0.145).
 
 Per-capture tables: `data/c28/`.

@@ -533,9 +533,8 @@ const out = shadows.dispatch(
   (surfaces facing away from the light stay black), `rotationStep` [0; 0.618 turns the kernel every frame], `stepTest`
   [true] and `edgeBox` [true] (crisper hard edges and contacts, no trail behind moving hard shadows),
   `terminatorAnalytic` [true] and `horizonSnap` [true] (**need the exact light**, see below), `floorE` [0.05] (sharp
-  contacts).
-- Opt-in: `ignoreLoneOccluder` [false] (a noisy square in a soft shadow, below), `clampSmallSample` [false; 'thin' or 'all'] (dark blobs on thin ledges, noisy soft shadows, below),
-  `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, below), `lightMotion` [0] (moving
+  contacts), `clampSmallSample` ['thin'; false or 'all'] (dark blobs on thin ledges, below).
+- Opt-in: `ignoreLoneOccluder` [false] (a noisy square in a soft shadow, below), `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, below), `lightMotion` [0] (moving
   lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
   `normalThreshold` [0] / `normalTest` ['center'] (history normal test; passes rule 9 but gains only +0.01 dB for
   +5.8 % cost). Translucency options: below.
@@ -551,12 +550,14 @@ const out = shadows.dispatch(
   capture it is calmer than FFX (fewer single-pixel pops) and sharper than today's default (+0.55 dB, FLIP −8 %), but
   it loses 0.27 dB on a panning capture, so it is not the default yet. Try it on your scene.
 
-### Dark blobs on thin ledges and in soft shadows (opt-in, 2026-12-17)
+### Dark blobs on thin ledges and in soft shadows (`clampSmallSample`, 'thin' by default since 2026-12-18)
 
-`clampSmallSample: 'all'` helps where a soft shadow falls on a thin ledge, or where its dark part looks blotchy. Without it
-the filter can take a few samples that are all black by chance for a real change, and jump to black. Soft shadow edges get
-1 to 10 % closer to the reference and flicker less. The price is a faint trail behind moving shadows, and a slower finish
-after a light jumps. `'thin'` does it only on thin surfaces: less gain, next to no lag after a light jump.
+On a thin ledge the filter has only a few samples. When they are all black by chance it used to take that for a real
+change and jump to black. `'thin'` (the default) stops that on thin surfaces, with next to no lag after a light jump.
+`'all'` does it everywhere: soft shadow edges get 1 to 10 % closer to the reference and flicker less, but a faint trail
+follows moving shadows and a light jump takes a few frames longer. `false` is the behaviour before 2026-12-18.
+Dennis compared the three by eye and chose `'thin'`. A small dark knot at the baseboard of the test scene stays with every setting
+(its cause and fix: `ignoreLoneOccluder`, below), and soft shadows still boil.
 Numbers: `docs/research/rt-denoiser/tracks/s.md`, "Small samples in the clamp".
 
 ### A noisy square in a soft shadow (`ignoreLoneOccluder`, opt-in, 2026-12-18)

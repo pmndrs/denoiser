@@ -39,7 +39,8 @@ const SETS = [
   ['svgf-auto defaults', 'replay-check', 'svgf-auto', ''],
   ['ffx-reflections', 'replay-check', 'ffx-reflections', ''],
   ['ffx-reflections preserveEnergy', 'replay-check', 'ffx-reflections', 'preserveEnergy=1'],
-  ['ffx-reflections as FFX', 'replay-check', 'ffx-reflections', 'preserveEnergy=0'],
+  ['ffx-reflections as FFX', 'replay-check', 'ffx-reflections', 'preserveEnergy=0&tsf=0.7'],
+  ['ffx-reflections tsf 0.7', 'replay-check', 'ffx-reflections', 'tsf=0.7'],
   ['svgf-auto fireflyClamp 0', 'replay-check', 'svgf-auto', 'fireflyClamp=0'],
   ['svgf (antiLag off)', 'replay-check', 'svgf', ''],
   ['svgf-auto jittered', 'replay-check-jitter', 'svgf-auto', ''],
@@ -56,7 +57,8 @@ const SETS = [
   ['recurrent', 'replay-check', 'recurrent', ''],
   ['shadows', 'replay-check', 'shadows', ''],
   ['shadows jittered', 'replay-check-jitter', 'shadows', ''],
-  ['shadows clampSmallSample', 'replay-check', 'shadows', 'sh.clampSmallSample=all'],
+  ['shadows clampSmallSample all', 'replay-check', 'shadows', 'sh.clampSmallSample=all'],
+  ['shadows clampSmallSample off', 'replay-check', 'shadows', 'sh.clampSmallSample=false'],
   ['shadows ignoreLoneOccluder', 'replay-check', 'shadows', 'sh.ignoreLoneOccluder=true'],
 ].map(([name, capture, denoiser, settings], k) => ({ name, capture, denoiser, settings, output: `rc${String(k).padStart(2, '0')}-${denoiser}` }))
   .filter((s) => !ONLY || s.name.includes(ONLY));

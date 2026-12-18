@@ -17,6 +17,9 @@ paraphrases or "summarizes the logic of" NRD code. That covers:
 - compiled or decompiled NRD shaders, and captures of them (RenderDoc, PIX);
 - forks, mirrors and third-party ports of NRD (Unity/Unreal/WebGPU ports,
   `dust-engine/NVIDIA_RayTracingDenoiser`, etc.).
+- `meshy-dev/ThreeRT` history before commit `5cb95f6`: its own authors replaced denoiser passes there
+  whose NRD provenance they could not establish (meshy-dev/ThreeRT#78, their `docs/PROVENANCE.md`; pathtracer D35).
+  Read it only at `5cb95f6` or later, after the provenance scan.
 
 ## 2. Allowed sources
 

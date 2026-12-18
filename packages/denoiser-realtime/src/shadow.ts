@@ -264,7 +264,7 @@ export interface ShadowDenoiserOptions {
    */
   ignoreLoneOccluder?: boolean;
   /**
-   * Clamp window for small samples (our design; default false = off, WGSL unchanged). The temporal clamp takes its width from
+   * Clamp window for small samples (our design; default 'thin' since 2026-12-18, Dennis, issue #69; false = off). The temporal clamp takes its width from
    * the spread of the raw 0 / 1 samples around the pixel. Where those all agree by chance (a thin ledge has about 5
    * samples on its own surface; a dark penumbra) the spread is 0, the window shuts and the history jumps to pure black or
    * white. With this on, the spread counts two more lit and two more blocked samples (the adjusted proportion of Agresti &
@@ -348,7 +348,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     lightMotion: o.lightMotion ?? 0,
     antiLagSignificance: o.antiLagSignificance ?? 0,
     ignoreLoneOccluder: o.ignoreLoneOccluder ?? false,
-    clampSmallSample: o.clampSmallSample ?? false,
+    clampSmallSample: o.clampSmallSample ?? 'thin',
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
     uniformFastPath: o.uniformFastPath ?? true,   // track S phase 3 (bit-identical to false, cheaper)
     backfacePass: o.backfacePass ?? true,

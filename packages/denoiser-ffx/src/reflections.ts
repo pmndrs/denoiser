@@ -62,7 +62,8 @@ export interface FfxReflectionInputs extends SpecularInputs {
 export interface FfxReflectionDenoiserOptions {
   /**
    * FFX `temporalStabilityFactor` (history clip box scale; higher = more stable,
-   * more ghosting). Default 0.7 (FidelityFX SSSR sample default).
+   * more ghosting). Default 0.3 since 2026-12-18 (Dennis, issue #69: less ghosting and fewer
+   * sparkles); 0.7 is the FidelityFX SSSR sample's value.
    */
   temporalStabilityFactor?: number;
   /**
@@ -192,7 +193,7 @@ export class FfxReflectionDenoiser implements TemporalDenoiser<FfxReflectionInpu
   constructor(device: GPUDevice, options: FfxReflectionDenoiserOptions = {}) {
     this.device = device;
     this.opts = {
-      temporalStabilityFactor: options.temporalStabilityFactor ?? 0.7,
+      temporalStabilityFactor: options.temporalStabilityFactor ?? 0.3,
       roughnessThreshold: options.roughnessThreshold ?? 1.0,
       roughnessIsPerceptual: options.roughnessIsPerceptual ?? true,
       missDistance: options.missDistance,
