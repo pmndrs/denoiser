@@ -533,8 +533,9 @@ const out = shadows.dispatch(
   (surfaces facing away from the light stay black), `rotationStep` [0; 0.618 turns the kernel every frame], `stepTest`
   [true] and `edgeBox` [true] (crisper hard edges and contacts, no trail behind moving hard shadows),
   `terminatorAnalytic` [true] and `horizonSnap` [true] (**need the exact light**, see below), `floorE` [0.05] (sharp
-  contacts), `clampSmallSample` ['thin'; false or 'all'] (dark blobs on thin ledges, below).
-- Opt-in: `ignoreLoneOccluder` [false] (a noisy square in a soft shadow, below), `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, below), `lightMotion` [0] (moving
+  contacts), `clampSmallSample` ['thin'; false or 'all'] (dark blobs on thin ledges, below), `ignoreLoneOccluder` [true]
+  (a noisy square in a soft shadow, below).
+- Opt-in: `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, below), `lightMotion` [0] (moving
   lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
   `normalThreshold` [0] / `normalTest` ['center'] (history normal test; passes rule 9 but gains only +0.01 dB for
   +5.8 % cost). Translucency options: below.
@@ -560,13 +561,14 @@ Dennis compared the three by eye and chose `'thin'`. A small dark knot at the ba
 (its cause and fix: `ignoreLoneOccluder`, below), and soft shadows still boil.
 Numbers: `docs/research/rt-denoiser/tracks/s.md`, "Small samples in the clamp".
 
-### A noisy square in a soft shadow (`ignoreLoneOccluder`, opt-in, 2026-12-18)
+### A noisy square in a soft shadow (`ignoreLoneOccluder`, on by default since 2026-12-18)
 
-If one small square of a soft shadow stays speckled in every frame, look for a single pixel whose shadow ray hit the
-surface it started on (a seam, a self-intersection). Its occluder distance is about 0, and the filter then treats the 24
-pixels around it as a contact shadow and hardly blurs them. `ignoreLoneOccluder: true` ignores a nearest occluder that
-only one pixel of an 8x8 tile reports. On the test scene the square goes from 13.4 % pure-black pixels to 0.1 % (with
-`clampSmallSample: 'all'`); five other clips stay within 0.01 dB. Not yet measured on hard contact shadows.
+A single pixel whose shadow ray hits the surface it started on (a seam, a self-intersection) reports an occluder at
+distance about 0. The filter used to treat the 24 pixels around it as a contact shadow and hardly blur them: one small
+square of a soft shadow stayed speckled in every frame. Now a nearest occluder that only one pixel of an 8x8 tile
+reports is ignored. `false` is the behaviour before. On the test scene the square goes from 13.4 % pure-black pixels to 0.1 % (with
+`clampSmallSample: 'all'`); five other clips stay within 0.01 dB. Hard contact shadows are
+unchanged (three hard-light clips: identical, or 0.003 % of pixels).
 Numbers: `docs/research/rt-denoiser/tracks/s.md`, "A lone near occluder".
 
 ### Shadow defaults since 2026-10-27, and the exact-light requirement

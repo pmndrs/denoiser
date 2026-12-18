@@ -256,7 +256,7 @@ export interface ShadowDenoiserOptions {
    */
   antiLagSignificance?: number;
   /**
-   * Ignore a lone near occluder (our design; default false = off, WGSL unchanged). The spatial kernel of a pixel takes the
+   * Ignore a lone near occluder (our design; default true since 2026-12-18, Dennis, issue #69; false = off). The spatial kernel of a pixel takes the
    * nearest occluder of the 3x3 tiles around it, so soft shadows don't blur over contact shadows. A shadow ray that hits
    * the surface it started on (a seam, a self-intersection) reports an occluder at distance ~0 in one pixel, and that one
    * pixel then makes a 24-px square of the soft shadow around it noisy. With this on, a tile's nearest occluder counts
@@ -347,7 +347,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     horizonSnap: o.horizonSnap ?? true, // q24 (a)
     lightMotion: o.lightMotion ?? 0,
     antiLagSignificance: o.antiLagSignificance ?? 0,
-    ignoreLoneOccluder: o.ignoreLoneOccluder ?? false,
+    ignoreLoneOccluder: o.ignoreLoneOccluder ?? true,
     clampSmallSample: o.clampSmallSample ?? 'thin',
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
     uniformFastPath: o.uniformFastPath ?? true,   // track S phase 3 (bit-identical to false, cheaper)

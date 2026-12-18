@@ -429,7 +429,7 @@ export const OPTIONS: ReviewOption[] = [
   },
   {
     id: 'shadows.ignoreLoneOccluder', filter: 'shadows', key: 'ignoreLoneOccluder', targets: ['shadows'],
-    values: [false, true], default: false, candidate: true, status: 'opt-in',
+    values: [false, true], default: true, changes: [{ on: '2026-12-18', from: false, by: 'Dennis, #69' }], status: 'default',
     look: 'A small square of a soft shadow that stays speckled in every frame: on should blend it into the shadow around it. Then check that contact shadows (where an object touches the floor) stay as sharp as with off.',
     where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the knot's wall shadow where it crosses the baseboard; then the table legs on the floor" },
   },
