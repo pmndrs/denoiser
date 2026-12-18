@@ -428,6 +428,12 @@ export const OPTIONS: ReviewOption[] = [
     where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the floor shadows of the table and chair, and the knot's wall shadow" },
   },
   {
+    id: 'shadows.ignoreLoneOccluder', filter: 'shadows', key: 'ignoreLoneOccluder', targets: ['shadows'],
+    values: [false, true], default: false, candidate: true, status: 'opt-in',
+    look: 'A small square of a soft shadow that stays speckled in every frame: on should blend it into the shadow around it. Then check that contact shadows (where an object touches the floor) stay as sharp as with off.',
+    where: { scene: 'knot', path: 'knot-static', signal: 'shadow', note: "the knot's wall shadow where it crosses the baseboard; then the table legs on the floor" },
+  },
+  {
     id: 'shadows.clampSmallSample', filter: 'shadows', key: 'clampSmallSample', targets: ['shadows'],
     values: [false, 'thin', 'all'], valueLabels: { thin: 'thin surfaces only' }, default: false, candidate: 'all', status: 'opt-in',
     look: 'Soft shadows on thin ledges and in their dark part: off, small black blobs that flicker; all should be a smooth gradient. Then look for a faint trail behind the moving shadow, and press "light step" (key B): all takes a few frames longer to finish.',

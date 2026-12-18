@@ -256,6 +256,14 @@ export interface ShadowDenoiserOptions {
    */
   antiLagSignificance?: number;
   /**
+   * Ignore a lone near occluder (our design; default false = off, WGSL unchanged). The spatial kernel of a pixel takes the
+   * nearest occluder of the 3x3 tiles around it, so soft shadows don't blur over contact shadows. A shadow ray that hits
+   * the surface it started on (a seam, a self-intersection) reports an occluder at distance ~0 in one pixel, and that one
+   * pixel then makes a 24-px square of the soft shadow around it noisy. With this on, a tile's nearest occluder counts
+   * only if a second pixel of the tile is within 8x of it. Opaque path only.
+   */
+  ignoreLoneOccluder?: boolean;
+  /**
    * Clamp window for small samples (our design; default false = off, WGSL unchanged). The temporal clamp takes its width from
    * the spread of the raw 0 / 1 samples around the pixel. Where those all agree by chance (a thin ledge has about 5
    * samples on its own surface; a dark penumbra) the spread is 0, the window shuts and the history jumps to pure black or
@@ -339,6 +347,7 @@ export function resolveShadowOptions(o: ShadowDenoiserOptions = {}): Resolved {
     horizonSnap: o.horizonSnap ?? true, // q24 (a)
     lightMotion: o.lightMotion ?? 0,
     antiLagSignificance: o.antiLagSignificance ?? 0,
+    ignoreLoneOccluder: o.ignoreLoneOccluder ?? false,
     clampSmallSample: o.clampSmallSample ?? false,
     stabilizeBoxSigma: o.stabilizeBoxSigma ?? 0,
     uniformFastPath: o.uniformFastPath ?? true,   // track S phase 3 (bit-identical to false, cheaper)
@@ -532,6 +541,7 @@ export class ShadowDenoiser implements TemporalDenoiser<ShadowInputs> {
       if (o.horizonSnap) this.temporalVariant.horizonSnap = true;
       if (o.lightMotion > 0) this.temporalVariant.lightMotion = true;
       if (o.antiLagSignificance > 0) this.temporalVariant.significance = o.antiLagSignificance;
+      if (o.ignoreLoneOccluder) this.temporalVariant.loneOccluder = true;
       if (o.clampSmallSample && !['thin', 'all'].includes(o.clampSmallSample)) throw new Error(`ShadowDenoiser: unknown clampSmallSample '${o.clampSmallSample}'`);
       if (o.clampSmallSample) this.temporalVariant.smallSample = o.clampSmallSample;
       if (o.uniformFastPath && o.clampGeometry) this.temporalVariant.fast = true;

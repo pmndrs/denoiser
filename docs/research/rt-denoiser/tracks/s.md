@@ -1009,3 +1009,41 @@ Frames 8 on, off / thin / all. Error and flicker of 255, on pixels where the ref
 - Cost at 1080p (RTX 3060 laptop, GPU shared with another job): 1.526 ms off, 1.537 'thin', 1.533 'all'.
 
 Limits: one run per arm, `warm=0`. Not looked at in motion. Not checked on Metal. Opaque path only.
+
+## A lone near occluder: `ignoreLoneOccluder` (2026-12-18, opt-in, issue #69)
+
+Dennis marked a square on golden G2 that stays speckled in every frame, with every `clampSmallSample` setting: 15 px at
+x 511, y 385. The reference there is a deep penumbra, about 4 % lit. With 'all' the mean is right, but 13.4 % of the
+pixels are exactly 0 next to neighbours at 2 to 4 %.
+
+Cause: pixel (512, 378), on the front of the baseboard, reports an occluder at distance 1.7e-6 in every frame (its
+neighbours: 0.7). The shadow ray hit the seam of the surface it started on. The temporal pass takes the smallest penumbra
+scale of each 8x8 tile, and the spatial passes use the smallest of the 3x3 tiles, so that one pixel gives the 24x24 px
+around it a contact-shadow kernel, about 1 px. Turning `floorE` off (the kernel floor then stays 1 px, not 0.5) was the
+lead: 13.4 % to 3.9 %.
+
+The option: a tile's smallest value counts only if the second smallest is within 8x of it; else the second smallest is
+used. One more `atomicMin` per pixel (`atomicMin` returns the value it replaced; the smallest of max(replaced, own) over
+the tile is the second smallest), no extra barrier.
+
+Frames 16 on. "Pure black": pixels below 0.004. Box: Dennis's mark. Dark penumbra: reference 0.01 to 0.15, x 470..560,
+y 350..410.
+
+| setting | box: pure black | box: error of 255 | dark penumbra: pure black | dark penumbra: error |
+|---|---|---|---|---|
+| off | 43.2 % | 8.34 | 25.1 % | 6.73 |
+| off + option | 23.6 % | 6.65 | 21.8 % | 6.23 |
+| 'thin' | 29.5 % | 6.15 | 20.3 % | 6.01 |
+| 'thin' + option | 11.6 % | 4.92 | 18.1 % | 5.61 |
+| 'all' | 13.4 % | 3.49 | 2.2 % | 3.08 |
+| 'all' + option | 0.1 % | 2.91 | 1.1 % | 2.88 |
+
+- The square needs both: the option removes the hard kernel, 'all' stops the clamp from snapping a dark penumbra to black.
+- **'thin' leaves a fifth of the dark penumbra pure black.** That is the crushed dark end of the shadow, a different
+  defect from the square, and 'all' is what fixes it.
+- Other clips, option off to on (with clampSmallSample off): golden G3 orbit 29.62 to 29.62 dB, G4 pan 24.24 to 24.24,
+  std540-light 35.69 to 35.69, std540-object 36.36 to 36.35, three-knot-orbit 33.51 to 33.51; 0.04 to 2.6 % of pixels
+  change at all.
+
+Limits: one run per arm. The hard-contact clips (`sm-hard-*`) were not on this machine, so contact sharpness is not
+measured. Not checked on Metal. GPU time not measured (one more atomic per pixel). Opaque path only.

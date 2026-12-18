@@ -534,7 +534,7 @@ const out = shadows.dispatch(
   [true] and `edgeBox` [true] (crisper hard edges and contacts, no trail behind moving hard shadows),
   `terminatorAnalytic` [true] and `horizonSnap` [true] (**need the exact light**, see below), `floorE` [0.05] (sharp
   contacts).
-- Opt-in: `clampSmallSample` [false; 'thin' or 'all'] (dark blobs on thin ledges, noisy soft shadows, below),
+- Opt-in: `ignoreLoneOccluder` [false] (a noisy square in a soft shadow, below), `clampSmallSample` [false; 'thin' or 'all'] (dark blobs on thin ledges, noisy soft shadows, below),
   `antiLagSignificance` [0] + `stabilizeBoxSigma` [0] (calmer soft shadows, below), `lightMotion` [0] (moving
   lights, below), `noiseCap` [0] / `noiseCapSettled` [false] (sharper near-hard shadows, more boil in wide penumbrae),
   `normalThreshold` [0] / `normalTest` ['center'] (history normal test; passes rule 9 but gains only +0.01 dB for
@@ -558,6 +558,15 @@ the filter can take a few samples that are all black by chance for a real change
 1 to 10 % closer to the reference and flicker less. The price is a faint trail behind moving shadows, and a slower finish
 after a light jumps. `'thin'` does it only on thin surfaces: less gain, next to no lag after a light jump.
 Numbers: `docs/research/rt-denoiser/tracks/s.md`, "Small samples in the clamp".
+
+### A noisy square in a soft shadow (`ignoreLoneOccluder`, opt-in, 2026-12-18)
+
+If one small square of a soft shadow stays speckled in every frame, look for a single pixel whose shadow ray hit the
+surface it started on (a seam, a self-intersection). Its occluder distance is about 0, and the filter then treats the 24
+pixels around it as a contact shadow and hardly blurs them. `ignoreLoneOccluder: true` ignores a nearest occluder that
+only one pixel of an 8x8 tile reports. On the test scene the square goes from 13.4 % pure-black pixels to 0.1 % (with
+`clampSmallSample: 'all'`); five other clips stay within 0.01 dB. Not yet measured on hard contact shadows.
+Numbers: `docs/research/rt-denoiser/tracks/s.md`, "A lone near occluder".
 
 ### Shadow defaults since 2026-10-27, and the exact-light requirement
 
