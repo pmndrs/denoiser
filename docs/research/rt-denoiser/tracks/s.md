@@ -1008,4 +1008,8 @@ Frames 8 on, off / thin / all. Error and flicker of 255, on pixels where the ref
   jump far worse: 25.4 dB on std540-light, against 35.7 off and 35.3 with 'all'.
 - Cost at 1080p (RTX 3060 laptop, GPU shared with another job): 1.526 ms off, 1.537 'thin', 1.533 'all'.
 
-Limits: one run per arm, `warm=0`. Not looked at in motion. Not checked on Metal. Opaque path only.
+Limits: one run per arm, `warm=0`. Not checked on Metal. Opaque path only.
+
+**2026-12-18: `'thin'` is the default.** Dennis compared off, 'thin' and 'all' side by side on four clips and chose
+'thin'. His notes: neither setting fully fixes the baseboard (a small dark knot stays, with 'all' too), and all three
+still boil a lot. Both are open.
