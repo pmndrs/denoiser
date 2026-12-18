@@ -363,7 +363,8 @@ gi.dispatch({ radiance: diffuseDemod, hitDistance /* optional, world units, 0 = 
   specular (fails rule 9's boil clause). Use it when the scene is dominated by dense or normal-mapped geometry and
   sharpness matters more than a calm image under camera motion; keep the default otherwise.
   `f16Rounding` ['nearest' since 2026-10-27 (Dennis q25 (a)): round to nearest before every rgba16float store (Metal
-  truncates); diffuse +0.13 dB, specular +0.03, FLIP −10 / −3 %, no cost, results `DISTANCE-LONG.md` §6;
+  truncates the store; Chrome / D3D12 truncates the store and `pack2x16float` too, so the rounding is integer arithmetic
+  on the f32 bits, not unpack(pack(v)), pmndrs/pathtracer#27); diffuse +0.13 dB, specular +0.03, FLIP −10 / −3 %, no cost, results `DISTANCE-LONG.md` §6;
   `OcclusionDenoiser`'s recurrent mode keeps 'store' (not in that A/B)].
 
 | pass | reads → writes | formats |
@@ -746,8 +747,8 @@ const rgb = gi.dispatch(
   by rounding to nearest; the plain filter does too since `f16Rounding: 'nearest'` became its default (2026-10-27;
   before, its `rgba16float` stores truncated on Metal and SH read ~0.1 dB better).
 - **The 2026-10-27 SVGF default flips don't apply to `'sh'`**: `antiLagChroma` and `normalTest` other than 'center' need
-  the radiance payload, and `f16Rounding` stays 'store' (SH's own packing already rounds to nearest; the fused output's
-  store was not measured).
+  the radiance payload, and `f16Rounding` stays 'store' (SH's own packing rounds to nearest on Metal, but `pack2x16float` truncates on Chrome / D3D12; the
+  fused output's store was not measured).
 
 ### Results (provisional; full tables in `docs/research/rt-denoiser/results/M7.md`)
 
