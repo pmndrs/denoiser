@@ -194,6 +194,11 @@ export class Gi1Denoiser implements TemporalDenoiser<Gi1Inputs> {
    */
   get debugDeltaMask(): GPUTexture | undefined { return this.deltaMask[(this.frame - 1) & 1]; }
 
+  /** Latest 4-sample mean RGB and luminance variance. Borrowed until the next frame. */
+  get debugShortHistory(): GPUTexture | undefined {
+    return this.frame > 0 ? this.shortHistory[(this.frame - 1) & 1] : undefined;
+  }
+
   /** GPU bytes held now (the previous depth / normal copies only once the denoiser keeps its own). */
   get memoryBytes(): number {
     const textures = [...this.color, ...this.shortHistory, ...this.deltaMask, this.keptDepth, this.keptNormal, this.output];
@@ -248,7 +253,7 @@ export class Gi1Denoiser implements TemporalDenoiser<Gi1Inputs> {
     // Capsaicin: RGBA16F colour (stored rounded to nearest here, see shaders/gi1.ts).
     this.color = [tex('color0', 'rgba16float'), tex('color1', 'rgba16float')];
     // Port addition (historyClamp): the short history, rgb mean and luminance² mean.
-    this.shortHistory = [tex('short0', 'rgba16float'), tex('short1', 'rgba16float')];
+    this.shortHistory = [tex('short0', 'rgba16float', GPUTextureUsage.COPY_SRC), tex('short1', 'rgba16float', GPUTextureUsage.COPY_SRC)];
     // Capsaicin: R16F delta and R8_SNORM blur mask; two halves of one r32uint here.
     const copySrc = GPUTextureUsage.COPY_SRC;
     this.deltaMask = [tex('deltaMask0', 'r32uint', copySrc), tex('deltaMask1', 'r32uint', copySrc)];
