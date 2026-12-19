@@ -1014,6 +1014,50 @@ Limits: one run per arm, `warm=0`. Not checked on Metal. Opaque path only.
 'thin'. His notes: neither setting fully fixes the baseboard (a small dark knot stays, with 'all' too), and all three
 still boil a lot. Both are open.
 
+## Where soft shadows boil, and `clampSmallSample: 'mixed'` (2026-12-19, the default, issue #69)
+
+Dennis: soft shadows still boil with every setting. Measured on golden G2, frames 16 on, pixels where the reference moves
+less than 0.01 per frame. Mean change per frame in display levels (gamma 2.2, of 255), by reference brightness:
+
+| | 0.02 to 0.1 | 0.1 to 0.3 | 0.3 to 0.7 | 0.7 to 0.98 | dark pixels that jump more than 4 levels |
+|---|---|---|---|---|---|
+| reference | 0.44 | 0.33 | 0.13 | 0.09 | 1.4 % |
+| off | 1.39 | 0.92 | 0.31 | 0.24 | 6.2 % |
+| 'thin' (the default then) | 1.25 | 0.85 | 0.31 | 0.23 | 5.2 % |
+| 'all' | 0.75 | 0.69 | 0.29 | 0.20 | 2.9 % |
+| 'mixed' | 0.77 | 0.69 | 0.29 | 0.20 | 2.9 % |
+| 'thin', `antiLagSignificance` 3, `stabilizeBoxSigma` 1 | 1.15 | 0.55 | 0.18 | 0.18 | 4.5 % |
+| 'all' with the same two | 0.66 | 0.49 | 0.18 | 0.16 | 2.3 % |
+| `clampFloor` 0.1 | 0.86 | 0.64 | 0.23 | 0.19 | 3.1 % |
+| FFX | 0.84 | 0.76 | 0.41 | 0.29 | 2.1 % |
+
+- **The boil is in the dark end.** From 0.1 up 'thin' is level with FFX or calmer. Below 0.1 it is 1.5 times FFX, and
+  the display curve makes a dark step two to five times larger than a bright one.
+- **Cause: the clamp.** In a dark penumbra the 25 raw samples are all blocked in many frames, the window shuts at its floor
+  and the history is pulled to this frame's 25-sample mean. No anti-lag (`antiLagGain: 0`) gives 1.12, so restarts are a
+  small part. A wider window ('all', or a higher floor) is what helps.
+- **Cold start.** Frame 1 changes 4.5 levels in penumbrae (linear), frame 8 1.0, from frame 16 on 0.6 to 0.7; the reference
+  0.4. The four look-check clips of 12-18 looped from a cold start and two were 16 and 24 frames long, so much of what they
+  showed was warm-up.
+- **'mixed'** is 'all' except in 8x8 tiles whose samples (with the 2 px halo, 144) all agree: there it keeps the tight
+  window, because that is a shadow that has left or arrived and no dark penumbra. Needs `uniformFastPath`.
+
+'thin' / 'mixed' / 'all', frames 8 on:
+
+| capture | PSNR | error where the reference is fully lit or dark (of 255) |
+|---|---|---|
+| golden G2 occluder | 36.81 / 37.08 / 37.08 | 0.159 / 0.168 / 0.172 |
+| std540-light | 35.68 / 35.46 / 35.31 | 0.132 / 0.161 / 0.279 |
+| std540-object | 36.40 / 36.17 / 36.06 | 0.060 / 0.094 / 0.145 |
+| three-knot-orbit | 33.12 / 33.18 / 33.18 | 0.395 / 0.415 / 0.418 |
+
+'mixed' keeps the calm of 'all' and loses about half its trail; the rest sits within a tile of a shadow edge. One run per arm,
+`warm=0`. Not timed, not run on Metal.
+
+**2026-12-19: `'mixed'` is the default.** Dennis compared 'thin', 'mixed', 'all', FFX and the reference side by side on
+four clips, this time settled (from frame 16) and in display brightness. His notes: 'thin' still boils a lot, 'mixed'
+looks best.
+
 ## A lone near occluder: `ignoreLoneOccluder` (2026-12-18, opt-in, issue #69)
 
 Dennis marked a square on golden G2 that stays speckled in every frame, with every `clampSmallSample` setting: 15 px at

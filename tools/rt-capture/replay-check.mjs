@@ -60,6 +60,7 @@ const SETS = [
   ['shadows clampSmallSample all', 'replay-check', 'shadows', 'sh.clampSmallSample=all'],
   ['shadows clampSmallSample off', 'replay-check', 'shadows', 'sh.clampSmallSample=false'],
   ['shadows ignoreLoneOccluder off', 'replay-check', 'shadows', 'sh.ignoreLoneOccluder=false'],
+  ['shadows clampSmallSample thin', 'replay-check', 'shadows', 'sh.clampSmallSample=thin'],
 ].map(([name, capture, denoiser, settings], k) => ({ name, capture, denoiser, settings, output: `rc${String(k).padStart(2, '0')}-${denoiser}` }))
   .filter((s) => !ONLY || s.name.includes(ONLY));
 // The diffuse signal of the jittered synthetic capture does not react to jitterGuides (only specular does): check a change

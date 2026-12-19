@@ -192,7 +192,7 @@ export interface TemporalVariant {
    * (option clampSmallSample, our design) spread of the clamp window from the adjusted proportion of Agresti & Coull 1998
    * (two lit and two blocked samples added), never less than the plain estimate. 'thin': windows of fewer than 25 taps only.
    */
-  smallSample?: 'thin' | 'all';
+  smallSample?: 'thin' | 'all' | 'mixed';
   /**
    * (option uniformFastPath, track S phase 2) exact shortcuts: in a workgroup whose shared raw tile is all 0 or all 1, the
    * clamp statistics, the noise estimate and the edge box are known (mean = the value, sigma = 0, E = 0) and not computed;
@@ -635,7 +635,10 @@ ${nb.join('\n')}
 ${tv.smallSample ? `      // (clampSmallSample) a few 0 / 1 samples that all agree have sigma 0 by chance: with p = 0.2, 5 taps are all 0 one time
       // in three. The window then shuts and the history snaps to 0 or 1. Adjusted proportion (Agresti & Coull 1998)
       let pW = (m1 + 2.0) / (nS + 4.0);
-      let sigW = ${tv.smallSample === 'thin' ? 'select(sigma, max(sigma, sqrt(pW * (1.0 - pW))), nS < 25.0)' : 'max(sigma, sqrt(pW * (1.0 - pW)))'};
+      let sigW = ${tv.smallSample === 'thin' ? 'select(sigma, max(sigma, sqrt(pW * (1.0 - pW))), nS < 25.0)'
+        // ('mixed') not where the whole tile agrees (144 samples): that is a shadow that has left or arrived, not a penumbra
+        : tv.smallSample === 'mixed' && fast ? 'select(max(sigma, sqrt(pW * (1.0 - pW))), sigma, uniTile != 0u && nS >= 25.0)'
+        : 'max(sigma, sqrt(pW * (1.0 - pW)))'};
 ` : ''}${tv.lightMotion ? `      // (lightMotion, results/SHADOWS-FOLLOWUPS.md, our design from M12's penumbra geometry) motion vectors don't move
       // shadows, but a moving light does: a shadow feature at penumbra scale g moves by g x (light displacement), i.e.
       // SP.q4 = (light displacement / light size) penumbra widths, max(W_px, 1) / (W_px q4) pixel-or-penumbra widths
