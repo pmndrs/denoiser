@@ -87,7 +87,8 @@ problem, and it is still open.
 > `splitAux` workaround covers the clean-aux (`*_calb_cnrm`) models only, so the
 > `*_alb` and `*_alb_nrm` variants stay wrong, and the facade reaches `*_alb`
 > whenever you pass albedo without a normal. ORT-WebGPU also miscomputes the
-> large topology. If you ask for the large model on ORT, you get the base model's
+> large topology. `OrtRuntime` warns once in the console when it runs one of the
+> wrong variants (from 2.4.0). If you ask for the large model on ORT, you get the base model's
 > result and a warning, not an error. Use another runtime for these cases.
 
 ## Which one should I use?
