@@ -404,14 +404,14 @@ new FfxReflectionDenoiser(device: GPUDevice, options?: FfxReflectionDenoiserOpti
 
 | `FfxReflectionDenoiserOptions` | default | meaning |
 |---|---|---|
-| `temporalStabilityFactor` | `0.7` | history clip box scale; higher is more stable and more ghosting |
+| `temporalStabilityFactor` | `0.3` | history clip box scale; higher is more stable and more ghosting. `0.7` up to 2.3.0; `0.3` from 2.4.0 |
 | `roughnessThreshold` | `1` | pixels with linear roughness at or above this pass through untouched; 1 denoises all pixels |
 | `roughnessIsPerceptual` | `true` | `guides.roughness` is perceptual (squared before use); `false` for linear |
 | `missDistance` | `camera.far` | ray length used where `hitDistance <= 0` |
 | `motionVectorScale` | `[-0.5, 0.5]` | `previous uv = uv + motionVectorScale * motion`; the default reads an NDC delta (current minus previous, y up), `[-1, -1]` reads uv-space motion (current minus previous, y down). Also a writable property |
 | `currentFrameStatistics` | `true` | read this frame's 8x8 average radiance and sample count; `false` reproduces FFX SDK v1.1.4 exactly (dark first frame after a reset) |
 | `timestamps` | `true` | per-pass GPU timestamps into `gpuTimings` when supported |
-| `preserveEnergy` | `false` | keep the light of rare bright samples (a glossy surface that sees a small light) instead of suppressing them as fireflies; more flicker where the input has real fireflies |
+| `preserveEnergy` | `true` | keep the light of rare bright samples (a glossy surface that sees a small light) instead of suppressing them as fireflies; more flicker where the input has real fireflies. `false` is the FFX SDK behaviour |
 
 `FfxReflectionDenoiser` requires `guides.roughness`. Its read-only `variance`
 property is the `r32float` temporal variance written by the last `dispatch()`

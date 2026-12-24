@@ -21,10 +21,11 @@ covers install, quick start, the API sketch, and the device-lifetime rules.
 
 ## Status / planning (`status/`)
 
-- [**STATUS.md**](status/STATUS.md) — current state, **next actions**, known
-  issues, and the org-migration checklist. The living doc.
-- [ROADMAP.md](status/ROADMAP.md) — strategic view: v1/native-OIDN comparison,
-  use-case coverage, and the phased plan to the public v2 launch.
+- [**ROADMAP.md**](status/ROADMAP.md) — **next steps**, what is parked and what we
+  watch, plus the v1/native-OIDN comparison and use-case coverage. The living doc.
+- [HANDOFF.md](status/HANDOFF.md) — the current state in a few lines, then the
+  autumn 2026 record.
+- [STATUS.md](status/STATUS.md) — the July 2026 record and the org-migration checklist.
 - [phase-b-plan.md](status/phase-b-plan.md) — Phase B execution plan: demo
   specs, docs-site page outline, deploy/launch steps, sequencing.
 - [MIGRATION_PROGRESS.md](status/MIGRATION_PROGRESS.md) — historical record of

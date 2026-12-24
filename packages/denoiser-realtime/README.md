@@ -587,8 +587,9 @@ Dennis approved three measured changes together (q23, q24, q29; results `SHADOWS
 All three together: 1080p 40.10 dB vs 38.49, real captures 30.88 vs 28.86 (+2.0 dB), FLIP −18…−24 %, `bistro-move`
 24.38 dB (the raw 1-ray input: 24.42). The previous look is one option object away:
 `{ stepTest: false, edgeBox: false, rotationStep: 0.618, terminatorAnalytic: false, horizonSnap: false, floorE: 0 }`.
-With `translucency: true` only q23 applies (`terminatorAnalytic`, `horizonSnap` and `floorE` are opaque-path only), so
-its visibility output is no longer exactly the opaque denoiser's.
+With `translucency: true` none of the three applies by default: `rotationStep` goes back to 0.618 and `stepTest` and
+`edgeBox` to off (they made coloured penumbrae boil; set them yourself to try them), and `terminatorAnalytic`,
+`horizonSnap` and `floorE` are opaque-path only. So its visibility output is not exactly the opaque denoiser's.
 
 **`terminatorAnalytic` and `horizonSnap` need the exact light.** Both compute the visible fraction of the light from
 `light` and `guides.normal` instead of from the samples, so they are only right when (1) `light` is the light the

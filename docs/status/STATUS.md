@@ -1,8 +1,7 @@
 # Project status & next actions
 
-> **Stale since 2026-10 — see [ROADMAP.md](ROADMAP.md)** for the current state
-> (runtime split, WGSL/WebNN/kernels runtimes, temporal API + FidelityFX
-> denoisers, eval harness). This file is kept for the July history.
+> **Superseded. Kept as the July 2026 record.** What is open now is in [ROADMAP.md](ROADMAP.md), "Next steps".
+> `denoiser` 2.0.0 is long published, and the ONNX issue below is filed and closed.
 
 _Last updated: 2026-07-07 (branch `main`; `perf-v2`/`feat-v2` fully merged)._
 

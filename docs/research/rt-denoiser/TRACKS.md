@@ -5,6 +5,10 @@ The coordinator (the main session) owns this file; each track writes only its ow
 Rules: [RULES.md](RULES.md) (clean room, binding), [TASKS.md](TASKS.md) "How agents work here"
 (rules 1–12 still apply, esp. 9, 11, 12), [LESSONS.md](LESSONS.md) (read the sections for your area first)._
 
+> **Finished, kept as the record.** Phases 1 to 3 are done (phase 3 on 2026-11-29). Left: one run on the M5 Pro (#45).
+> Rulings of 2026-12-19: cost targets are 0.7 ms (shadows) and 5 ms (diffuse + specular); the "option count halved" target
+> is dropped; detail has no gate. #52: the recurrent filter stays, opt-in.
+
 ## 2026-11-25: build first, tune and prune once at the end (Dennis)
 
 Long tuning rounds and calibration gates were blocking feature work. From now on:
@@ -26,12 +30,12 @@ Long tuning rounds and calibration gates were blocking feature work. From now on
 | T0-scenes | on main | – | 1 | **done**. All golden captures VALID except G4 pan-light-fade on the Mac (motion-Z reprojection, history consistency; the Windows capture of it is valid). Kept captures: `~/Developer/rt-captures/captures/` |
 | T0-scorecard | on main | – | 1 | **done**. Calm headline at stride 8. Calibration panel with per-pair notes. Clip sheets are gitignored: regenerate with `node tools/scorecard/calibration/make-pairs.mjs --skip-replay --work ~/Developer/scorecard-work-track-t0c` (no GPU, ~6 min) |
 | T0-native | on main, [native/results/golden/](native/results/golden/README.md) | Dennis's Windows machine | 1 | **done** (groups 1–3). Ours leads native on detail everywhere and on lag after every G4 light change; loses on calm where things hold still and at edges (G3 edges 2–2.7×, G5 static 3.7–5.5×, specular static 2.3–7.6×); wall cost 1.3× RELAX, 1.6× REBLUR at 1080p, GPU passes alone between the two |
-| T1 calibration | review bench, "Blind A/B calibration (40 pairs)" | Dennis | – | **ready, not a gate**: 40 pairs, ~30 min. Feeds phase 3 (which metrics to trust, how much sharpness to give for calm). Do it any time before phase 3 |
-| D diffuse + AO + cost | branch from main | Opus | 2: build | diagnosis done ([tracks/d.md](tracks/d.md)). Build list below |
-| S shadows | branch from main | Opus | 2: build | diagnosis done ([tracks/s.md](tracks/s.md)). Build list below |
-| R reflections | branch from main | Opus | 2: build | diagnosis done ([tracks/r.md](tracks/r.md)). Build list below; starts after D's shared-core items land (shared files) |
-| Tooling | branch from main | Sonnet | 2: build | list below |
-| O OIDN 3 | – | Opus | – | waits for the OIDN 3 release |
+| T1 calibration | review bench, "Blind A/B calibration (40 pairs)" | Dennis | – | **done**: four sets answered, the last on 2026-12-17 (#43, #41) |
+| D diffuse + AO + cost | branch from main | Opus | 3 | **done** ([tracks/d.md](tracks/d.md)). Build list below |
+| S shadows | branch from main | Opus | 3 | **done** ([tracks/s.md](tracks/s.md)). Build list below |
+| R reflections | branch from main | Opus | 3 | **done** ([tracks/r.md](tracks/r.md)). Build list below; starts after D's shared-core items land (shared files) |
+| Tooling | branch from main | Sonnet | 3 | **done** (#41) |
+| O OIDN 3 | – | Opus | – | 3.0.0-alpha is on the upstream branch since 2026-12-24; see `docs/status/ROADMAP.md`, "Watching" |
 
 ## Phase 2 build lists
 
@@ -62,7 +66,7 @@ Items marked _tune list_ are not built in phase 2.
    minimum mirror history.
 2. F4 remove `dropoutGuard`.
 3. F1 uses D's per-signal anti-lag; specular values: _tune list_.
-4. Keep `recurrent` until phase 3 decides (R recommends retiring it unless mirrors need it).
+4. ~~Keep `recurrent` until phase 3 decides.~~ It stays, opt-in (#52).
 
 **Tooling (Sonnet):**
 1. **A fast scorecard subset that finishes in ≤ 10 min** (one capture per golden scene, the five
@@ -80,11 +84,11 @@ Targets (formerly the per-track exit gates):
 
 - **Reflections:** calm (stride 8) ≤ FFX on G1, traced and hybrid, with FSR3 1.5× and with no
   resolver; bias within 1 level; motion lag no worse than FFX.
-- **Shadows:** calm ≤ FFX on G2 with the moving occluder, FLIP better than FFX, ≤ 0.6 ms at 1080p
-  on the M5 Pro.
-- **Diffuse / AO:** calm and lag ≤ native (tuned) on G3 / G4; diffuse + specular ≤ 4 ms GPU at
-  1080p on the M5 Pro, wall overhead reported.
-- **Prune:** option count roughly halved with the scorecard unchanged; a fresh Opus review of the
+- **Shadows:** calm ≤ FFX on G2 with the moving occluder, FLIP better than FFX, ≤ 0.7 ms at 1080p
+  on the M5 Pro (0.6 until 2026-12-19).
+- **Diffuse / AO:** calm and lag ≤ native (tuned) on G3 / G4; diffuse + specular ≤ 5 ms GPU at
+  1080p on the M5 Pro (4 until 2026-12-19), wall overhead reported.
+- **Prune:** ~~option count roughly halved with the scorecard unchanged~~ (dropped 2026-12-19); a fresh Opus review of the
   diff with no blocking findings; Dennis's visual OK on the bench → release.
 
 Each tuning run keeps the 5–10 min cap; the phase can have many of them, but no single multi-hour

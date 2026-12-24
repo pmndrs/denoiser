@@ -1,4 +1,20 @@
-# Handoff — 2026-10-14
+# Handoff
+
+## Now (2026-12-25)
+
+- **npm:** `denoiser` 2.3.0 (2026-12-18). `main` is ahead of it by three default changes, see [ROADMAP.md](ROADMAP.md).
+- **Open issues:** #45 and #69. Both wait on one run on the M5 Pro (cost, fast scorecard, shadow byte checks, the new shadow
+  defaults on Metal).
+- **What is open:** [ROADMAP.md](ROADMAP.md), "Next steps". The real-time denoisers' own board is
+  [TASKS.md](../research/rt-denoiser/TASKS.md); its first section lists what is left there.
+- **Publishing:** the manual `release.yml` workflow (npm trusted publishing). Pushing `main` only redeploys the site.
+
+Everything below is the record of October and November 2026 and is not kept up to date. Known to be over: 2.0.0 is published,
+`feat/network-runtimes` is merged, #11, #13 and #14 are closed, the reflection pages are merged (PR #48), and the
+subgroup-matrix kernel is merged (PR #36). The "about 200 options" were cut on 2026-11-29; the public options today are 62
+for SVGF and 44 for shadows.
+
+## Record: handoff of 2026-10-14
 
 ## 2026-11-26: reflection pages on `@pmndrs/reflections` 0.1.0-alpha.0 (branch `reflections-package-release`, replaces #27)
 

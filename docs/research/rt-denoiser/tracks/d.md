@@ -951,6 +951,10 @@ rows removed: `svgf.outputAliasing`, `svgf.stabilizeMaxHistory`. Dev page params
 
 ### Open items
 
+_Checked 2026-12-25._ Done: the visual OK (#69), the M5 cost run (#55), the recurrent decision (it stays, #52) and the
+mirror captures (PR #70, no default change). The 4 ms target is 5 ms now. **Still open: the Metal run (#45).** The list below is the state of
+2026-11-29.
+
 - **Dennis's visual OK, per signal**, on the review bench (`yarn workspace three-temporal review`): diffuse (`svgf.stabilize`
   is now "default"; compare "defaults before 2026-11-29" with "shipped" on sponza-orbit and bistro-hold, and the lamp
   step), specular (`svgf.antiLagRobust` / `svgf.antiLagPersistence` at 0.15 on bistro / sponza pans), AO (unchanged; the

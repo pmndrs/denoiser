@@ -4,8 +4,8 @@ description: The newest options of denoiser/realtime in one table. What each one
 nav: 27.6
 ---
 
-Some of these options are on by default now (diffuse `stabilize`, specular `antiLagRobust`, shadow `uniformFastPath`), the rest are
-**off by default**. Turn an off one on when you see the problem in the first column of its row, and turn an on one off
+Some of these options are on by default now (diffuse `stabilize`, `fireflyClamp`, `fireflyClampWide` and `jitterGuides`, specular
+`antiLagRobust`, shadow `uniformFastPath`, `clampSmallSample` and `ignoreLoneOccluder`), the rest are **off by default**. Turn an off one on when you see the problem in the first column of its row, and turn an on one off
 when you want something else. Each goes into the `denoiser` options of the node, for example
 `realtimeShadows(visibility, { ...guides, denoiser: { antiLagSignificance: 1 } })`.
 
@@ -29,11 +29,16 @@ set `stabilize: false` (diffuse) and `antiLagRobust: false` (specular) to get it
 | `stabilizeAlpha`, `stabilizeClip`, `stabilizeAntiLagGain` | same | Tuning for `stabilize`: how long it averages, how much old picture it keeps, and how fast a light change flushes it. | `0.15`, `0.75`, `1` |
 | `antiLagRobust` | diffuse, specular, AO | Anti-lag stops mistaking plain noise for a light change, so still views get less grain. Real changes can be slower: on diffuse a lamp switch took twice as long to settle on a path-traced scene. Needs `antiLag: 'auto'`. | `true` for specular, `false` for diffuse and AO |
 | `antiLagTemporalNoise`, `antiLagPersistence` | same | Tuning for `antiLagRobust`: how much the history's own noise counts, and how many frames in a row a change must show up. | specular `0` and `0.15`; diffuse `0.25` and `0` when you turn it on |
-| `specularMirrorHistory` | specular | Reflections on shiny surfaces keep more history while the camera moves, clipped to what the frame sees. Not measured on real mirrors yet. | `1` (off) |
+| `specularMirrorHistory` | specular | Reflections on shiny surfaces keep more history while the camera moves, clipped to what the frame sees. On test mirrors, 8 cut the flicker of a still view by 20 to 23 % but raised the error under a sideways camera move by 17 to 80 %. | `1` (off) |
 | `specularMinAlpha` | specular | Lets perfect mirrors (roughness 0) keep history at all. Only acts on roughness near 0. | `0` (off) |
 | `antiLagSignificance` | shadows | Single pixels stop popping in soft shadow edges, because history restarts only when the change is bigger than chance. The shadow can be a touch softer. | `0` (off) |
 | `stabilizeBoxSigma` | shadows | Soft shadow edges stay stabilized while the camera moves, so they shimmer less. Hard edges are left as they were. | `0` (off) |
 | `uniformFastPath` | shadows | Same picture, less GPU time: fully lit and fully dark tiles skip the filter work. Checked on NVIDIA only so far. | `true` |
+| `fireflyClamp` | diffuse | One rare bright sample no longer flashes a whole surface. It removes a little real light where a scene is lit by rare bright samples; lower is calmer, `0` turns it off. Leave it off for specular, where it removes 35 to 50 % of the light. | `64` for diffuse, off for the rest |
+| `fireflyClampWide`, `fireflyClampWideAge` | diffuse | The spike clamp looks further around before it cuts a sample, so dark places do not start too dark. The age limits it to young history. | `8`, `0` (always) |
+| `jitterGuides` | diffuse | For frames traced with a camera jitter (an upscaler follows): edges flicker less and get a little softer. Pass `camera.jitter`. `'auto'` does nothing on frames without jitter. | `'auto'` for diffuse, off for the rest |
+| `clampSmallSample` | shadows | Soft shadows boil less and thin ledges lose their dark blobs. `'all'` is as calm but leaves a faint trail behind moving shadows, `'thin'` acts on thin surfaces only. | `'mixed'` from 2.4.0. In 2.3.0: `false`, and `'mixed'` does not exist |
+| `ignoreLoneOccluder` | shadows | A small square of a soft shadow no longer stays speckled because one pixel's ray hit its own surface. | `true` from 2.4.0. Not in 2.3.0 |
 | `timestamps` | diffuse, specular, AO (SVGF) | Per-pass GPU ms in `denoiser.gpuTimings`, at the price of CPU time every frame. Turn it on to read timings, leave it off to ship. | `false` for SVGF (it used to be on), `true` for shadows |
 
 Any code that shows GPU ms from the diffuse, specular or AO filters needs `timestamps: true` now. The recurrent filter and
