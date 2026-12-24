@@ -7,8 +7,9 @@
      - hdrdump: the linear-HDR path tracer dump + aux (tools/oidn-native-compare/)
    each at 512x512 (quality) and 1920x1080 (timing; nearest-resampled).
 2. Runs Intel's native oidnDenoise for each (scene, model) with the exact .tza
-   weights the web runtimes load (-w): CPU output = ground truth, Metal output +
-   warm timings on both devices at both sizes.
+   weights the web runtimes load (-w): CPU output = ground truth, GPU output +
+   warm timings on both devices at both sizes. The GPU device is Metal on macOS
+   and CUDA elsewhere; OIDN_GPU=<oidnDenoise -d name> overrides it.
 3. Writes tools/eval/out/plan.json (what the web eval page runs) and
    tools/eval/out/native.json (native timings).
 
@@ -32,6 +33,7 @@ OUT = os.path.join(ROOT, 'tools', 'eval', 'out')
 TZAS = os.path.join(ROOT, 'packages', 'denoiser', 'tzas')
 SCENES = os.path.join(ROOT, 'examples', 'gallery', 'public', 'scenes')
 HDRDUMP = os.path.join(ROOT, 'tools', 'oidn-native-compare')
+GPU = os.environ.get('OIDN_GPU', 'metal' if sys.platform == 'darwin' else 'cuda')
 SIZES = {'512': (512, 512), '1080': (1920, 1080)}
 
 # The 17 RT color models (prefilter rt_alb/rt_nrm and lightmap models excluded).
@@ -118,6 +120,11 @@ def warm(times: list[float], skip: int = 2) -> dict[str, float]:
     return {'median': statistics.median(t), 'min': min(t), 'n': len(t)}
 
 
+def rel(p: str) -> str:
+    """Path relative to OUT with forward slashes: the eval page fetches it as a URL."""
+    return os.path.relpath(p, OUT).replace(os.sep, '/')
+
+
 def channels(model: str) -> int:
     if 'calb_cnrm' in model or '_alb_nrm' in model:
         return 9
@@ -152,30 +159,30 @@ def main() -> None:
             print(f'native {key} ...', flush=True)
             q = files[sid]['512']
             cpu_out = os.path.join(OUT, 'native', f'{sid}.{model}.cpu.pfm')
-            metal_out = os.path.join(OUT, 'native', f'{sid}.{model}.metal.pfm')
+            gpu_out = os.path.join(OUT, 'native', f'{sid}.{model}.{GPU}.pfm')
             cpu512 = run_native(bin_dir, 'cpu', native_flags(model, q), cpu_out, 6)
-            metal512 = run_native(bin_dir, 'metal', native_flags(model, q), metal_out, 14)
+            gpu512 = run_native(bin_dir, GPU, native_flags(model, q), gpu_out, 14)
             hd = files[sid]['1080']
             cpu1080 = run_native(bin_dir, 'cpu', native_flags(model, hd), None, 4)
-            metal1080 = run_native(bin_dir, 'metal', native_flags(model, hd), None, 14)
+            gpu1080 = run_native(bin_dir, GPU, native_flags(model, hd), None, 14)
             native[key] = {
                 'cpu': {'512': warm(cpu512, 1), '1080': warm(cpu1080, 1)},
-                'metal': {'512': warm(metal512), '1080': warm(metal1080)},
+                'gpu': {'512': warm(gpu512), '1080': warm(gpu1080)},
             }
-            metal_vs_cpu = float(np.abs(read_pfm(metal_out) - read_pfm(cpu_out)).max())
-            native[key]['metalVsCpuMaxAbs'] = metal_vs_cpu
+            gpu_vs_cpu = float(np.abs(read_pfm(gpu_out) - read_pfm(cpu_out)).max())
+            native[key]['gpuVsCpuMaxAbs'] = gpu_vs_cpu
             plan.append({
                 'scene': sid, 'model': model, 'channels': channels(model), 'hdr': sid == 'hdrdump',
-                'inputs': {size: {k: os.path.relpath(p, OUT) for k, p in d.items()} for size, d in files[sid].items()},
-                'native': {'cpu': os.path.relpath(cpu_out, OUT), 'metal': os.path.relpath(metal_out, OUT)},
+                'inputs': {size: {k: rel(p) for k, p in d.items()} for size, d in files[sid].items()},
+                'native': {'cpu': rel(cpu_out), 'gpu': rel(gpu_out)},
             })
             n = native[key]
             print(f'  cpu {n["cpu"]["512"]["median"]:.1f} / {n["cpu"]["1080"]["median"]:.1f} ms · '
-                  f'metal {n["metal"]["512"]["median"]:.2f} / {n["metal"]["1080"]["median"]:.2f} ms · '
-                  f'metal vs cpu max|d| {metal_vs_cpu:.2e}', flush=True)
+                  f'{GPU} {n["gpu"]["512"]["median"]:.2f} / {n["gpu"]["1080"]["median"]:.2f} ms · '
+                  f'{GPU} vs cpu max|d| {gpu_vs_cpu:.2e}', flush=True)
 
     version = subprocess.run([os.path.join(bin_dir, 'oidnDenoise'), '--ld'], capture_output=True, text=True).stdout
-    json.dump({'device': version.strip(), 'binDir': bin_dir, 'results': native}, open(os.path.join(OUT, 'native.json'), 'w'), indent=1)
+    json.dump({'device': version.strip(), 'gpu': GPU, 'binDir': bin_dir, 'results': native}, open(os.path.join(OUT, 'native.json'), 'w'), indent=1)
     json.dump(plan, open(os.path.join(OUT, 'plan.json'), 'w'), indent=1)
     print(f'\n{len(plan)} (scene, model) cases -> {OUT}/plan.json, native.json')
 
