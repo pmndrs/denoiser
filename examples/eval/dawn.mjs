@@ -28,11 +28,17 @@ const { runCases } = await import('./src/cases.ts');
 
 const runtimeName = `dawn-${backend} ${portable ? 'portable' : 'matrix'}`;
 const state = { done: false, runtime: runtimeName, precision, results: [] };
+// true, not 'auto': 'auto' keeps fp16 models on the portable kernel
+const runtime = new WgslRuntime({ tzaUrl: '/tzas', device, subgroupMatrix: !portable });
 await runCases({
-  runtime: new WgslRuntime({ tzaUrl: '/tzas', device, subgroupMatrix: portable ? false : 'auto' }),
+  runtime,
   runtimeName, precision, only: process.env.ONLY ? new RegExp(process.env.ONLY) : undefined, warm: Number(process.env.WARM ?? 10), state,
   log: (m) => console.log(m),
 });
+const kernels = Object.values(runtime.layerKernels ?? {});
+const wrong = kernels.filter((k) => k.startsWith('portable') !== portable).length;
+console.log(`kernels: ${[...new Set(kernels)].join(', ')}`);
+if (!kernels.length || wrong) { console.error(`${wrong} of ${kernels.length} layers did not run on the ${portable ? 'portable' : 'matrix'} kernel`); process.exit(1); }
 const file = path.join(OUT, `dawn-${portable ? 'portable' : 'matrix'}-${precision}.json`);
 writeFileSync(file, JSON.stringify(state, null, 1));
 console.log(`wrote ${file}`);

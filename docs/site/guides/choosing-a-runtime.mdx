@@ -14,8 +14,12 @@ runtime; only the executor changes, so you pick one by passing it to
 [`AutoRuntime`](#automatic-autoruntime-the-default).
 
 > [!WARNING]
-> Everything on this page was measured on **Apple GPUs only** (an M5 Pro, Chrome
-> 154). The WGSL runtime in particular was tuned on that one GPU. Validate on
+> The numbers on this page are from an **Apple M5 Pro** (Chrome 154). The WGSL
+> runtime was tuned on that one GPU. On an NVIDIA RTX 3060 (Chrome on Windows) the
+> output is just as close to native OIDN, but the speed order differs: WGSL is
+> faster than WebNN on the three models we timed, so use `webnn: false` on `AutoRuntime`.
+> Details are in `docs/status/eval-2026-12-25-nvidia.md` in the repository. AMD,
+> Intel and mobile GPUs are untested. Validate on
 > your target hardware before relying on any runtime. The WebNN and kernels
 > runtimes are **experimental**; WGSL is the stable, flag-free runtime.
 
