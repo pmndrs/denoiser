@@ -78,9 +78,10 @@ implementation, same weights), as PSNR and maximum 8-bit difference:
 | ORT | **wrong** on the 6-channel `*_alb` and 9-channel `*_alb_nrm` models: 32-40 dB, up to 120 LSB, costing up to 4.8 dB against the converged reference |
 | ORT, large topology | **wrong**: now falls back to the base model with a one-time console warning |
 
-One case, `eiffel/rt_ldr_calb_cnrm`, is 5 LSB from native on **every** runtime
-identically (70.1 dB). That is a shared pre/post difference, not a runtime
-problem, and it is still open.
+Up to 2.3.0, one case (`eiffel/rt_ldr_calb_cnrm`) was 5 LSB from native on every
+runtime. Our networks capped activations at 6 (ReLU6) and OIDN does not. From
+2.4.0 the WGSL, WebNN and kernels runtimes use plain ReLU, like OIDN. The `.onnx`
+models for ORT still have the cap.
 
 > [!NOTE]
 > ORT-WebGPU's first Conv miscomputes inputs with more than three channels. The

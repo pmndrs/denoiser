@@ -55,7 +55,7 @@ and after the refactor, and deterministic across runs.
 ## Kernels spike (`examples/kernels-smoke`)
 
 OIDN's U-Net needs four ops, all on the Hub: `com.microsoft.FusedConv` (conv +
-bias + relu6 as `Clip[0,6]`, NCHW, fp16/fp32, f32 accumulation), `ai.onnx.MaxPool`,
+bias + `Relu`, NCHW, fp16/fp32, f32 accumulation), `ai.onnx.MaxPool`,
 `ai.onnx.Resize` (nearest/floor/asymmetric), `ai.onnx.Concat`. The spike builds the
 graph from the `.tza` weights (JS port of `tools/onnx-convert/convert.py`'s
 builder) — 28 kernel calls, all GPU-resident except the final readback.
@@ -140,7 +140,7 @@ host sync per run). Intermediates live in persistent per-geometry buffers
 allocated in `bind()`, shared by liveness (a slot is reused once its last reader
 ran). Every op is a fused conv (`graph.ts`):
 
-- conv 3x3 + bias + relu6 in the epilogue (no activation on the last conv);
+- conv 3x3 + bias + relu in the epilogue (no activation on the last conv);
 - maxpool folded into the producing conv: it writes the pooled tensor only (every
   pooled conv's full-res output feeds nothing but its pool);
 - decoder convs read the 2x-upsampled tensor at `(y>>1, x>>1)` for the first
@@ -546,7 +546,7 @@ same contended GPU, WGSL fp16 run in the same session for scale):
 - **Correctness gate passed:** webnn fp32 ≤ 1 LSB vs native CPU on every case
   (72–84 dB), webnn fp16 ≤ 1 LSB (71–78 dB — closer than WGSL fp16's 62–68),
   webnn-npu (ANE) fp16 ≤ 2 LSB (62–67 dB). The one exception,
-  eiffel/rt_ldr_calb_cnrm at 5 LSB, is 5 LSB on every runtime (open issue from
+  eiffel/rt_ldr_calb_cnrm at 5 LSB, is 5 LSB on every runtime (since explained: ReLU6 in ours, ReLU in OIDN; was open from
   the 10-07 eval). PSNR vs the converged reference matches native (ANE ~0.2 dB
   lower on spheres).
 - **Speed @1080p (contended):** webnn fp16 vs WGSL fp16 ≈ 1.0–1.2× on small
