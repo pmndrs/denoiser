@@ -155,7 +155,7 @@ export function convShader(op: ConvOp, f16: boolean, tiling: ConvTiling): ConvSh
   }
 
   const epi: string[] = [];
-  const act = (e: string) => (op.relu ? `clamp(${e}, vec4f(0.0), vec4f(6.0))` : e);
+  const act = (e: string) => (op.relu ? `max(${e}, vec4f(0.0))` : e);
   for (let o = 0; o < oc4; o++) {
     epi.push(`{ let oc = og * ${oc4}u + ${o}u;`);
     if (final) {

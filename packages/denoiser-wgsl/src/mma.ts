@@ -17,7 +17,7 @@
 // (segment, tap) left operand is one contiguous M x K load (stride K). Right
 // operands (K ic x N oc weights per tap) load straight from storage. Epilogue:
 // results go through workgroup memory ([row][col][oc], result type) so the usual
-// bias + relu6 (+ 2x2 max pool) + NC4HW4 / planar-NCHW store can be done per item.
+// bias + relu (+ 2x2 max pool) + NC4HW4 / planar-NCHW store can be done per item.
 //
 // `emulate` swaps the matrix built-ins for plain-WGSL stand-ins (32 lanes share
 // each result tile, f32 sums): any M/N/K/type runs on any WebGPU device, so the
@@ -195,7 +195,7 @@ fn emuStore(off: u32, v: EmuResult, stride: u32) {
     for (let o = 0; o < ob; o++) stores.push(`${storeOp(`ob${j} + ${o * N}u`, `c${j}_${o}`, ocW)};`);
   }
 
-  const act = (e: string) => (op.relu ? `clamp(${e}, vec4f(0.0), vec4f(6.0))` : e);
+  const act = (e: string) => (op.relu ? `max(${e}, vec4f(0.0))` : e);
   const rd = (pix: string) => `(vec4f(f32(${O}[(${pix}) * ${ocW}u + o4 * 4u]), f32(${O}[(${pix}) * ${ocW}u + o4 * 4u + 1u]), f32(${O}[(${pix}) * ${ocW}u + o4 * 4u + 2u]), f32(${O}[(${pix}) * ${ocW}u + o4 * 4u + 3u])))`;
   const ocPad = ocg * ocW > dstQ * 4; // padded output channels past the tensor's quads
   const guardOc = ocPad ? ` && oc4 < ${dstQ}u` : '';

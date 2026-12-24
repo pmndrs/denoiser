@@ -26,7 +26,7 @@ export interface MLGraphBuilder {
     padding?: number[]; strides?: number[]; dilations?: number[]; groups?: number;
     inputLayout?: 'nchw' | 'nhwc'; filterLayout?: 'oihw' | 'hwio' | 'ohwi' | 'ihwo'; bias?: MLOperand;
   }): MLOperand;
-  clamp(x: MLOperand, opts?: { minValue?: number; maxValue?: number }): MLOperand;
+  relu(x: MLOperand): MLOperand;
   maxPool2d(x: MLOperand, opts?: { windowDimensions?: number[]; strides?: number[]; layout?: 'nchw' | 'nhwc' }): MLOperand;
   resample2d(x: MLOperand, opts?: { mode?: 'nearest-neighbor' | 'linear'; scales?: number[]; sizes?: number[]; axes?: number[] }): MLOperand;
   concat(xs: MLOperand[], axis: number): MLOperand;

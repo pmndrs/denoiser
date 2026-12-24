@@ -1,6 +1,6 @@
 // OIDN U-Net executed op-by-op on @huggingface/kernels — 1:1 with the graph
 // tools/onnx-convert/convert.py builds (standard + UNetLarge topologies):
-//   Conv 3x3 pad1 + bias + relu6 -> com.microsoft.FusedConv (activation Clip[0,6])
+//   Conv 3x3 pad1 + bias + relu -> com.microsoft.FusedConv (activation Relu)
 //   MaxPool 2x2/2                -> ai.onnx.MaxPool
 //   nearest 2x (asymmetric/floor)-> ai.onnx.Resize
 //   channel concat               -> ai.onnx.Concat
@@ -187,7 +187,7 @@ export class KernelsUNet {
     if (!c) throw new Error(`missing weights for ${name}`);
     const attrs = {
       kernel_shape: [3, 3], pads: [1, 1, 1, 1], strides: [1, 1],
-      ...(activation ? { activation: 'Clip', activation_params: [0, 6] } : {}),
+      ...(activation ? { activation: 'Relu' } : {}),
     };
     const inputs = { x, w: c.w, bias: c.b };
     if (output === 'gpu') {
