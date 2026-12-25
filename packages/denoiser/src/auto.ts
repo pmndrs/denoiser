@@ -2,6 +2,8 @@
 // quiet-GPU eval (docs/status/eval-2026-10-08-quiet.md, Apple M5 Pro):
 //   - WebNN (CoreML) fp16 for base / large models when WebNN is available —
 //     1.6x / 1.2x native Metal at 1080p; needs Chrome's WebNN feature flag.
+//     Not on NVIDIA GPUs: on an RTX 3060 (Windows) WebNN is slower than WGSL on
+//     every model, 2x on base. `webnn: 'gpu'` picks it there anyway.
 //   - hand-written WGSL everywhere else — fastest for small models and at 512²,
 //     no flags, ~20–90 ms model load, correct on every model.
 // ORT is never auto-picked: it miscomputes the *_alb / *_alb_nrm / *_large models.
@@ -22,8 +24,9 @@ export interface AutoRuntimeOptions {
   /** Run on this GPUDevice, e.g. a three.js renderer's (default: a max-limits device). */
   device?: GPUDevice;
   /**
-   * Use WebNN when available: 'gpu' (default), 'npu' (Apple Neural Engine —
-   * frees the GPU; Chrome also needs WebNNCoreMLExplicitGPUOrNPU), or false.
+   * Use WebNN when available: 'gpu', 'npu' (Apple Neural Engine — frees the
+   * GPU; Chrome also needs WebNNCoreMLExplicitGPUOrNPU), or false. Default:
+   * 'gpu', except on NVIDIA GPUs, where WGSL is faster and WebNN stays off.
    * WebNN compiles per run geometry (0.4–2.7 s each on a cold CoreML cache), so
    * turn it off when first-call latency matters more than steady-state speed.
    */
@@ -49,7 +52,8 @@ export class AutoRuntime implements NetworkRuntime {
     const wantsWebnn = this.opts.webnn !== false
       && model.precision === 'fp16' // WebNN fp32 is no faster than WGSL fp32
       && !model.name.endsWith('_small'); // WGSL is as fast or faster on small models
-    return wantsWebnn && (await this.webnnAvailable()) ? 'webnn' : 'wgsl';
+    if (!wantsWebnn || (this.opts.webnn === undefined && (await this.isNvidia()))) return 'wgsl';
+    return (await this.webnnAvailable()) ? 'webnn' : 'wgsl';
   }
 
   async load(model: NetworkModel, hints?: { geometry?: NetworkGeometry }): Promise<NetworkSession> {
@@ -63,6 +67,13 @@ export class AutoRuntime implements NetworkRuntime {
     }
     this.lastChoice = runtime.name;
     return runtime.load(model, hints);
+  }
+
+  /** False when the browser does not say which GPU it is. */
+  private async isNvidia(): Promise<boolean> {
+    const device = await (this.device ?? this.opts.device);
+    const info = device ? device.adapterInfo : (await requestAdapter())?.info;
+    return info?.vendor?.toLowerCase() === 'nvidia';
   }
 
   /** WebNN is exposed AND can create a context of the wanted type (flags can expose it half-way). */
@@ -82,8 +93,12 @@ export class AutoRuntime implements NetworkRuntime {
   }
 }
 
+async function requestAdapter(): Promise<GPUAdapter | null | undefined> {
+  return navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+}
+
 async function requestMaxDevice(): Promise<GPUDevice> {
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  const adapter = await requestAdapter();
   if (!adapter) throw new Error('AutoRuntime: WebGPU adapter unavailable');
   const requiredLimits: Record<string, number> = {};
   const proto = Object.getPrototypeOf(adapter.limits);
