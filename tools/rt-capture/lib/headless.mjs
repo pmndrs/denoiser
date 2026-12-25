@@ -39,7 +39,7 @@ export function chromePath() {
 }
 
 /** Command-line flags for a headless WebGPU page. */
-export function chromeArgs({ userDir, url, windowSize = '1200,900' }) {
+export function chromeArgs({ userDir, url, windowSize = '1200,900', extraArgs = [] }) {
   const a = [
     '--headless=new', '--no-sandbox', '--no-first-run', '--no-default-browser-check',
     '--enable-unsafe-webgpu',
@@ -47,6 +47,7 @@ export function chromeArgs({ userDir, url, windowSize = '1200,900' }) {
     `--window-size=${windowSize}`, '--remote-debugging-port=0', `--user-data-dir=${userDir}`,
   ];
   if (process.platform === 'darwin') a.push('--use-angle=metal');
+  a.push(...extraArgs);
   if (process.env.CHROME_FLAGS) a.push(...process.env.CHROME_FLAGS.split(/\s+/).filter(Boolean));
   a.push(url);
   return a;
@@ -92,9 +93,9 @@ const connect = async (url) => {
 /**
  * Open `url` in a fresh headless Chrome. Returns { cdp, close }; always call close().
  */
-export async function openPage(url, { windowSize } = {}) {
+export async function openPage(url, { windowSize, extraArgs } = {}) {
   const userDir = mkdtempSync(path.join(os.tmpdir(), 'rt-headless-'));
-  const chrome = spawn(chromePath(), chromeArgs({ userDir, url, windowSize }), { stdio: 'ignore' });
+  const chrome = spawn(chromePath(), chromeArgs({ userDir, url, windowSize, extraArgs }), { stdio: 'ignore' });
   let exited = false;
   chrome.on('exit', () => { exited = true; });
   chrome.on('error', () => { exited = true; });

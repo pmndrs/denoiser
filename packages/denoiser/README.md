@@ -18,7 +18,8 @@
   `ffxShadows()`, `ffxReflections()`) that share the renderer's `GPUDevice` and
   compose with `@pmndrs/upscaler` (FSR3).
 
-Everything is validated on Apple GPUs only so far.
+Validated on Apple GPUs (M5 Pro) and one NVIDIA GPU (RTX 3060, Windows). AMD, Intel
+and mobile GPUs are untested for the OIDN models.
 
 ```sh
 npm install denoiser
