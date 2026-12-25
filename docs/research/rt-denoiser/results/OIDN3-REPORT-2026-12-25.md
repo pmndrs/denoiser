@@ -106,8 +106,13 @@ In order of how well they suit what we have:
 4. **Light-switch clip.** The one place it clearly beats our filters: lamps off, and the image
    is right in the same frame. A short side-by-side.
 
-The existing page (`examples/oidn3`) is a benchmark, not a demo. Ideas 1 and 2 are the ones to
-build first.
+**Built: `examples/oidn3-live`**, a mix of ideas 1 and 3. A small path tracer at one sample per
+pixel with an orbiting camera, denoised every frame, switchable between noisy, spatial, temporal,
+temporal with 2x upscale and a converged reference. With the temporal filter it runs at 65 frames
+per second at 640x360 and 27 at 960x540 in Chrome on this laptop. At these sizes the network is
+fast enough to run every frame, so it needs no second filter for when the camera moves.
+
+Idea 2, the compare slider on the recorded sequences, is the next one worth building.
 
 ## Open
 

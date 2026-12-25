@@ -3264,6 +3264,16 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"oidn3-live-example@workspace:examples/oidn3-live":
+  version: 0.0.0-use.local
+  resolution: "oidn3-live-example@workspace:examples/oidn3-live"
+  dependencies:
+    "@pmndrs/denoiser-oidn3": "workspace:*"
+    typescript: "npm:^5.9.3"
+    vite: "npm:^8.1.4"
+  languageName: unknown
+  linkType: soft
+
 "once@npm:^1.3.0":
   version: 1.4.0
   resolution: "once@npm:1.4.0"
