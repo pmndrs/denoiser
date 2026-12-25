@@ -19,6 +19,10 @@ Python CPU provider. The only variable is the execution provider.
 | `rt_hdr_calb_cnrm_small` (aux) | **9** | 1.5e-1 | ❌ diverges |
 | `rt_hdr_calb_cnrm.fp16` (aux) | **9** | 1.1e-1 | ❌ diverges (fp16 too) |
 
+Still there on 2026-12-25: 1.27.0 and 1.31.1 give the same differences on an RTX 3060 (Chrome on Windows, D3D12).
+`rt_hdr` 1.1e-6, `rt_hdr_alb` 3.7e-2, `rt_hdr_alb_nrm` 5.0e-2, `rt_hdr_calb_cnrm` 1.1e-1. So it is not the GPU vendor.
+`?ort=<version>` picks the release to test (default 1.31.1).
+
 **The divergence appears above 3 input channels and scales with the count**
 (3 → clean, 6 → 0.037, 9 → 0.108). The WebGPU output is visibly noisier and
 skews more negative (e.g. min −0.051 vs WASM −0.015). Every model has the same
@@ -87,6 +91,6 @@ to an onnxruntime issue as-is.
   skip still needs), and let ORT run the rest on WebGPU. Measured end-to-end:
   **1.2e-6 vs the native/WASM reference** — full quality, no CPU fallback. The
   standalone proof is in `../ort-webgpu-aux-split`.
-- **Also worth trying:** a newer/nightly ORT-web build (may already be fixed).
+- A newer build does not help: 1.31.1 still has the bug.
 - **Product stance meanwhile:** keep aux off by default (color-only, 3ch, is
   clean and fast); mark aux experimental.
