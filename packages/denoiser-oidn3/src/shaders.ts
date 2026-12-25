@@ -9,7 +9,7 @@
 
 const XOR = '0x80808080u';
 
-const HEADER = /* wgsl */ `
+export const HEADER = /* wgsl */ `
 struct U { dims: vec4<u32>, f: vec4<f32> }
 @group(0) @binding(0) var<uniform> u: U;
 // four u8 in a word (bytes stored XOR 0x80, see above)

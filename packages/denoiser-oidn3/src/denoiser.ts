@@ -1,4 +1,5 @@
 import { parseTZA3, type Oidn3Weights } from './tza';
+import { exactInF32, packTileWeights, tileConvShader, tileDispatch, type TileSpec } from './tile';
 import {
     convShader,
     upAddShader,
@@ -29,6 +30,14 @@ export interface Oidn3Options {
 export interface Oidn3Tuning {
     /** Convolution kernel: integer dot products ('dot') or exact FP32 matrix products ('float'). */
     kernel: 'dot' | 'float';
+    /**
+     * The 3x3 convolutions as FP32 products on a tile staged in workgroup memory (see tile.ts), for
+     * every layer whose sums are exact in FP32. Off: they use `kernel` like the 1x1 convolutions.
+     */
+    tile: boolean;
+    /** Tile kernel shape: output pixels per thread (x, y) and groups of four output channels per thread. */
+    tilePixels: [number, number];
+    tileGroups: number;
     spatGroup: 8 | 16;
     spatBlock: number;
     pointGroup: 8 | 16;
@@ -148,6 +157,7 @@ export abstract class Oidn3Filter {
     private tuning: Oidn3Tuning;
     private pipelines = new Map<string, Promise<GPUComputePipeline>>();
     private convs = new Map<string, ConvWeights>();
+    private tiles = new Map<string, { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null>();
     private embedWeights: GPUBuffer;
     private embedBias: GPUBuffer;
     private exposure: GPUBuffer;
@@ -182,7 +192,17 @@ export abstract class Oidn3Filter {
         this.profile = !!options.profile && device.features.has('timestamp-query');
         const gpu = (globalThis as { navigator?: { gpu?: GPU } }).navigator?.gpu;
         const hasDot = !gpu?.wgslLanguageFeatures || gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product');
-        this.tuning = { kernel: hasDot ? 'dot' : 'float', spatGroup: 16, spatBlock: 4, pointGroup: 16, pointBlock: 4, ...options.tuning };
+        this.tuning = {
+            kernel: hasDot ? 'dot' : 'float',
+            tile: true,
+            tilePixels: [2, 2],
+            tileGroups: 2,
+            spatGroup: 16,
+            spatBlock: 4,
+            pointGroup: 16,
+            pointBlock: 4,
+            ...options.tuning,
+        };
 
         const t = (name: string) => {
             const tensor = weights.get(name);
@@ -208,6 +228,11 @@ export abstract class Oidn3Filter {
     }
 
     /** The denoised frame of the last `denoise` call (rgba16float, the size of the inputs). */
+    /** The convolution kernel in use ('dot' needs the WGSL packed integer dot product). */
+    get kernel(): 'dot' | 'float' {
+        return this.tuning.kernel;
+    }
+
     get outputTexture(): GPUTexture | null {
         return this.output;
     }
@@ -266,6 +291,37 @@ export abstract class Oidn3Filter {
             spec: { ...spec, k: KH as 1 | 3, cin: I, cout: groups * G },
         };
         this.convs.set(key, entry);
+        return entry;
+    }
+
+    /** The weights of a 3x3 convolution for the tile kernel, or null when its FP32 sums would not be exact. */
+    private tileConv(name: string): { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null {
+        const [pw, ph] = this.tuning.tilePixels;
+        const key = `${name}:tile:${pw}:${ph}:${this.tuning.tileGroups}`;
+        if (this.tiles.has(key)) return this.tiles.get(key)!;
+        const w = this.weights.get(`${name}.weight`);
+        const scale = this.weights.get(`${name}.scale`);
+        const bias = this.weights.get(`${name}.bias`);
+        if (!w || !scale || !bias || w.dtype !== 'b') throw new Error(`OIDN 3 weights: missing ${name}`);
+        const [O, I, KH] = w.shape;
+        let entry: { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null = null;
+        if (KH === 3 && exactInF32(w.data as Int8Array, O)) {
+            const oc4 = this.tuning.tileGroups;
+            const cout = Math.ceil(O / (4 * oc4)) * 4 * oc4;
+            const params = new ArrayBuffer((cout / 4) * 48);
+            const pf = new Float32Array(params);
+            for (let o = 0; o < O; o++) {
+                const p = (o >> 2) * 12 + (o & 3);
+                pf[p + 4] = (scale.data as Float32Array)[o];
+                pf[p + 8] = (bias.data as Float32Array)[o];
+            }
+            entry = {
+                weights: this.upload(packTileWeights(w.data as Int8Array, O, I, cout), GPUBufferUsage.STORAGE),
+                params: this.upload(new Uint32Array(params), GPUBufferUsage.STORAGE),
+                spec: { cin: I, cout, pw, ph, oc4, wgx: 8, wgy: 8 },
+            };
+        }
+        this.tiles.set(key, entry);
         return entry;
     }
 
@@ -339,6 +395,11 @@ export abstract class Oidn3Filter {
             c.weights.destroy();
             c.params.destroy();
         }
+        for (const t of this.tiles.values()) {
+            t?.weights.destroy();
+            t?.params.destroy();
+        }
+        this.tiles.clear();
         this.convs.clear();
         this.embedWeights.destroy();
         this.embedBias.destroy();
@@ -409,6 +470,12 @@ export abstract class Oidn3Filter {
             options: { residual?: Tensor; scale?: number; pool?: boolean; out?: 'u8' | 'fe'; spat?: boolean },
         ) => {
             const tune = this.tuning;
+            const tile = options.spat && tune.tile ? this.tileConv(name) : null;
+            if (tile) {
+                const entries = [this.uniform([src.w, src.h, 0, 0]), tile.weights, tile.params, src.buffer, dst];
+                add(name, tileConvShader(tile.spec), entries, tileDispatch(tile.spec, src.w, src.h));
+                return tile.spec.cout;
+            }
             const cw = this.conv(name, {
                 kernel: tune.kernel,
                 group: options.out === 'fe' ? 16 : options.spat ? tune.spatGroup : tune.pointGroup,

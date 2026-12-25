@@ -1,7 +1,9 @@
 # OIDN 3 (alpha) on WebGPU
 
 > Status 2026-12-25: both filters of the alpha are ported (`packages/denoiser-oidn3`), checked
-> against a NumPy reference and benchmarked next to the OIDN 2 models. Upstream has published no docs or examples for 3.0; this page is our notes from
+> against a NumPy reference and benchmarked next to the OIDN 2 models and, on path-traced
+> sequences, next to our real-time filters
+> ([shoot-out](../research/rt-denoiser/results/SHOOTOUT-OIDN3-2026-12-25.md)). Upstream has published no docs or examples for 3.0; this page is our notes from
 > reading the `oidn3` branch (commit b5a6e46, "update to 3.0.0-alpha").
 
 ## What the alpha ships
@@ -79,11 +81,16 @@ base. Usage is in its [README](../../packages/denoiser-oidn3/README.md).
   and a size per tensor). No conversion step.
 - 47 compute dispatches per frame, one command buffer. Activations live in storage buffers,
   four channels to a `u32`.
-- Two convolution kernels that produce the same integers:
-  - `dot`: `dot4I8Packed`, four multiply-adds per call. Used when the browser has the WGSL
-    feature `packed_4x8_integer_dot_product` (Chrome does).
-  - `float`: `mat4x4<f32> * vec4<f32>`, summed per kernel tap so the FP32 sums stay exact.
-    The fallback, slower on the NVIDIA GPU we measured.
+- Three convolution kernels that produce the same integers:
+  - `tile`, for the 3x3 convolutions: the kernel of our OIDN 2 WGSL runtime. A workgroup unpacks
+    its 16x16 pixel tile to floats once, in workgroup memory, and every thread does
+    `mat4x4<f32> * vec4<f32>` per tap. It is exact because the sums stay integers below 2^24;
+    that is checked on each layer's weights when they load (all layers of both models pass, the
+    worst at 56% of the limit). A layer that failed would use one of the next two.
+  - `dot`, for the 1x1 convolutions: `dot4I8Packed`, four multiply-adds per call. Used when the
+    browser has the WGSL feature `packed_4x8_integer_dot_product` (Chrome does).
+  - `float`: `mat4x4<f32> * vec4<f32>` without the tile, converted to integers per tap. The
+    fallback for `dot`.
 - Autoexposure runs on the GPU, so `denoise()` never reads anything back.
 - The temporal filter adds one pass (disocclusion) and swaps two (embed, pyramid level 0): 48
   dispatches. Its history is three textures at output size and one depth texture at input size.
@@ -136,11 +143,14 @@ OIDN 2 large is `rt_hdr_calb_cnrm_large`; the others are `rt_hdr_alb_nrm[_small]
 
 | ms per frame (median of 10) | OIDN 3 | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|
-| 512x512 | 45.4 | **13.7** | 22.5 | 54.4 |
-| 1280x720 | 192.3 | **61.4** | 115.5 | 277.3 |
-| 1920x1080 | 585.7 | **240.0** | 316.1 | 703.5 |
+| 512x512 | 29.5 | **12.1** | 21.0 | 48.0 |
+| 1280x720 | 117.3 | **42.5** | 83.9 | 195.8 |
+| 1920x1080 | 325.5 | **132.5** | 254.8 | 613.3 |
 
-Measured with the GPU otherwise idle (63 C at the start, 80 C at the end). The denoisers take
+(From the temporal run below, which times the same arms. Before the `tile` kernel OIDN 3 took
+45, 192 and 586 ms.)
+
+Measured with the GPU otherwise idle (51 C at the start, 85 C at the end). The denoisers take
 turns, one frame each per round. This is a laptop GPU that slows down as it heats, which is why
 1080p costs more than its pixel count suggests for every model. Treat the columns as a
 comparison, not as what a desktop card does.
@@ -149,8 +159,9 @@ Reading:
 
 - **Quality:** about the same as OIDN 2. A little better on the smooth scene (up to 0.9 dB over
   small), a little worse on the detailed one (0.1 dB).
-- **Speed:** the port is about 2x slower than OIDN 2 base on this GPU, and a bit faster than
-  OIDN 2 large. The OIDN 2 kernel has had months of tuning; this one has had a day. See below.
+- **Speed:** the port takes 1.3 to 1.4 times as long as OIDN 2 base on this GPU, and half as
+  long as OIDN 2 large. The two do about the same number of multiply-adds per pixel; the 3x3
+  convolutions now run on the OIDN 2 kernel, the 1x1 ones do not yet. See below.
 - No Apple or mobile numbers yet.
 
 An earlier run while another job was heating the GPU had OIDN 3 ahead of OIDN 2 base. That
@@ -195,11 +206,11 @@ denoisers against the anti-aliased reference (34.80 dB). It is ahead from the se
 
 | ms per frame at the output size (median of 10) | OIDN 3 temporal | OIDN 3 temporal, 2x upscale | OIDN 3 spatial | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|---:|---:|
-| 512x512 | 44.0 | 43.7 | 42.7 | **12.2** | 21.3 | 49.1 |
-| 1280x720 | 197.4 | 194.9 | 192.5 | **61.4** | 115.9 | 276.6 |
-| 1920x1080 | 592.9 | 633.6 | 616.5 | **215.9** | 319.9 | 723.0 |
+| 512x512 | 30.6 | 30.3 | 29.5 | **12.1** | 21.0 | 48.0 |
+| 1280x720 | 122.1 | 117.3 | 117.3 | **42.5** | 83.9 | 195.8 |
+| 1920x1080 | 333.8 | 329.9 | 325.5 | **132.5** | 254.8 | 613.3 |
 
-Same machine and method as above (58 C at the start, 79 C at the end; the 1080p row is the most
+Same machine and method as above (51 C at the start, 85 C at the end; the 1080p row is the most
 affected by heat).
 
 Reading:
@@ -207,22 +218,35 @@ Reading:
 - **Quality:** against a reference without aliasing, the temporal filter is about 1 dB ahead of
   every single-frame denoiser at 1x and 2.8 dB ahead when upscaling 2x, and it flickers less.
   Against the aliased reference it is behind at 1x, because it smooths the edges.
-- **Speed:** the same as the spatial filter. The network runs at the output size, so upscaling
-  does not make it cheaper: 540p to 1080p costs what 1080p costs.
-- One synthetic scene with artificial noise. A path-traced sequence with real disocclusions is
-  the test that is still missing.
+- **Speed:** the same as the spatial filter. "Temporal" does not make the denoiser cheaper: it is
+  the same network with a few more inputs, run once per frame at the output size. So upscaling
+  does not make it cheaper either: 540p to 1080p costs what 1080p costs. What it saves is in the
+  renderer, which can trace a quarter of the pixels at one sample each.
+- This is one synthetic scene with artificial noise. The path-traced comparison is next.
+
+### Against our real-time filters, on path-traced sequences
+
+[SHOOTOUT-OIDN3-2026-12-25.md](../research/rt-denoiser/results/SHOOTOUT-OIDN3-2026-12-25.md):
+seven captures of the pathtracer (1 sample per pixel), final colour, scored with the scorecard.
+In short:
+
+- OIDN 3 temporal has the best FLIP on five of seven captures and the best PSNR on six, ahead of
+  our A-SVGF by 0.3 to 4 dB on the jittered ones, and is as steady as our filters.
+- It follows a light switch in the same frame.
+- It loses on the clean Cornell box, whose reference is aliased (it smooths edges).
+- At 1080p it takes about 330 ms where our SVGF takes 7.7 ms.
 
 ## What is left
 
-- **A real sequence.** The temporal benchmark is one synthetic scene. It needs a path-traced
-  capture with moving objects and disocclusions (the rt-capture tools write the right buffers).
+- **Moving objects and upscaling on path-traced input.** The shoot-out captures have a moving
+  camera and a light switch, at 1x. No moving objects yet, and the 2x numbers are synthetic only.
 - **The `TemporalDenoiser` interface** in `denoiser-core`. The temporal filter has its own
   `denoise()` for now; the shared interface needs specular albedo and an output size added.
 - **Apple and mobile timings.**
-- **Speed.** The two half-resolution 3x3 convolutions are over half the frame time (26 of 41 ms
-  at 512x512). Not tried yet:
-  staging input tiles in workgroup memory like the OIDN 2 kernel, fusing the expansion and
-  projection so the wide tensor is never stored, subgroup matrices.
+- **Speed.** At 512x512 the two half-resolution 3x3 convolutions were 26 of 41 ms; on the `tile`
+  kernel they are 12 of 29. The 1x1 convolutions at that level are now the next 10 ms. Not tried
+  yet: FP32 for the 1x1 convolutions too, fusing the expansion and projection so the wide tensor
+  is never stored, subgroup matrices. FP16 sums (2x on Apple GPUs for OIDN 2) are not exact here.
 - **Memory.** No tiling, about 500 MB at 1080p. Upstream's alpha does not tile either.
 - **Hosting the weights.** They are vendored in `packages/denoiser-oidn3/tzas`. Putting them on
   `pmndrs/denoiser-weights` is a decision for Dennis.
