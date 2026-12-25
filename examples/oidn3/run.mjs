@@ -2,7 +2,7 @@
 // Headless run of the OIDN 3 vs OIDN 2 benchmark page (Chrome, WebGPU). Starts Vite if needed.
 //
 //   yarn build:lib && yarn workspace @pmndrs/denoiser-oidn3 build
-//   node examples/oidn3/run.mjs [rounds=10] [out=<file.json>] [bench=1|temporal|all] [frames=16]
+//   node examples/oidn3/run.mjs [rounds=10] [out=<file.json>] [bench=1|temporal|all] [frames=16] [matrix=1]
 //
 // Prints the quality (PSNR vs converged reference) and speed tables as markdown.
 // bench=temporal runs the temporal filter on capture sequences; make them first:
@@ -18,7 +18,7 @@ import { ensureVite, openPage, waitForState } from '../../tools/rt-capture/lib/h
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=')));
 const vite = await ensureVite({ root: here, base: 'http://127.0.0.1:5197/' });
-const page = await openPage(`${vite.base}?bench=${opt.bench ?? 1}&rounds=${opt.rounds ?? 10}&frames=${opt.frames ?? 16}${opt.jitterSign ? `&jitterSign=${opt.jitterSign}` : ''}`);
+const page = await openPage(`${vite.base}?bench=${opt.bench ?? 1}&rounds=${opt.rounds ?? 10}&frames=${opt.frames ?? 16}${opt.jitterSign ? `&jitterSign=${opt.jitterSign}` : ''}${opt.matrix ? `&matrix=${opt.matrix}` : ''}`);
 let r;
 try {
     r = await waitForState(page.cdp, '__oidn3', { timeoutMs: 9 * 60_000 });

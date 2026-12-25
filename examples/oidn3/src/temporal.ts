@@ -198,7 +198,7 @@ export interface TemporalOptions {
 
 export async function benchTemporal(host: TemporalHost, o: TemporalOptions) {
   const { device, arms, status, table } = host;
-  const temporal = await Oidn3TemporalDenoiser.create(device, { weights: '/oidn3/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza' });
+  const temporal = await Oidn3TemporalDenoiser.create(device, { weights: '/oidn3/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza', tuning: new URLSearchParams(location.search).get('matrix') === '1' ? { matrix: true } : {} });
   const read = async (tex: GPUTexture) => (await host.readTexture(device, tex)).rgb;
   const result: { quality?: unknown; upscale?: unknown; speed: unknown[] } = { speed: [] };
   const T = { id: 'oidn3-temporal', label: 'OIDN 3 temporal' };
@@ -285,7 +285,7 @@ export async function benchTemporal(host: TemporalHost, o: TemporalOptions) {
       const full = upload(device, tile(base, w, h));
       const half = upload(device, tile(base, w / 2, h / 2));
       // a second instance for the upscaling arm, so neither rebuilds between rounds
-      const upscaler = await Oidn3TemporalDenoiser.create(device, { weights: '/oidn3/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza' });
+      const upscaler = await Oidn3TemporalDenoiser.create(device, { weights: '/oidn3/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza', tuning: new URLSearchParams(location.search).get('matrix') === '1' ? { matrix: true } : {} });
       const runs: { id: string; run: () => Promise<unknown> }[] = [
         { id: T.id, run: () => temporal.denoise(full.temporal) },
         { id: `${T.id}-2x`, run: () => upscaler.denoise({ ...half.temporal, outputWidth: w, outputHeight: h }) },

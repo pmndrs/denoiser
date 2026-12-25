@@ -53,6 +53,10 @@ The reference has not been compared with native OIDN 3 output. That needs an Int
 
 ## Subgroup matrices
 
-`matrix=1 backend=vulkan` on `verify.mjs` and `verify-temporal.mjs` runs the int8 subgroup-matrix
-kernel (dawn.node on Vulkan; on Windows copy `C:\Windows\System32\vulkan-1.dll` next to
-`webgpu/dist/win32-x64/dawn.node`). `mma-i8.mjs` measures the matrix units' peak rate.
+`matrix=1` on `verify.mjs` and `verify-temporal.mjs` runs the subgroup-matrix kernel
+(`backend=vulkan` on NVIDIA, `backend=metal` on a Mac; on Windows copy
+`C:\Windows\System32\vulkan-1.dll` next to `webgpu/dist/win32-x64/dawn.node`).
+`matrixConfig=T.M.N.K` picks the matrix configuration, for example `i8.16.16.32` or `f32.8.8.8`;
+`matrixTile`, `matrixPoint` and `matrixHead` (`rows.blocks`) shape the workgroups of the 3x3
+convolutions, the 1x1 convolutions and the feature heads. `mma-i8.mjs` measures the matrix
+units' peak rate.

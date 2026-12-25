@@ -6,6 +6,9 @@
 > ([shoot-out](../research/rt-denoiser/results/SHOOTOUT-OIDN3-2026-12-25.md)). Upstream has published no docs or examples for 3.0; this page is our notes from
 > reading the `oidn3` branch (commit b5a6e46, "update to 3.0.0-alpha").
 
+Status and next steps in short: [the report](../research/rt-denoiser/results/OIDN3-REPORT-2026-12-25.md).
+What to test on a Mac: [oidn3-mac.md](oidn3-mac.md).
+
 ## What the alpha ships
 
 Two filters, both for interactive viewports. The final-frame (`RT`) and lightmap filters of
@@ -147,9 +150,9 @@ OIDN 2 large is `rt_hdr_calb_cnrm_large`; the others are `rt_hdr_alb_nrm[_small]
 
 | ms per frame (median of 10) | OIDN 3 | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|
-| 512x512 | 14.0 | **11.9** | 19.2 | 46.8 |
-| 1280x720 | 41.1 | **37.3** | 76.5 | 188.3 |
-| 1920x1080 | **117.5** | 124.4 | 248.2 | 593.9 |
+| 512x512 | 13.9 | **11.3** | 19.2 | 47.7 |
+| 1280x720 | 41.2 | **37.6** | 74.6 | 177.9 |
+| 1920x1080 | **101.0** | 108.4 | 213.3 | 521.1 |
 
 (From the temporal run below, which times the same arms. The first version of the port took 45,
 192 and 586 ms; the FP32 `tile` and `point` kernels 26, 98 and 287 ms.)
@@ -257,30 +260,30 @@ In short:
   tensor is never stored. FP16 sums (2x on Apple GPUs for OIDN 2) are not exact here. The
   shapes are tuned on one NVIDIA GPU only; whether the integer dot product is as fast on Apple,
   AMD, Intel and mobile GPUs is unknown.
-- **Subgroup matrices (int8), experimental: `tuning.matrix`.** On Vulkan the RTX 3060 lists
-  `i8 -> i32` matrix configs (16x16x32) behind `chromium-experimental-subgroup-matrix`: the
-  model's own arithmetic on the GPU's matrix units. `mma.ts` runs the 3x3 and 1x1 convolutions
-  on them as 16 pixels x 32 input channels times 32 input channels x 16 output channels. int8
-  matrices load from packed bytes, which is how the activations are stored, so the pixels load
-  straight from the tensor with no staging. Bit-identical to the reference.
+- **Subgroup matrices, experimental: `tuning.matrix`.** `mma.ts` runs every convolution
+  (3x3, 1x1 and the feature heads) as small matrix products on
+  `chromium-experimental-subgroup-matrix`. Two flavours, both bit-identical to the reference:
+  - **int8** (`i8 -> i32`, 16x16x32: NVIDIA through Vulkan). int8 matrices load from packed
+    bytes, which is how the activations are stored, so pixels load straight from the tensor.
+  - **float** (f32 or f16 operands, FP32 sums) for devices that list float matrices only
+    (Apple: f32 8x8x8). The workgroup first copies its input patch to workgroup memory as
+    floats. f32 cannot run on the RTX 3060; the kernel is checked there with f16 -> f32 at
+    16x16x16 and at 16x8x8, which uses the block sizes of Apple's 8x8x8.
 
-  | spatial, GPU time in dawn.node, RTX 3060 | D3D12, integer | Vulkan, integer | Vulkan, matrix |
+  | spatial, GPU time in dawn.node, RTX 3060 | D3D12, integer | Vulkan, int8 matrix | Vulkan, f16 matrix 16x16x16 |
   |---|---:|---:|---:|
-  | 512x512 | 15 ms | 12.5 ms | 9 ms |
-  | 1280x720 | 47 ms | 44 ms | 27.5 ms |
-  | 1920x1080 | 82 ms | 80 ms | 49 to 54 ms |
+  | 512x512 | 14 ms | 7.6 ms | 9.4 ms |
+  | 1280x720 | 42 ms | 24.5 ms | 28 ms |
+  | 1920x1080 | 81 ms | 47 ms | 53 ms |
 
-  At 1080p the 3x3 convolutions go from 38 to 16 ms and the 1x1 from 18 to 9. The units peak
-  at 43.7 trillion multiply-adds per second with operands in registers
-  (`tools/oidn3-reference/mma-i8.mjs`; `dot4I8Packed` peaks at 7.6), and the 3x3 kernel reaches
-  about 12: tile shape makes little difference past 4 rows x 32 channels, and reusing loaded
-  rows across kernel rows did not help. The 1x1 layers are limited by the epilogue (results go
-  through workgroup memory to be scaled and packed). The feature heads and the embedding (15 ms
-  together) are not on the matrix path and are now a third of the frame.
+  At 1080p the int8 flavour takes 16 ms for the 3x3 convolutions (integer kernels: 38), 9 ms
+  for the 1x1 (18) and 4 ms for the heads (7.5). What is left is spread out: the two largest
+  convolutions 8 and 6 ms, the embedding 8 ms. With Dawn's bounds checks off
+  (`toggles=disable_robustness`, not something a browser allows) the frame is 33 ms, so a
+  third of the remaining time is bounds checks on the matrix loads.
   Limits: Chrome on Windows runs on D3D12, which has no subgroup matrices with any flag, so
-  this reaches dawn.node and Vulkan browsers with the flag only. Apple listed f32 and f16
-  configs only when we last looked; an FP32 matrix kernel would be exact there too (sums below
-  2^24) but is not written.
+  on NVIDIA this reaches dawn.node and Vulkan browsers only. On a Mac it needs Chrome's
+  unsafe-WebGPU flag. See [oidn3-mac.md](oidn3-mac.md).
 - **Rounding.** `round(a * scale + bias)` is fused into one operation on Vulkan, which moved a
   few values by one to three codes. The kernels now round the product on its own (`prod` in
   shaders.ts), and D3D12 and Vulkan are both bit-identical to the reference. Metal is unchecked.

@@ -172,7 +172,7 @@ async function setup() {
     });
   }
 
-  const oidn3 = await Oidn3SpatialDenoiser.create(device, { weights: '/oidn3/rtvsd_col_alb_nrm_i8.tza' });
+  const oidn3 = await Oidn3SpatialDenoiser.create(device, { weights: '/oidn3/rtvsd_col_alb_nrm_i8.tza', tuning: new URLSearchParams(location.search).get('matrix') === '1' ? { matrix: true } : {} });
   arms.push({
     id: 'oidn3', label: 'OIDN 3 spatial',
     run: async (inputs) => {
