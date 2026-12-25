@@ -49,6 +49,7 @@ export interface Oidn3Tuning {
     /** 3x3: reuse each loaded source row for the three kernel rows */
     matrixReuse: boolean;
     matrixPoint: [number, number];
+    matrixHead: [number, number];
     /** the tile kernel with dot4I8Packed on packed words instead of FP32 products (experiment) */
     tileInt: boolean;
     /** threads per workgroup of the tile kernel, x and y */
@@ -235,6 +236,7 @@ export abstract class Oidn3Filter {
             matrixTile: [4, 2],
             matrixReuse: false,
             matrixPoint: [2, 4],
+            matrixHead: [2, 8],
             tile: true,
             tilePixels: int ? [2, 2] : [4, 2],
             tileGroups: int ? 8 : 2,
@@ -346,18 +348,20 @@ export abstract class Oidn3Filter {
     }
 
     /** The weights of a convolution for the matrix kernel (mma.ts), or null when its channel counts do not fit. */
-    private mmaConv(name: string, th: number, blocks: number): { weights: GPUBuffer; params: GPUBuffer; spec: MmaSpec } | null {
+    private mmaConv(name: string, th: number, blocks: number, pad = false): { weights: GPUBuffer; params: GPUBuffer; spec: MmaSpec } | null {
         const w = this.weights.get(`${name}.weight`);
         const scale = this.weights.get(`${name}.scale`);
         const bias = this.weights.get(`${name}.bias`);
         if (!w || !scale || !bias || w.dtype !== 'b') throw new Error(`OIDN 3 weights: missing ${name}`);
         const [O, I, KH] = w.shape;
-        if (I % MMA_K || O % MMA_N) return null;
+        // feature heads: output channels padded to whole words of four features (16 channels)
+        const cout = pad ? Math.ceil(O / MMA_N) * MMA_N : O;
+        if (I % MMA_K || cout % MMA_N) return null;
         let ob = blocks;
-        while (ob > 1 && (O / MMA_N) % ob) ob--;
+        while (ob > 1 && (cout / MMA_N) % ob) ob--;
         const key = `${name}:${th}:${ob}`;
         if (this.mmas.has(key)) return this.mmas.get(key)!;
-        const params = new ArrayBuffer((O / 4) * 48);
+        const params = new ArrayBuffer((cout / 4) * 48);
         const pf = new Float32Array(params);
         const pk = new Int32Array(params);
         const per = w.data.length / O;
@@ -370,9 +374,9 @@ export abstract class Oidn3Filter {
             pf[p + 8] = (bias.data as Float32Array)[o];
         }
         const entry = {
-            weights: this.upload(new Uint32Array(packMmaWeights(w.data as Int8Array, O, I).buffer), GPUBufferUsage.STORAGE),
+            weights: this.upload(new Uint32Array(packMmaWeights(w.data as Int8Array, O, I, cout).buffer), GPUBufferUsage.STORAGE),
             params: this.upload(new Uint32Array(params), GPUBufferUsage.STORAGE),
-            spec: { k: KH as 1 | 3, cin: I, cout: O, th, ob },
+            spec: { k: KH as 1 | 3, cin: I, cout, th, ob },
         };
         this.mmas.set(key, entry);
         return entry;
@@ -575,11 +579,12 @@ export abstract class Oidn3Filter {
             options: { residual?: Tensor; scale?: number; pool?: boolean; out?: 'u8' | 'fe'; spat?: boolean },
         ) => {
             const tune = this.tuning;
-            if (tune.matrix && options.out !== 'fe' && device.features.has('chromium-experimental-subgroup-matrix' as GPUFeatureName)) {
-                const [th, ob] = options.spat ? tune.matrixTile : tune.matrixPoint;
-                const m = this.mmaConv(name, options.pool && th % 2 ? th + 1 : th, ob);
+            if (tune.matrix && device.features.has('chromium-experimental-subgroup-matrix' as GPUFeatureName)) {
+                const fe = options.out === 'fe';
+                const [th, ob] = fe ? tune.matrixHead : options.spat ? tune.matrixTile : tune.matrixPoint;
+                const m = this.mmaConv(name, options.pool && th % 2 ? th + 1 : th, ob, fe);
                 if (m) {
-                    const spec = { ...m.spec, residual: !!options.residual, pool: options.pool, reuse: tune.matrixReuse };
+                    const spec = { ...m.spec, residual: !!options.residual, pool: options.pool, reuse: tune.matrixReuse, fe };
                     const entries = [this.uniform([src.w, src.h, 0, 0], [options.scale ?? 0]), m.weights, m.params, src.buffer, dst];
                     if (options.residual) entries.push(options.residual.buffer);
                     add(name, mmaConvShader(spec), entries, mmaDispatch(spec, src.w, src.h));

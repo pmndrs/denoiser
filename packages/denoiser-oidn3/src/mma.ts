@@ -33,6 +33,8 @@ export interface MmaSpec {
     ob: number;
     residual?: boolean;
     pool?: boolean;
+    /** write E3M4 features, 2x2 pixel shuffled (HWC, no border), instead of activations */
+    fe?: boolean;
     /** 3x3 only: load each source row once per column tap and use it for the three kernel rows */
     reuse?: boolean;
 }
@@ -98,7 +100,19 @@ export function mmaConvShader(s: MmaSpec): string {
         const res = s.residual ? ` + prod(vec4<f32>(unpackU8(res[((y0 + ${r} + 1u) * W2 + x0 + ${px} + 1u) * ${COW}u + cw])), vec4<f32>(u.f.x))` : '';
         return `clamp(round(prod(vec4<f32>(vec4<i32>(acc[${at}], acc[${at} + 1u], acc[${at} + 2u], acc[${at} + 3u]) + p.k), p.s) + p.b${res}), vec4<f32>(0.0), vec4<f32>(255.0))`;
     };
-    const epilogue = s.pool
+    const feEpilogue = /* wgsl */ `
+  for (var i = li; i < ${th * MMA_M * ob}u; i += 32u) {
+    let o = i % ${ob}u; let px = (i / ${ob}u) % ${MMA_M}u; let r = i / ${ob * MMA_M}u;
+    let y = y0 + r; let x = x0 + px;
+    if (y < H && x < W) {
+      let at = (r * ${ob}u + o) * ${MMA_M * MMA_N}u + px * ${MMA_N}u;
+      ${[0, 1, 2, 3].map((j) => `let p${j} = pr[(ob0 + o) * 4u + ${j}u]; let c${j} = e3m4(prod(vec4<f32>(vec4<i32>(acc[at + ${4 * j}u], acc[at + ${4 * j + 1}u], acc[at + ${4 * j + 2}u], acc[at + ${4 * j + 3}u]) + p${j}.k), p${j}.s) + p${j}.b);`).join('\n      ')}
+      for (var sub = 0u; sub < 4u; sub++) {
+        dst[((2u * y + (sub >> 1u)) * 2u * W + 2u * x + (sub & 1u)) * ${cout / 16}u + ob0 + o] = c0[sub] | (c1[sub] << 8u) | (c2[sub] << 16u) | (c3[sub] << 24u);
+      }
+    }
+  }`;
+    const epilogue = s.fe ? feEpilogue : s.pool
         ? /* wgsl */ `
   for (var i = li; i < ${(th / 2) * (MMA_M / 2) * ob * 4}u; i += 32u) {
     let q = i % 4u; let o = (i / 4u) % ${ob}u; let px = (i / ${4 * ob}u) % ${MMA_M / 2}u; let r = i / ${4 * ob * (MMA_M / 2)}u;
@@ -130,6 +144,17 @@ struct P { k: vec4<i32>, s: vec4<f32>, b: vec4<f32> }
 @group(0) @binding(4) var<storage, read_write> dst: array<u32>;
 ${s.residual ? '@group(0) @binding(5) var<storage, read> res: array<u32>;' : ''}
 var<workgroup> acc: array<i32, ${th * ob * MMA_M * MMA_N}>;
+${
+    s.fe
+        ? `fn e3m4(x: vec4<f32>) -> vec4<u32> {
+  let mag = min(abs(x), vec4<f32>(1984.0));
+  let sh = vec4<u32>(mag >= vec4<f32>(32.0)) + vec4<u32>(mag >= vec4<f32>(64.0)) + vec4<u32>(mag >= vec4<f32>(128.0))
+         + vec4<u32>(mag >= vec4<f32>(256.0)) + vec4<u32>(mag >= vec4<f32>(512.0)) + vec4<u32>(mag >= vec4<f32>(1024.0));
+  let code = (sh << vec4<u32>(4u)) + vec4<u32>(round(mag / vec4<f32>(vec4<u32>(1u) << sh)));
+  return code + (vec4<u32>(x < vec4<f32>(0.0)) << vec4<u32>(7u));
+}`
+        : ''
+}
 
 @compute @workgroup_size(32)
 fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
@@ -149,13 +174,13 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
 }
 
 /**
- * Weights [O][I][K][K] (s8) as right operands: 32 x 16 bytes, row = input channel, column = output
+ * Weights [O][I][K][K] (s8), padded with zeros to `cout` output channels, as right operands: 32 x 16 bytes, row = input channel, column = output
  * channel, per (output block of 16, input block of 32, tap).
  */
-export function packMmaWeights(w: Int8Array, O: number, I: number): Int32Array {
+export function packMmaWeights(w: Int8Array, O: number, I: number, cout = O): Int32Array {
     const T = w.length / (O * I);
     const NKB = I / MMA_K;
-    const out = new Int8Array((O / MMA_N) * NKB * T * MMA_K * MMA_N);
+    const out = new Int8Array((cout / MMA_N) * NKB * T * MMA_K * MMA_N);
     for (let o = 0; o < O; o++)
         for (let i = 0; i < I; i++)
             for (let t = 0; t < T; t++)

@@ -190,8 +190,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= W || gid.y >= H) { return; }
   let si = ((gid.y + 1u) * (W + 2u) + gid.x + 1u) * ${CW}u;
   let ui = ((gid.y / 2u + 1u) * (W / 2u + 2u) + gid.x / 2u + 1u) * ${CW}u;
+  // saturating add of four u8 at once, on the packed words
   for (var j = 0u; j < ${CW}u; j++) {
-    dst[si + j] = packU8(min(unpackU8(up[ui + j]) + unpackU8(skip[si + j]), vec4<u32>(255u)));
+    let x = up[ui + j] ^ ${XOR}; let y = skip[si + j] ^ ${XOR};
+    let sum = ((x & 0x7f7f7f7fu) + (y & 0x7f7f7f7fu)) ^ ((x ^ y) & 0x80808080u);
+    let carry = ((x & y) | ((x | y) & ~sum)) & 0x80808080u;
+    dst[si + j] = (sum | ((carry >> 7u) * 255u)) ^ ${XOR};
   }
 }`
     );
