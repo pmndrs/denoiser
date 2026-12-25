@@ -1,6 +1,6 @@
 # Roadmap & positioning
 
-_Next steps, open decisions and watching: audited 2026-12-25 against `main` at `ba55cde` (npm 2.3.0). The
+_Next steps, open decisions and watching: updated 2026-12-25 against `main` at `8b690da` (npm 2.3.0). The
 comparison tables above them are from 2026-10-08. [STATUS.md](STATUS.md) is July history. This doc is the strategic view: where we stand vs v1 and native
 OIDN, what the library is for, what is shipped, and what is next._
 
@@ -21,11 +21,11 @@ encoding and texture IO, and delegates only the U-Net to a pluggable
 
 | runtime | entry | state |
 |---|---|---|
-| automatic | `denoiser` (default), `denoiser/auto` | `AutoRuntime`: WebNN fp16 for base/large when available, WGSL otherwise; never ORT |
+| automatic | `denoiser` (default), `denoiser/auto` | `AutoRuntime`: WebNN fp16 for base/large when available (not on NVIDIA, from 2.4.0), WGSL otherwise; never ORT |
 | onnxruntime-web (WebGPU EP) | `denoiser/ort` | opt-in (optional peer dependency); known-wrong on some models (below) |
 | HF kernels | `denoiser/kernels` | experimental; needs a device-sharing shim |
 | hand-written WGSL | `denoiser/wgsl` | experimental; fastest runtime that needs no flags |
-| WebNN | `denoiser/webnn` | experimental; Chrome flag; fastest on base/large |
+| WebNN | `denoiser/webnn` | experimental; Chrome flag; fastest on base/large on Apple, slower than WGSL on an RTX 3060 |
 
 Plus the real-time side: the **`TemporalDenoiser`** API (`denoiser/core`) and its
 first implementation, the FidelityFX shadow + reflection denoisers ported to WGSL
@@ -83,7 +83,7 @@ Every GPU web runtime beats native **CPU**.
 - **Quality: parity on kernels, WGSL and WebNN.** fp32 70–84 dB, within 1 LSB of
   native CPU on every model; fp16 within 1–2 LSB (WebNN on the Neural Engine ≤2).
   One open case: `eiffel/rt_ldr_calb_cnrm` is 5 LSB off on *all* runtimes
-  identically (a shared pre/post difference).
+  identically. Cause: the runtimes use ReLU6 where OIDN uses plain ReLU. The fix is PR 103.
 - **ORT is wrong on some models.** The 6-channel (`*_alb`) and 9-channel
   `*_alb_nrm` models come out at 32–40 dB (up to 120 LSB; up to 4.8 dB lost vs
   the converged reference). `splitAux` only fixes the clean-aux (`*_calb_cnrm`)
@@ -93,9 +93,10 @@ Every GPU web runtime beats native **CPU**.
 - **Features: subset.** RT (interactive/final-frame) models; native OIDN also has
   RTLightmap models (not converted yet) and temporal models (OIDN 3.x, upstream
   not released).
-- **Validation scope.** Everything above is **Apple GPUs only** (one M5 Pro). The
-  WGSL kernels were tuned there; subgroup size, f16 rate and register file differ
-  elsewhere.
+- **Validation scope.** Everything above is from one M5 Pro, where the WGSL kernels
+  were tuned. An RTX 3060 has since been measured: same quality, other speed order
+  ([eval-2026-12-25-nvidia](eval-2026-12-25-nvidia.md)). AMD, Intel and phones are
+  untested.
 
 ### Real-time (temporal)
 
@@ -154,17 +155,10 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 
 ### Open
 
-1. **Validate the OIDN runtimes on NVIDIA.** Every speed and quality number for `denoiser/wgsl` and `denoiser/webnn` is
-   from one M5 Pro. The real-time denoisers have run on an RTX 3060; the OIDN runtimes have not. The subgroup-matrix kernel
-   has its own steps in [runtimes.md](../specs/runtimes.md) ("Subgroup matrices on Windows"). AMD, Intel, Qualcomm and
-   phones have no machine here and stay untested.
-2. **The 5-LSB case** (`eiffel/rt_ldr_calb_cnrm`): identical on every runtime, so a shared pre/post difference.
-3. **ORT is wrong on `*_alb` and `*_alb_nrm`, without a warning.** The upstream issue (microsoft/onnxruntime#29651) was
-   closed for inactivity on 2026-10-12, not fixed. Re-test on the current onnxruntime-web; if it is still wrong, warn once and
-   name `denoiser/wgsl` (decided 2026-12-25; no new split artifacts).
-4. **OIDN 3 alpha: scope it.** See Watching. No port before the API settles.
-5. **FFX subgroup paths.** The wave intrinsics are emulated in workgroup memory. Measure per pass first.
-6. **Release 2.4.0** with the defaults merged since 2.3.0 (`clampSmallSample: 'mixed'`, `ignoreLoneOccluder`, FFX
+1. **Merge PR 103 (the 5-LSB case).** Plain ReLU like OIDN, instead of ReLU6. It changes the output, so it waits for the
+   OIDN eval on the M5.
+2. **OIDN 3 alpha: scope it.** See Watching. No port before the API settles.
+3. **Release 2.4.0** with the defaults merged since 2.3.0 (`clampSmallSample: 'mixed'`, `ignoreLoneOccluder`, FFX
    `temporalStabilityFactor` 0.3), after they have run on Metal (issues #45, #69).
 
 ### Parked (no one is working on it)
@@ -175,6 +169,11 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 - Outreach write-ups for the WebNN and HF kernels teams ([docs/outreach](../outreach/)): written, not sent.
 - HF kernels as a product: waits for an injected device and external buffers. WebNN stays experimental until Chrome ships
   it without a flag. In UIs that resize often, `webnn: false` avoids its compile time per size (0.4 to 2.7 s).
+- The OIDN runtimes on AMD, Intel, Qualcomm and phones: no machine here.
+- ORT's wrong results on `*_alb` and `*_alb_nrm`: still there in onnxruntime-web 1.31.1. The upstream issue
+  (microsoft/onnxruntime#29651) was closed for inactivity, not fixed. We warn once and name `denoiser/wgsl`.
+- FFX subgroup paths: measured on the 3060, no gain, not built
+  ([eval-2026-12-25-nvidia](eval-2026-12-25-nvidia.md)).
 - Lightmap models, our own web-first model, a study of OIDN 2.x's engine.
 
 ### Done since 2026-10-08
@@ -185,6 +184,7 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 - Comparisons with three's `recurrentDenoise()`: `three-temporal` (against FFX), `realtime-compare` (against OIDN).
 - Denoiser into upscaler: `three-temporal/chain.html` and Pipeline Lab.
 - Optional tile list for the FFX reflections (PR #26).
+- OIDN runtimes measured on an RTX 3060. `AutoRuntime` picks WGSL there instead of WebNN.
 - npm 2.0.0 to 2.3.0 with provenance, docs redirect, public FFX test bed.
 
 ## Watching (not open issues)
