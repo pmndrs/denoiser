@@ -1810,6 +1810,7 @@ __metadata:
     "@pmndrs/denoiser-core": "workspace:*"
     "@pmndrs/denoiser-ffx": "workspace:*"
     "@pmndrs/denoiser-kernels": "workspace:*"
+    "@pmndrs/denoiser-oidn3": "workspace:*"
     "@pmndrs/denoiser-ort": "workspace:*"
     "@pmndrs/denoiser-realtime": "workspace:*"
     "@pmndrs/denoiser-three": "workspace:*"

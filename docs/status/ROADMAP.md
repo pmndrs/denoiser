@@ -157,9 +157,9 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 
 1. **Merge PR 103 (the 5-LSB case).** Plain ReLU like OIDN, instead of ReLU6. It changes the output, so it waits for the
    OIDN eval on the M5.
-2. **OIDN 3 alpha port: in progress, nearly done.** Branch `feat/oidn3`, experimental package `denoiser-oidn3`. Both alpha
+2. **OIDN 3 alpha port: on `v3`, waiting for the Mac run.** Branch `feat/oidn3`, experimental package `denoiser-oidn3`. Both alpha
    filters (spatial and temporal) run on WebGPU with Intel's weights. The temporal one takes 116 ms at 1080p in Chrome on
-   an RTX 3060 laptop. Left: timing on a Mac, then review and merge. Upstream is still an alpha, so its API can change.
+   an RTX 3060 laptop. It is on the major-version branch `v3` and ships as 3.0.0 after the Mac run: see `docs/status/v3-release-plan.md`. Upstream is still an alpha, so its API can change.
 3. **Release 2.4.0** with the defaults merged since 2.3.0 (`clampSmallSample: 'mixed'`, `ignoreLoneOccluder`, FFX
    `temporalStabilityFactor` 0.3), after they have run on Metal (issues #45, #69).
 
