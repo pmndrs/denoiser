@@ -1,0 +1,17 @@
+{
+  "name": "oidn3-live-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "A small WGSL path tracer at one sample per pixel, denoised live by the OIDN 3 (alpha) spatial and temporal filters.",
+  "scripts": {
+    "dev": "vite --port 5198 --strictPort"
+  },
+  "dependencies": {
+    "@pmndrs/denoiser-oidn3": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.1.4"
+  }
+}
