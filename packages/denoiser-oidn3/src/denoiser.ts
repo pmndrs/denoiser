@@ -60,6 +60,10 @@ export interface Oidn3Tuning {
     spatBlock: number;
     pointGroup: 8 | 16;
     pointBlock: number;
+    /** pixels along x per thread in the feature heads */
+    feBlock: number;
+    /** the feature heads on the point kernel: pixels (x, y) and groups of four channels (a multiple of 4) per thread; null keeps the first kernel */
+    feShape: [number, number, number] | null;
 }
 
 export interface Oidn3Inputs {
@@ -230,6 +234,8 @@ export abstract class Oidn3Filter {
             spatBlock: 4,
             pointGroup: 16,
             pointBlock: 4,
+            feBlock: 1,
+            feShape: [2, 1, 8],
             ...options.tuning,
         };
 
@@ -327,12 +333,15 @@ export abstract class Oidn3Filter {
      * The weights of a convolution for the FP32 kernels (tile.ts), `oc4` groups of four output
      * channels per thread, or null when its FP32 sums would not be exact.
      */
-    private floatConv(name: string, shape: [number, number], groups: number, threads: [number, number] = [8, 8], int = false): { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null {
+    private floatConv(name: string, shape: [number, number], groups: number, threads: [number, number] = [8, 8], int = false, pad = false): { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null {
         const [pw, ph] = shape;
         const w = this.weights.get(`${name}.weight`);
         // a thread's groups must divide the layer's: the output tensor has no room for padding
         let oc4 = groups;
-        while (w && oc4 > 1 && (w.shape[0] / 4) % oc4) oc4--;
+        while (!pad && w && oc4 > 1 && (w.shape[0] / 4) % oc4) oc4--;
+        // feature heads: channels padded to whole words of four features, as their buffers are laid out
+        const padded = w ? Math.ceil(w.shape[0] / 16) * 16 : 0;
+        while (pad && oc4 > 4 && (padded / 4) % oc4) oc4 -= 4;
         const key = `${name}:${pw}:${ph}:${oc4}:${threads}:${int}`;
         if (this.tiles.has(key)) return this.tiles.get(key)!;
         const scale = this.weights.get(`${name}.scale`);
@@ -341,7 +350,7 @@ export abstract class Oidn3Filter {
         const [O, I] = w.shape;
         let entry: { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null = null;
         if (int || exactInF32(w.data as Int8Array, O)) {
-            const cout = Math.ceil(O / (4 * oc4)) * 4 * oc4;
+            const cout = pad ? padded : Math.ceil(O / (4 * oc4)) * 4 * oc4;
             const params = new ArrayBuffer((cout / 4) * 48);
             const pf = new Float32Array(params);
             const pk = new Int32Array(params);
@@ -520,6 +529,15 @@ export abstract class Oidn3Filter {
             const usePoint = !options.spat && options.out !== 'fe' && tune.point !== 'off' && src.w * src.h >= tune.pointMinPixels;
             // pooling takes whole 2x2 windows per thread
             const pointShape: [number, number] = options.pool ? [2, 2] : tune.pointPixels;
+            if (options.out === 'fe' && tune.feShape) {
+                const int = tune.pointInt && tune.kernel === 'dot';
+                const head = this.floatConv(name, [tune.feShape[0], tune.feShape[1]], tune.feShape[2], [8, 8], int, true);
+                if (head) {
+                    const spec = { ...head.spec, stage: false, fe: true };
+                    add(name, pointConvShader(spec, int), [this.uniform([src.w, src.h, 0, 0]), head.weights, head.params, src.buffer, dst], tileDispatch(spec, src.w, src.h));
+                    return spec.cout;
+                }
+            }
             const pointInt = tune.pointInt && tune.kernel === 'dot' && tune.point === 'direct';
             const point = usePoint ? this.floatConv(name, pointShape, options.pool ? tune.pointPoolGroups : tune.pointGroups, [8, 8], pointInt) : null;
             if (point) {
@@ -532,7 +550,7 @@ export abstract class Oidn3Filter {
             const cw = this.conv(name, {
                 kernel: tune.kernel,
                 group: options.out === 'fe' ? 16 : options.spat ? tune.spatGroup : tune.pointGroup,
-                block: options.pool || options.out === 'fe' ? 1 : options.spat ? tune.spatBlock : tune.pointBlock,
+                block: options.pool ? 1 : options.out === 'fe' ? tune.feBlock : options.spat ? tune.spatBlock : tune.pointBlock,
                 residual: !!options.residual,
                 pool: options.pool,
                 out: options.out ?? 'u8',

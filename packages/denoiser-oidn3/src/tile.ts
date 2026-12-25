@@ -148,6 +148,8 @@ export interface PointSpec extends TileSpec {
     residual?: boolean;
     /** 2x2 max pool the output (pw and ph must be even) */
     pool?: boolean;
+    /** write E3M4 features, 2x2 pixel shuffled (HWC, no border), instead of activations; oc4 a multiple of 4 */
+    fe?: boolean;
 }
 
 /**
@@ -201,7 +203,28 @@ export function pointConvShader(s: PointSpec, int = false): string {
         return `clamp(round(${r}), vec4<f32>(0.0), vec4<f32>(255.0))`;
     };
     const store: string[] = [];
-    for (const o of O) {
+    if (s.fe) {
+        // raw channel 4f + 2i + j is feature f of pixel (2y + i, 2x + j): an accumulator holds one
+        // feature of the four sub-pixels, a stored word four features of one sub-pixel
+        if (oc4 % 4 || s.residual || s.pool) throw new Error('pointConvShader: bad feature head');
+        const real = (py: number, px: number, o: number) =>
+            `${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)} * pr[og * ${oc4}u + ${o}u].s + pr[og * ${oc4}u + ${o}u].b`;
+        for (const [py, px] of pixels) {
+            store.push(`{ let y = oy + ${py}u; let x = ox + ${col(px)}u; if (y < H && x < W) {`);
+            for (let q = 0; q < oc4 / 4; q++) {
+                store.push(`  {`);
+                for (let c = 0; c < 4; c++) store.push(`    let c${c} = e3m4(${real(py, px, 4 * q + c)});`);
+                store.push(
+                    `    for (var sub = 0u; sub < 4u; sub++) {`,
+                    `      dst[((2u * y + (sub >> 1u)) * 2u * W + 2u * x + (sub & 1u)) * ${COW / 4}u + og * ${oc4 / 4}u + ${q}u] = c0[sub] | (c1[sub] << 8u) | (c2[sub] << 16u) | (c3[sub] << 24u);`,
+                    `    }`,
+                    `  }`,
+                );
+            }
+            store.push('} }');
+        }
+    }
+    for (const o of s.fe ? [] : O) {
         store.push(`{ let q = pr[og * ${oc4}u + ${o}u];`);
         if (s.pool) {
             for (let py = 0; py < ph; py += 2)
@@ -242,6 +265,17 @@ struct P { k: vec4<i32>, s: vec4<f32>, b: vec4<f32> }
 @group(0) @binding(4) var<storage, read_write> dst: array<u32>;
 ${s.residual ? '@group(0) @binding(5) var<storage, read> res: array<u32>;' : ''}
 ${s.stage ? `var<workgroup> tile: array<vec4<f32>, ${tn}>;` : ''}
+${
+    s.fe
+        ? `fn e3m4(x: vec4<f32>) -> vec4<u32> {
+  let mag = min(abs(x), vec4<f32>(1984.0));
+  let sh = vec4<u32>(mag >= vec4<f32>(32.0)) + vec4<u32>(mag >= vec4<f32>(64.0)) + vec4<u32>(mag >= vec4<f32>(128.0))
+         + vec4<u32>(mag >= vec4<f32>(256.0)) + vec4<u32>(mag >= vec4<f32>(512.0)) + vec4<u32>(mag >= vec4<f32>(1024.0));
+  let code = (sh << vec4<u32>(4u)) + vec4<u32>(round(mag / vec4<f32>(vec4<u32>(1u) << sh)));
+  return code + (vec4<u32>(x < vec4<f32>(0.0)) << vec4<u32>(7u));
+}`
+        : ''
+}
 
 @compute @workgroup_size(${wgx}, ${wgy}, 1)
 fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>, @builtin(local_invocation_index) li: u32) {

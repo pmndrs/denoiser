@@ -92,8 +92,7 @@ base. Usage is in its [README](../../packages/denoiser-oidn3/README.md).
     `mat4x4<f32> * vec4<f32>`; it is exact because the sums stay integers below 2^24, which is
     checked on each layer's weights when they load (all layers of both models pass, the worst at
     56% of the limit). On the RTX 3060 the integer flavour is 2 to 3 times as fast.
-  - The feature heads still use the first kernel of the port (`convShader`, one pixel and 16
-    channels per thread).
+  - The feature heads use `point` too, writing E3M4 features instead of activations.
 - Autoexposure runs on the GPU, so `denoise()` never reads anything back.
 - The temporal filter adds one pass (disocclusion) and swaps two (embed, pyramid level 0): 48
   dispatches. Its history is three textures at output size and one depth texture at input size.
@@ -146,9 +145,9 @@ OIDN 2 large is `rt_hdr_calb_cnrm_large`; the others are `rt_hdr_alb_nrm[_small]
 
 | ms per frame (median of 10) | OIDN 3 | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|
-| 512x512 | 15.2 | **12.1** | 19.8 | 47.5 |
-| 1280x720 | 44.7 | **38.0** | 75.7 | 181.9 |
-| 1920x1080 | 121.4 | **119.9** | 239.3 | 593.4 |
+| 512x512 | 14.0 | **11.9** | 19.2 | 46.8 |
+| 1280x720 | 41.1 | **37.3** | 76.5 | 188.3 |
+| 1920x1080 | **117.5** | 124.4 | 248.2 | 593.9 |
 
 (From the temporal run below, which times the same arms. The first version of the port took 45,
 192 and 586 ms; the FP32 `tile` and `point` kernels 26, 98 and 287 ms.)
@@ -209,9 +208,9 @@ denoisers against the anti-aliased reference (34.80 dB). It is ahead from the se
 
 | ms per frame at the output size (median of 10) | OIDN 3 temporal | OIDN 3 temporal, 2x upscale | OIDN 3 spatial | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|---:|---:|
-| 512x512 | 16.8 | 15.4 | 15.2 | **12.1** | 19.8 | 47.5 |
-| 1280x720 | 52.8 | 45.7 | 44.7 | **38.0** | 75.7 | 181.9 |
-| 1920x1080 | 134.0 | 125.3 | 121.4 | **119.9** | 239.3 | 593.4 |
+| 512x512 | 16.7 | 14.5 | 14.0 | **11.9** | 19.2 | 46.8 |
+| 1280x720 | 47.0 | 43.8 | 41.1 | **37.3** | 76.5 | 188.3 |
+| 1920x1080 | 128.9 | 120.5 | **117.5** | 124.4 | 248.2 | 593.9 |
 
 Same machine and method as above (52 C at the start, 82 C at the end; the 1080p row is the most
 affected by heat).
@@ -246,17 +245,30 @@ In short:
 - **The `TemporalDenoiser` interface** in `denoiser-core`. The temporal filter has its own
   `denoise()` for now; the shared interface needs specular albedo and an output size added.
 - **Apple and mobile timings.**
-- **Speed.** Spatial at 1080p, GPU time in dawn: 198 ms with the FP32 kernels, 91 ms with the
-  integer ones (3x3 convolutions 120 to 41 ms, 1x1 49 to 23 ms). The 3x3 kernel now does about
-  4.5 trillion multiply-adds per second, the 1x1 about 2. What is left: the 1x1 convolutions
-  (23 ms), the feature heads (16 ms, still on the first kernel), the input embedding (8 ms).
-  Tried and of no use here: turning off Dawn's bounds checks (no change), bigger tiles and more
-  pixels per thread (slower past the shapes above). The GPU was at full clock and power.
-  Not tried: fusing the expansion and projection so the wide tensor is never stored. FP16 sums
-  (2x on Apple GPUs for OIDN 2) are not exact here. The shapes are tuned on one NVIDIA GPU only;
-  whether the integer dot product is as fast on Apple, AMD, Intel and mobile GPUs is unknown.
-  Native OIDN runs on the vendors' own compute stacks (CUDA, SYCL with XMX on Intel), with
-  matrix hardware WebGPU does not expose, so matching its frame rate is not expected.
+- **Speed.** Spatial at 1080p, GPU time in dawn: 198 ms with the FP32 kernels, 82 ms with the
+  integer ones (3x3 convolutions 120 to 40 ms, 1x1 49 to 22 ms, feature heads 16 to 8 ms). The
+  3x3 kernel now does about 4.5 trillion multiply-adds per second (TMAC/s), the 1x1 about 2.
+  The input embedding (7 ms) is a small float network with FP16 rounding and stays as it is.
+  Tried and of no use here: turning off Dawn's bounds checks, bigger tiles and more pixels per
+  thread (slower past the shapes above), Vulkan instead of D3D12 (79 against 82 ms). The GPU
+  was at full clock and power. Not tried: fusing the expansion and projection so the wide
+  tensor is never stored. FP16 sums (2x on Apple GPUs for OIDN 2) are not exact here. The
+  shapes are tuned on one NVIDIA GPU only; whether the integer dot product is as fast on Apple,
+  AMD, Intel and mobile GPUs is unknown.
+- **Subgroup matrices (int8).** On Vulkan the RTX 3060 lists `i8 -> i32` matrix configs
+  (16x16x32 and 16x8x32) behind `chromium-experimental-subgroup-matrix`. That is the model's own
+  arithmetic, so a matrix kernel would stay exact. `tools/oidn3-reference/mma-i8.mjs` measures
+  the units' peak with operands in registers: 43.7 TMAC/s for int8, 10.9 for f16 -> f32, 7.6
+  for `dot4I8Packed`. A real kernel reaches a fraction of the peak, but the gap is 5 to 10x on
+  the convolutions. Limits: Chrome on Windows runs on D3D12, which has no subgroup matrices
+  with any flag, so this reaches dawn.node and Vulkan browsers (Linux, with the flag) only;
+  Apple listed f32 and f16 configs only when we last looked. Not built yet; `mma.ts` in the
+  OIDN 2 WGSL runtime is the template.
+- **Rounding on Vulkan.** The integer tensors are bit-identical to the reference on D3D12. On
+  Vulkan (same GPU) a few values land one to three codes off, with both kernel flavours, so it
+  is the float requantization (`round(a * scale + bias)`), most likely contracted to a fused
+  multiply-add. The output is as close to the reference (69.2 dB against 68.2). Metal may do
+  the same; check when the port is run on a Mac.
 - **Memory.** No tiling, about 500 MB at 1080p. Upstream's alpha does not tile either.
 - **Hosting the weights.** They are vendored in `packages/denoiser-oidn3/tzas`. Putting them on
   `pmndrs/denoiser-weights` is a decision for Dennis.
