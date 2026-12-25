@@ -1,5 +1,7 @@
 # OIDN on @huggingface/kernels: results, a workaround, and three asks
 
+_Parked 2026-12-25: written in October 2026, not sent. Re-check the versions and numbers before sending._
+
 For: the Hugging Face kernels team.
 From: [pmndrs/denoiser](https://github.com/pmndrs/denoiser) (browser port of Intel's Open Image Denoise).
 Demo and code: `<DEMO LINK>` (runtime in `packages/denoiser-kernels`, spike in `examples/kernels-smoke`).

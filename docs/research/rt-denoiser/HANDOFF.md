@@ -1,5 +1,7 @@
 # Handoff: starting M0
 
+> **Superseded. Kept as the record of 2026-10-24.** M0 to M8 are built. Start at [TASKS.md](TASKS.md), first section.
+
 _2026-10-24. From the planning session to the implementing agent._
 
 ## Where things are

@@ -1,5 +1,9 @@
 # Plan: our own NRD-class real-time denoiser (clean room) — agreed 2026-10-24
 
+> **Superseded. Kept as the plan of 2026-10-24.** It has been built. What changed: SVGF is the default and the recurrent
+> filter is opt-in (§4.2 expected the opposite), and the M5 Pro cost targets at 1080p are 0.7 ms for shadows and 5 ms for
+> diffuse + specular (Dennis, 2026-12-19). What is left: [TASKS.md](TASKS.md), first section.
+
 _2026-10-24. Branch `feat/rt-denoiser-cleanroom`. Start here: [HANDOFF.md](HANDOFF.md). Rules: [RULES.md](RULES.md). Research:
 [sources/](sources/). Native comparison: [NATIVE-HARNESS.md](NATIVE-HARNESS.md),
 [CAPTURE-FORMAT.md](CAPTURE-FORMAT.md)._
