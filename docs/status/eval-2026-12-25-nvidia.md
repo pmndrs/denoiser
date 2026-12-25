@@ -48,7 +48,7 @@ down under load, so read these as ranges, not as exact numbers.
 - **In Chrome, WGSL is about 3x (small) to 7x (large) slower than native CUDA.** Part of that is heat: Chrome's runs had
   the lowest clocks.
 - **WebNN is slower than WGSL on all three models.** On the M5 it is the other way round for base and large. `AutoRuntime`
-  picks WebNN for those when it is available, which is the wrong choice on this GPU. Few users are affected, because
+  picked WebNN for those up to 2.3.0. From 2.4.0 it picks WGSL on NVIDIA GPUs (PR 106). Few users were affected, because
   WebNN still needs a Chrome flag.
 - **The matrix kernel is 1.7 to 2.6x faster than the portable one, and about as fast as native CUDA.** Browsers on
   Windows cannot use it: Chrome runs on D3D12, which has no subgroup matrices. It is also off by default for fp16 models
