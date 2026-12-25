@@ -81,20 +81,19 @@ base. Usage is in its [README](../../packages/denoiser-oidn3/README.md).
   and a size per tensor). No conversion step.
 - 47 compute dispatches per frame, one command buffer. Activations live in storage buffers,
   four channels to a `u32`.
-- Four convolution kernels that produce the same integers:
-  - `tile`, for the 3x3 convolutions: the kernel of our OIDN 2 WGSL runtime. A workgroup unpacks
-    its 16x16 pixel tile to floats once, in workgroup memory, and every thread does
-    `mat4x4<f32> * vec4<f32>` per tap. It is exact because the sums stay integers below 2^24;
-    that is checked on each layer's weights when they load (all layers of both models pass, the
-    worst at 56% of the limit). A layer that failed would use one of the next two.
-  - `point`, for the 1x1 convolutions on large tensors (20,000 pixels and up): the same FP32
-    products without the tile, 2x2 pixels and 32 output channels per thread. A 1x1 convolution
-    is limited by reading its input, and this reads it half as often.
-  - `dot`, for the small 1x1 convolutions and the feature heads: `dot4I8Packed`, four
-    multiply-adds per call. Used when the browser has the WGSL feature
-    `packed_4x8_integer_dot_product` (Chrome does).
-  - `float`: `mat4x4<f32> * vec4<f32>` without the tile, converted to integers per tap. The
-    fallback for `dot`.
+- Convolution kernels, all producing the same integers:
+  - `tile`, for the 3x3 convolutions: a workgroup stages its 16x16 pixel tile (plus rim) once in
+    workgroup memory, and every thread computes 2x2 pixels and 32 output channels from it.
+  - `point`, for the 1x1 convolutions: no tile; a thread computes 2 pixels and up to 64 output
+    channels, with the residual add and the 2x2 max pool where the layer has them.
+  - Both come in two flavours. The integer one keeps the packed words as they are and uses
+    `dot4I8Packed` (four multiply-adds per call); it needs the WGSL feature
+    `packed_4x8_integer_dot_product` (Chrome has it). The FP32 one unpacks to floats and uses
+    `mat4x4<f32> * vec4<f32>`; it is exact because the sums stay integers below 2^24, which is
+    checked on each layer's weights when they load (all layers of both models pass, the worst at
+    56% of the limit). On the RTX 3060 the integer flavour is 2 to 3 times as fast.
+  - The feature heads still use the first kernel of the port (`convShader`, one pixel and 16
+    channels per thread).
 - Autoexposure runs on the GPU, so `denoise()` never reads anything back.
 - The temporal filter adds one pass (disocclusion) and swaps two (embed, pyramid level 0): 48
   dispatches. Its history is three textures at output size and one depth texture at input size.
@@ -147,14 +146,14 @@ OIDN 2 large is `rt_hdr_calb_cnrm_large`; the others are `rt_hdr_alb_nrm[_small]
 
 | ms per frame (median of 10) | OIDN 3 | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|
-| 512x512 | 25.5 | **12.0** | 21.3 | 48.1 |
-| 1280x720 | 97.6 | **44.8** | 85.1 | 201.7 |
-| 1920x1080 | 286.6 | **133.4** | 255.2 | 613.4 |
+| 512x512 | 15.2 | **12.1** | 19.8 | 47.5 |
+| 1280x720 | 44.7 | **38.0** | 75.7 | 181.9 |
+| 1920x1080 | 121.4 | **119.9** | 239.3 | 593.4 |
 
-(From the temporal run below, which times the same arms. Before the `tile` and `point` kernels
-OIDN 3 took 45, 192 and 586 ms.)
+(From the temporal run below, which times the same arms. The first version of the port took 45,
+192 and 586 ms; the FP32 `tile` and `point` kernels 26, 98 and 287 ms.)
 
-Measured with the GPU otherwise idle (52 C at the start, 79 C at the end). The denoisers take
+Measured with the GPU otherwise idle (52 C at the start, 82 C at the end). The denoisers take
 turns, one frame each per round. This is a laptop GPU that slows down as it heats, which is why
 1080p costs more than its pixel count suggests for every model. Treat the columns as a
 comparison, not as what a desktop card does.
@@ -163,8 +162,9 @@ Reading:
 
 - **Quality:** about the same as OIDN 2. A little better on the smooth scene (up to 0.9 dB over
   small), a little worse on the detailed one (0.1 dB).
-- **Speed:** the port takes 1.1 to 1.2 times as long as OIDN 2 base on this GPU, and half as
-  long as OIDN 2 large. The two do about the same number of multiply-adds per pixel. See below.
+- **Speed:** the port takes half to three quarters of the time of OIDN 2 base on this GPU, and
+  about the time of OIDN 2 small. The two base models do about the same number of multiply-adds
+  per pixel; OIDN 3's are int8, and the packed integer dot product does them faster. See below.
 - No Apple or mobile numbers yet.
 
 An earlier run while another job was heating the GPU had OIDN 3 ahead of OIDN 2 base. That
@@ -209,12 +209,12 @@ denoisers against the anti-aliased reference (34.80 dB). It is ahead from the se
 
 | ms per frame at the output size (median of 10) | OIDN 3 temporal | OIDN 3 temporal, 2x upscale | OIDN 3 spatial | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|---:|---:|
-| 512x512 | 26.8 | 26.0 | 25.5 | **12.0** | 21.3 | 48.1 |
-| 1280x720 | 99.8 | 100.0 | 97.6 | **44.8** | 85.1 | 201.7 |
-| 1920x1080 | 295.7 | 290.8 | 286.6 | **133.4** | 255.2 | 613.4 |
+| 512x512 | 16.8 | 15.4 | 15.2 | **12.1** | 19.8 | 47.5 |
+| 1280x720 | 52.8 | 45.7 | 44.7 | **38.0** | 75.7 | 181.9 |
+| 1920x1080 | 134.0 | 125.3 | 121.4 | **119.9** | 239.3 | 593.4 |
 
-Same machine and method as above (52 C at the start, 79 C at the end; the 1080p row is the most
-affected by heat: a run started 2 C warmer gave 302 to 369 ms for the OIDN 3 arms).
+Same machine and method as above (52 C at the start, 82 C at the end; the 1080p row is the most
+affected by heat).
 
 Reading:
 
@@ -237,7 +237,7 @@ In short:
   our A-SVGF by 0.3 to 4 dB on the jittered ones, and is as steady as our filters.
 - It follows a light switch in the same frame.
 - It loses on the clean Cornell box, whose reference is aliased (it smooths edges).
-- At 1080p it takes about 290 ms where our SVGF takes 7.7 ms.
+- At 1080p it takes about 130 ms where our SVGF takes 7.7 ms.
 
 ## What is left
 
@@ -246,12 +246,17 @@ In short:
 - **The `TemporalDenoiser` interface** in `denoiser-core`. The temporal filter has its own
   `denoise()` for now; the shared interface needs specular albedo and an output size added.
 - **Apple and mobile timings.**
-- **Speed.** At 512x512 the two half-resolution 3x3 convolutions were 26 of 41 ms; on the `tile`
-  kernel they are 11 of 26. The 1x1 convolutions at that level went from 8.4 to 4.3 ms on the
-  `point` kernel (at 1080p all 1x1 convolutions: 104 to 51 ms). What is left is spread out: the
-  two 3x3 convolutions, then the 1x1 ones, then the feature heads. Not tried yet: fusing the
-  expansion and projection so the wide tensor is never stored, subgroup matrices. FP16 sums (2x
-  on Apple GPUs for OIDN 2) are not exact here. The shapes are tuned on one NVIDIA GPU only.
+- **Speed.** Spatial at 1080p, GPU time in dawn: 198 ms with the FP32 kernels, 91 ms with the
+  integer ones (3x3 convolutions 120 to 41 ms, 1x1 49 to 23 ms). The 3x3 kernel now does about
+  4.5 trillion multiply-adds per second, the 1x1 about 2. What is left: the 1x1 convolutions
+  (23 ms), the feature heads (16 ms, still on the first kernel), the input embedding (8 ms).
+  Tried and of no use here: turning off Dawn's bounds checks (no change), bigger tiles and more
+  pixels per thread (slower past the shapes above). The GPU was at full clock and power.
+  Not tried: fusing the expansion and projection so the wide tensor is never stored. FP16 sums
+  (2x on Apple GPUs for OIDN 2) are not exact here. The shapes are tuned on one NVIDIA GPU only;
+  whether the integer dot product is as fast on Apple, AMD, Intel and mobile GPUs is unknown.
+  Native OIDN runs on the vendors' own compute stacks (CUDA, SYCL with XMX on Intel), with
+  matrix hardware WebGPU does not expose, so matching its frame rate is not expected.
 - **Memory.** No tiling, about 500 MB at 1080p. Upstream's alpha does not tile either.
 - **Hosting the weights.** They are vendored in `packages/denoiser-oidn3/tzas`. Putting them on
   `pmndrs/denoiser-weights` is a decision for Dennis.

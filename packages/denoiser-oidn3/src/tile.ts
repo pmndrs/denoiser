@@ -38,7 +38,7 @@ export const tileDispatch = (s: TileSpec, w: number, h: number): [number, number
  * 3x3 convolution, u8 in and out. u.dims = (W, H). Weights: mat4x4<f32> per (output group of 4,
  * input word, tap), column = input channel, row = output channel. Dispatch `tileDispatch`.
  */
-export function tileConvShader(s: TileSpec): string {
+export function tileConvShader(s: TileSpec, int = false): string {
     const { pw, ph, oc4, wgx, wgy } = s;
     const CW = s.cin / 4;
     const COW = s.cout / 4;
@@ -57,10 +57,18 @@ export function tileConvShader(s: TileSpec): string {
 
     const body: string[] = [];
     for (let kx = 0; kx < 3; kx++) {
-        for (const o of O) body.push(`let m${o}_${kx} = wt[wb${o} + ky * 3u + ${kx}u];`);
+        for (const o of O) {
+            if (int) for (let c = 0; c < 4; c++) body.push(`let m${o}_${kx}_${c} = wt[(wb${o} + ky * 3u + ${kx}u) * 4u + ${c}u];`);
+            else body.push(`let m${o}_${kx} = wt[wb${o} + ky * 3u + ${kx}u];`);
+        }
         for (const [py, px] of pixels) {
             body.push(`{ let x = tile[base + ky * ${ttw}u + ${py * ttw + col(px) + kx}u];`);
-            for (const o of O) body.push(`  ${acc(py, px, o)} += m${o}_${kx} * x;`);
+            for (const o of O)
+                body.push(
+                    int
+                        ? `  ${acc(py, px, o)} += vec4<i32>(${[0, 1, 2, 3].map((c) => `dot4I8Packed(x, m${o}_${kx}_${c})`).join(', ')});`
+                        : `  ${acc(py, px, o)} += m${o}_${kx} * x;`,
+                );
             body.push('}');
         }
     }
@@ -70,21 +78,22 @@ export function tileConvShader(s: TileSpec): string {
         for (const [py, px] of pixels) {
             store.push(
                 `  { let y = oy + ${py}u; let x = ox + ${col(px)}u; if (y < H && x < W) {`,
-                `    dst[((y + 1u) * W2 + x + 1u) * ${COW}u + og * ${oc4}u + ${o}u] = packU8(vec4<u32>(clamp(round(${acc(py, px, o)} * q.s + q.b), vec4<f32>(0.0), vec4<f32>(255.0)))); } }`,
+                `    dst[((y + 1u) * W2 + x + 1u) * ${COW}u + og * ${oc4}u + ${o}u] = packU8(vec4<u32>(clamp(round(${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)} * q.s + q.b), vec4<f32>(0.0), vec4<f32>(255.0)))); } }`,
             );
         }
         store.push('}');
     }
 
     return (
+        (int ? 'requires packed_4x8_integer_dot_product;\n' : '') +
         HEADER +
         /* wgsl */ `
 struct P { k: vec4<i32>, s: vec4<f32>, b: vec4<f32> }
-@group(0) @binding(1) var<storage, read> wt: array<mat4x4<f32>>;
+@group(0) @binding(1) var<storage, read> wt: array<${int ? 'u32' : 'mat4x4<f32>'}>;
 @group(0) @binding(2) var<storage, read> pr: array<P>;
 @group(0) @binding(3) var<storage, read> src: array<u32>;
 @group(0) @binding(4) var<storage, read_write> dst: array<u32>;
-var<workgroup> tile: array<vec4<f32>, ${tn}>;
+var<workgroup> tile: array<${int ? 'u32' : 'vec4<f32>'}, ${tn}>;
 
 @compute @workgroup_size(${wgx}, ${wgy}, 1)
 fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>, @builtin(local_invocation_index) li: u32) {
@@ -96,13 +105,13 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) l: v
   let oy = ty0 + l.y * ${ph}u;
   let ox = tx0 + l.x;
   let base = l.y * ${ph * ttw}u + l.x;
-  ${O.flatMap((o) => pixels.map(([py, px]) => `var ${acc(py, px, o)} = vec4<f32>(0.0);`)).join('\n  ')}
+  ${O.flatMap((o) => pixels.map(([py, px]) => `var ${acc(py, px, o)} = ${int ? `pr[og * ${oc4}u + ${o}u].k` : 'vec4<f32>(0.0)'};`)).join('\n  ')}
   for (var k = 0u; k < ${CW}u; k++) {
     for (var i = li; i < ${tn}u; i += ${wgx * wgy}u) {
       let gy = ty0 + i / ${ttw}u;
       let gx = tx0 + i % ${ttw}u;
-      var v = vec4<f32>(0.0);
-      if (gy < H + 2u && gx < W2) { v = vec4<f32>(unpackU8(src[(gy * W2 + gx) * ${CW}u + k])); }
+      var v = ${int ? '0x80808080u' : 'vec4<f32>(0.0)'};
+      if (gy < H + 2u && gx < W2) { v = ${int ? `src[(gy * W2 + gx) * ${CW}u + k]` : `vec4<f32>(unpackU8(src[(gy * W2 + gx) * ${CW}u + k]))`}; }
       tile[i] = v;
     }
     workgroupBarrier();
@@ -145,7 +154,8 @@ export interface PointSpec extends TileSpec {
  * 1x1 convolution on the same plan as `tileConvShader`: u8 in and out, FP32 sums, optional residual
  * and 2x2 max pool. u.dims = (W, H) of the input, u.f.x = residual scale. Dispatch `tileDispatch`.
  */
-export function pointConvShader(s: PointSpec): string {
+export function pointConvShader(s: PointSpec, int = false): string {
+    if (int && s.stage) throw new Error('pointConvShader: the integer kernel reads the source directly');
     const { pw, ph, oc4, wgx, wgy } = s;
     const CW = s.cin / 4;
     const COW = s.cout / 4;
@@ -161,19 +171,30 @@ export function pointConvShader(s: PointSpec): string {
     const pixels: [number, number][] = [];
     for (let py = 0; py < ph; py++) for (let px = 0; px < pw; px++) pixels.push([py, px]);
 
-    const body: string[] = O.map((o) => `let m${o} = wt[(og * ${oc4}u + ${o}u) * ${CW}u + k];`);
+    const body: string[] = O.flatMap((o) =>
+        int
+            ? [0, 1, 2, 3].map((c) => `let m${o}_${c} = wt[((og * ${oc4}u + ${o}u) * ${CW}u + k) * 4u + ${c}u];`)
+            : [`let m${o} = wt[(og * ${oc4}u + ${o}u) * ${CW}u + k];`],
+    );
     for (const [py, px] of pixels) {
         body.push(
             s.stage
                 ? `{ let x = tile[base + ${py * tileW + col(px)}u];`
-                : `{ let x = vec4<f32>(unpackU8(src[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${CW}u + k]));`,
+                : int
+                  ? `{ let x = src[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${CW}u + k];`
+                  : `{ let x = vec4<f32>(unpackU8(src[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${CW}u + k]));`,
         );
-        for (const o of O) body.push(`  ${acc(py, px, o)} += m${o} * x;`);
+        for (const o of O)
+            body.push(
+                int
+                    ? `  ${acc(py, px, o)} += vec4<i32>(${[0, 1, 2, 3].map((c) => `dot4I8Packed(x, m${o}_${c})`).join(', ')});`
+                    : `  ${acc(py, px, o)} += m${o} * x;`,
+            );
         body.push('}');
     }
     // rounded, saturated value of a pixel's accumulator
     const quant = (py: number, px: number, o: number) => {
-        const v = `${acc(py, px, o)} * q.s + q.b`;
+        const v = `${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)} * q.s + q.b`;
         const r = s.residual
             ? `${v} + vec4<f32>(unpackU8(res[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${COW}u + og * ${oc4}u + ${o}u])) * u.f.x`
             : v;
@@ -211,10 +232,11 @@ export function pointConvShader(s: PointSpec): string {
         : '';
 
     return (
+        (int ? 'requires packed_4x8_integer_dot_product;\n' : '') +
         HEADER +
         /* wgsl */ `
 struct P { k: vec4<i32>, s: vec4<f32>, b: vec4<f32> }
-@group(0) @binding(1) var<storage, read> wt: array<mat4x4<f32>>;
+@group(0) @binding(1) var<storage, read> wt: array<${int ? 'u32' : 'mat4x4<f32>'}>;
 @group(0) @binding(2) var<storage, read> pr: array<P>;
 @group(0) @binding(3) var<storage, read> src: array<u32>;
 @group(0) @binding(4) var<storage, read_write> dst: array<u32>;
@@ -230,13 +252,24 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) l: v
   let oy = ty0 + l.y * ${ph}u;
   let ox = tx0 + l.x * ${s.pool ? pw : 1}u;
   let base = l.y * ${ph * tileW}u + l.x * ${s.pool ? pw : 1}u;
-  ${O.flatMap((o) => pixels.map(([py, px]) => `var ${acc(py, px, o)} = vec4<f32>(0.0);`)).join('\n  ')}
+  ${O.flatMap((o) => pixels.map(([py, px]) => `var ${acc(py, px, o)} = ${int ? `pr[og * ${oc4}u + ${o}u].k` : 'vec4<f32>(0.0)'};`)).join('\n  ')}
   for (var k = 0u; k < ${CW}u; k++) {${stage}
     ${body.join('\n    ')}${s.stage ? '\n    workgroupBarrier();' : ''}
   }
   ${store.join('\n  ')}
 }`
     );
+}
+
+/** The same weights as packed s8 for the integer tile kernel: a word per (output channel, input word, tap). */
+export function packTileWeightsInt(w: Int8Array, O: number, I: number, cout: number): Uint32Array {
+    const CW = I / 4;
+    const T = w.length / (O * I);
+    const out = new Uint8Array((cout / 4) * CW * T * 16);
+    for (let o = 0; o < O; o++)
+        for (let i = 0; i < I; i++)
+            for (let t = 0; t < T; t++) out[((((o >> 2) * CW + (i >> 2)) * T + t) * 4 + (o & 3)) * 4 + (i & 3)] = w[(o * I + i) * T + t];
+    return new Uint32Array(out.buffer);
 }
 
 /** True when FP32 sums of this layer's u8 x s8 products are exact in any order (see the top of the file). */

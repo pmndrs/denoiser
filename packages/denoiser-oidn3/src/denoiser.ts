@@ -1,5 +1,5 @@
 import { parseTZA3, type Oidn3Weights } from './tza';
-import { exactInF32, packTileWeights, pointConvShader, tileConvShader, tileDispatch, type TileSpec } from './tile';
+import { exactInF32, packTileWeights, packTileWeightsInt, pointConvShader, tileConvShader, tileDispatch, type TileSpec } from './tile';
 import {
     convShader,
     upAddShader,
@@ -38,12 +38,18 @@ export interface Oidn3Tuning {
     /** Tile kernel shape: output pixels per thread (x, y) and groups of four output channels per thread. */
     tilePixels: [number, number];
     tileGroups: number;
+    /** the tile kernel with dot4I8Packed on packed words instead of FP32 products (experiment) */
+    tileInt: boolean;
+    /** threads per workgroup of the tile kernel, x and y */
+    tileThreads: [number, number];
     /**
      * The 1x1 convolutions between activations (not the feature heads) in FP32 too: 'staged' unpacks
      * the tile into workgroup memory like the 3x3 kernel, 'direct' has each thread read its pixels,
      * 'off' uses `kernel`.
      */
     point: 'staged' | 'direct' | 'off';
+    /** the point kernel with dot4I8Packed instead of FP32 products (experiment; not with 'staged') */
+    pointInt: boolean;
     pointPixels: [number, number];
     pointGroups: number;
     /** groups of four output channels per thread where the layer pools (2x2 pixels per thread) */
@@ -204,16 +210,22 @@ export abstract class Oidn3Filter {
         this.profile = !!options.profile && device.features.has('timestamp-query');
         const gpu = (globalThis as { navigator?: { gpu?: GPU } }).navigator?.gpu;
         const hasDot = !gpu?.wgslLanguageFeatures || gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product');
+        // The integer kernels (dot4I8Packed) are 2 to 3 times as fast as the FP32 ones where the
+        // feature exists; the shapes below are the best measured for each (RTX 3060 laptop, D3D12).
+        const int = (options.tuning?.kernel ?? (hasDot ? 'dot' : 'float')) === 'dot';
         this.tuning = {
-            kernel: hasDot ? 'dot' : 'float',
+            kernel: int ? 'dot' : 'float',
             tile: true,
-            tilePixels: [2, 2],
-            tileGroups: 2,
+            tilePixels: int ? [2, 2] : [4, 2],
+            tileGroups: int ? 8 : 2,
+            tileInt: int,
+            tileThreads: [8, 8],
             point: 'direct',
-            pointPixels: [2, 2],
-            pointGroups: 8,
-            pointPoolGroups: 8,
-            pointMinPixels: 20000,
+            pointInt: int,
+            pointPixels: int ? [2, 1] : [2, 2],
+            pointGroups: int ? 16 : 8,
+            pointPoolGroups: int ? 12 : 8,
+            pointMinPixels: int ? 0 : 20000,
             spatGroup: 16,
             spatBlock: 4,
             pointGroup: 16,
@@ -315,32 +327,39 @@ export abstract class Oidn3Filter {
      * The weights of a convolution for the FP32 kernels (tile.ts), `oc4` groups of four output
      * channels per thread, or null when its FP32 sums would not be exact.
      */
-    private floatConv(name: string, shape: [number, number], groups: number): { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null {
+    private floatConv(name: string, shape: [number, number], groups: number, threads: [number, number] = [8, 8], int = false): { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null {
         const [pw, ph] = shape;
         const w = this.weights.get(`${name}.weight`);
         // a thread's groups must divide the layer's: the output tensor has no room for padding
         let oc4 = groups;
         while (w && oc4 > 1 && (w.shape[0] / 4) % oc4) oc4--;
-        const key = `${name}:${pw}:${ph}:${oc4}`;
+        const key = `${name}:${pw}:${ph}:${oc4}:${threads}:${int}`;
         if (this.tiles.has(key)) return this.tiles.get(key)!;
         const scale = this.weights.get(`${name}.scale`);
         const bias = this.weights.get(`${name}.bias`);
         if (!w || !scale || !bias || w.dtype !== 'b') throw new Error(`OIDN 3 weights: missing ${name}`);
         const [O, I] = w.shape;
         let entry: { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null = null;
-        if (exactInF32(w.data as Int8Array, O)) {
+        if (int || exactInF32(w.data as Int8Array, O)) {
             const cout = Math.ceil(O / (4 * oc4)) * 4 * oc4;
             const params = new ArrayBuffer((cout / 4) * 48);
             const pf = new Float32Array(params);
+            const pk = new Int32Array(params);
+            const per = w.data.length / O;
+            for (let o = 0; o < O; o++) {
+                let sum = 0;
+                for (let i = 0; i < per; i++) sum += (w.data as Int8Array)[o * per + i];
+                pk[(o >> 2) * 12 + (o & 3)] = 128 * sum;
+            }
             for (let o = 0; o < O; o++) {
                 const p = (o >> 2) * 12 + (o & 3);
                 pf[p + 4] = (scale.data as Float32Array)[o];
                 pf[p + 8] = (bias.data as Float32Array)[o];
             }
             entry = {
-                weights: this.upload(packTileWeights(w.data as Int8Array, O, I, cout), GPUBufferUsage.STORAGE),
+                weights: this.upload((int ? packTileWeightsInt : packTileWeights)(w.data as Int8Array, O, I, cout), GPUBufferUsage.STORAGE),
                 params: this.upload(new Uint32Array(params), GPUBufferUsage.STORAGE),
-                spec: { cin: I, cout, pw, ph, oc4, wgx: 8, wgy: 8 },
+                spec: { cin: I, cout, pw, ph, oc4, wgx: threads[0], wgy: threads[1] },
             };
         }
         this.tiles.set(key, entry);
@@ -492,21 +511,22 @@ export abstract class Oidn3Filter {
             options: { residual?: Tensor; scale?: number; pool?: boolean; out?: 'u8' | 'fe'; spat?: boolean },
         ) => {
             const tune = this.tuning;
-            const tile = options.spat && tune.tile ? this.floatConv(name, tune.tilePixels, tune.tileGroups) : null;
+            const tile = options.spat && tune.tile ? this.floatConv(name, tune.tilePixels, tune.tileGroups, tune.tileThreads, tune.tileInt && tune.kernel === 'dot') : null;
             if (tile) {
                 const entries = [this.uniform([src.w, src.h, 0, 0]), tile.weights, tile.params, src.buffer, dst];
-                add(name, tileConvShader(tile.spec), entries, tileDispatch(tile.spec, src.w, src.h));
+                add(name, tileConvShader(tile.spec, tune.tileInt && tune.kernel === 'dot'), entries, tileDispatch(tile.spec, src.w, src.h));
                 return tile.spec.cout;
             }
             const usePoint = !options.spat && options.out !== 'fe' && tune.point !== 'off' && src.w * src.h >= tune.pointMinPixels;
             // pooling takes whole 2x2 windows per thread
             const pointShape: [number, number] = options.pool ? [2, 2] : tune.pointPixels;
-            const point = usePoint ? this.floatConv(name, pointShape, options.pool ? tune.pointPoolGroups : tune.pointGroups) : null;
+            const pointInt = tune.pointInt && tune.kernel === 'dot' && tune.point === 'direct';
+            const point = usePoint ? this.floatConv(name, pointShape, options.pool ? tune.pointPoolGroups : tune.pointGroups, [8, 8], pointInt) : null;
             if (point) {
                 const spec = { ...point.spec, stage: tune.point === 'staged', residual: !!options.residual, pool: options.pool };
                 const entries = [this.uniform([src.w, src.h, 0, 0], [options.scale ?? 0]), point.weights, point.params, src.buffer, dst];
                 if (options.residual) entries.push(options.residual.buffer);
-                add(name, pointConvShader(spec), entries, tileDispatch(spec, src.w, src.h));
+                add(name, pointConvShader(spec, pointInt), entries, tileDispatch(spec, src.w, src.h));
                 return spec.cout;
             }
             const cw = this.conv(name, {

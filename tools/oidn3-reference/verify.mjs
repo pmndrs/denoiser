@@ -17,7 +17,8 @@ const [weightsFile, dir, ...rest] = process.argv.slice(2);
 const opt = Object.fromEntries(rest.map((a) => a.split('=')));
 const dawn = await import(process.env.DAWN_NODE ? pathToFileURL(process.env.DAWN_NODE).href : 'webgpu');
 Object.assign(globalThis, dawn.globals);
-const gpu = dawn.create([`backend=${opt.backend ?? 'd3d12'}`]);
+// toggles=a,b passes Dawn toggles (e.g. disable_robustness: a diagnostic, browsers do not allow it)
+const gpu = dawn.create([`backend=${opt.backend ?? 'd3d12'}`, ...(opt.toggles ? [`enable-dawn-features=${opt.toggles}`] : [])]);
 const { Oidn3SpatialDenoiser, oidn3RequiredLimits } = await import(
     pathToFileURL(path.resolve(here, '../../packages/denoiser-oidn3/dist/index.mjs')).href
 );
@@ -60,7 +61,7 @@ const t0 = performance.now();
 const denoiser = await Oidn3SpatialDenoiser.create(device, {
     weights: weights.buffer.slice(weights.byteOffset, weights.byteOffset + weights.byteLength),
     profile: opt.profile !== '0',
-    tuning: { ...(opt.tune ? Object.fromEntries(opt.tune.split('.').map((v, i) => [['spatGroup', 'spatBlock', 'pointGroup', 'pointBlock'][i], Number(v)])) : {}), ...(opt.kernel ? { kernel: opt.kernel } : {}), ...(opt.tile ? { tile: opt.tile !== '0' } : {}), ...(opt.point ? { point: opt.point } : {}), ...(opt.pointPool ? { pointPoolGroups: Number(opt.pointPool) } : {}), ...(opt.pointMin ? { pointMinPixels: Number(opt.pointMin) } : {}), ...(opt.pointShape ? { pointPixels: opt.pointShape.split('.').slice(0, 2).map(Number), pointGroups: Number(opt.pointShape.split('.')[2]) } : {}), ...(opt.tileShape ? { tilePixels: opt.tileShape.split('.').slice(0, 2).map(Number), tileGroups: Number(opt.tileShape.split('.')[2]) } : {}) },
+    tuning: { ...(opt.tune ? Object.fromEntries(opt.tune.split('.').map((v, i) => [['spatGroup', 'spatBlock', 'pointGroup', 'pointBlock'][i], Number(v)])) : {}), ...(opt.kernel ? { kernel: opt.kernel } : {}), ...(opt.tile ? { tile: opt.tile !== '0' } : {}), ...(opt.tileThreads ? { tileThreads: opt.tileThreads.split('.').map(Number) } : {}), ...(opt.tileInt ? { tileInt: opt.tileInt === '1' } : {}), ...(opt.pointInt ? { pointInt: opt.pointInt === '1' } : {}), ...(opt.point ? { point: opt.point } : {}), ...(opt.pointPool ? { pointPoolGroups: Number(opt.pointPool) } : {}), ...(opt.pointMin ? { pointMinPixels: Number(opt.pointMin) } : {}), ...(opt.pointShape ? { pointPixels: opt.pointShape.split('.').slice(0, 2).map(Number), pointGroups: Number(opt.pointShape.split('.')[2]) } : {}), ...(opt.tileShape ? { tilePixels: opt.tileShape.split('.').slice(0, 2).map(Number), tileGroups: Number(opt.tileShape.split('.')[2]) } : {}) },
 });
 await denoiser.setSize(W, H);
 console.log(`${W}x${H}: load + compile ${(performance.now() - t0).toFixed(0)} ms`);
