@@ -112,7 +112,11 @@ temporal with 2x upscale and a converged reference. With the temporal filter it 
 per second at 640x360 and 27 at 960x540 in Chrome on this laptop. At these sizes the network is
 fast enough to run every frame, so it needs no second filter for when the camera moves.
 
-Idea 2, the compare slider on the recorded sequences, is the next one worth building.
+**Built: `examples/oidn3-compare`**, idea 2. A compare slider over the seven recorded shoot-out
+sequences: any two of noisy, reference, OIDN 3 temporal and spatial, OIDN 2, A-SVGF, SVGF,
+recurrent and accumulate, frame by frame. It plays recorded video, so it needs no WebGPU and runs
+anywhere. The videos (265 MB) are made by `export.mjs` and are not in git; putting the page on the
+web means hosting them somewhere.
 
 ## Open
 

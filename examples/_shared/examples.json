@@ -177,6 +177,12 @@
       "tags": ["OIDN", "temporal"], "deployed": false
     },
     {
+      "id": "oidn3-compare", "section": "tools", "href": "oidn3-compare/",
+      "title": "OIDN 3 compare",
+      "description": "Compare slider over the recorded shoot-out sequences: OIDN 3 next to OIDN 2 and the real-time filters, frame by frame.",
+      "tags": ["OIDN", "temporal"], "deployed": false
+    },
+    {
       "id": "eval", "section": "tools", "href": "eval/",
       "title": "Eval vs native OIDN",
       "description": "Every OIDN RT model on every runtime and precision vs native OIDN: quality and speed.",

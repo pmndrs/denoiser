@@ -3252,6 +3252,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"oidn3-compare-example@workspace:examples/oidn3-compare":
+  version: 0.0.0-use.local
+  resolution: "oidn3-compare-example@workspace:examples/oidn3-compare"
+  dependencies:
+    typescript: "npm:^5.9.3"
+    vite: "npm:^8.1.4"
+  languageName: unknown
+  linkType: soft
+
 "oidn3-example@workspace:examples/oidn3":
   version: 0.0.0-use.local
   resolution: "oidn3-example@workspace:examples/oidn3"
