@@ -1,0 +1,230 @@
+# OIDN 3 (alpha) on WebGPU
+
+> Status 2026-12-25: both filters of the alpha are ported (`packages/denoiser-oidn3`), checked
+> against a NumPy reference and benchmarked next to the OIDN 2 models. Upstream has published no docs or examples for 3.0; this page is our notes from
+> reading the `oidn3` branch (commit b5a6e46, "update to 3.0.0-alpha").
+
+## What the alpha ships
+
+Two filters, both for interactive viewports. The final-frame (`RT`) and lightmap filters of
+OIDN 2 are not in the alpha.
+
+| Filter | Weights | Inputs | Does |
+|---|---|---|---|
+| `RTViewportSpatialDenoise` | `rtvsd_col_alb_nrm_i8.tza` (1.9 MB) | color, albedo, normal | one frame in, one frame out |
+| `RTViewportTemporalDenoiseUpscale` | `rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza` (1.9 MB) | color, diffuse and specular albedo, normal, roughness, depth, motion | keeps history, upscales 1x to 3x |
+
+Native OIDN 3 alpha runs on Intel Arc GPUs only (it needs XMX). There is no CPU, CUDA or Metal
+device yet.
+
+API changes from OIDN 2 that matter to us:
+
+- `inputScale` is now `exposure`. The `hdr` and `srgb` flags are gone: color is always linear.
+- New images: `diffuseAlbedo`, `specularAlbedo`, `roughness`, `depth`, `motion`.
+- New parameters for the temporal filter: `hwDepth`, `invertedDepth`, `cameraNear`, `cameraFar`,
+  `jitterOffset`, `motionScale`, `resetHistory`.
+
+## How the network differs from OIDN 2
+
+OIDN 2 is a U-Net that outputs the denoised color. OIDN 3 is a U-Net that outputs **filter
+kernels**. The clean image is the noisy image filtered with them. That is why it could not be a
+new model name on our existing runtimes.
+
+1. **Embed.** Each pixel's 9 inputs go through two small 1x1 layers (FP16), are rounded to 8 bits,
+   and 2x2 pixels are folded into one. The network runs at half resolution and below.
+2. **U-Net, in 8-bit integers.** Activations are u8, weights are s8. Each block is a 3x3
+   convolution, then a 1x1 expansion to twice the channels, then a 1x1 projection back with a
+   residual. Encoder blocks end in a 2x2 max pool. Skips are added, not concatenated.
+3. **Feature heads.** Five blocks each output per-pixel filter features, at five resolutions
+   from full to 1/16, stored as 8-bit floats (3 bit exponent, 4 bit mantissa).
+4. **Filtering.** The color is averaged down into a five level pyramid. From the coarsest level
+   up, each level is filtered with its own 5x5 kernel per pixel (25 features, softmax), then
+   blended with an upsampled copy of the coarser result (4 features for the upsample, 1 for the
+   blend).
+
+Exposure only changes what the network sees. The filters run on the original linear color, so
+there is no inverse transfer function at the end, and the output cannot contain colors that
+were not in the input.
+
+Work per pixel is about the same as OIDN 2's base model (roughly 120 thousand multiply-adds),
+but in int8.
+
+### The temporal filter
+
+The same U-Net, with more around it. Per frame:
+
+1. **Disocclusion** (input resolution). Depth and motion are dilated to the closest pixel in each
+   3x3 neighborhood. The previous frame's depth is looked up at the reprojected position and
+   compared with the depth the point had then (relative difference under 1.25% = history valid).
+2. **Embed** (output resolution). Each output pixel takes its nearest input pixel. The network
+   gets 26 channels: color, diffuse and specular albedo, normal, roughness, the disocclusion mask,
+   a depth slope, the sub-pixel position of the sample, the motion speed, and the previous output
+   and a 4 channel hidden state, both warped by the motion (4x4 Catmull-Rom, clamped).
+3. **U-Net**, as above. The finest head outputs 30 features instead of 14: 14 for the filter and
+   16 for the next step.
+4. **Resample and blend.** Level 0 of the pyramid is not the input color. It is a learned 3x3
+   resample of the low resolution color, blended with the warped previous output by a learned
+   weight. The network also writes the next hidden state here.
+5. **Filtering**, with 3x3 kernels. The result is the output and the next frame's history.
+
+On the first frame, and after a reset, the history weights are zero. The weights file also
+carries two scalars: how much history to keep at most (0.96875) and the disocclusion threshold.
+
+## The port
+
+`packages/denoiser-oidn3`, classes `Oidn3SpatialDenoiser` and `Oidn3TemporalDenoiser` on a shared
+base. Usage is in its [README](../../packages/denoiser-oidn3/README.md).
+
+- It reads Intel's `.tza` file directly (format version 3: adds int8 tensors, a compression byte
+  and a size per tensor). No conversion step.
+- 47 compute dispatches per frame, one command buffer. Activations live in storage buffers,
+  four channels to a `u32`.
+- Two convolution kernels that produce the same integers:
+  - `dot`: `dot4I8Packed`, four multiply-adds per call. Used when the browser has the WGSL
+    feature `packed_4x8_integer_dot_product` (Chrome does).
+  - `float`: `mat4x4<f32> * vec4<f32>`, summed per kernel tap so the FP32 sums stay exact.
+    The fallback, slower on the NVIDIA GPU we measured.
+- Autoexposure runs on the GPU, so `denoise()` never reads anything back.
+- The temporal filter adds one pass (disocclusion) and swaps two (embed, pyramid level 0): 48
+  dispatches. Its history is three textures at output size and one depth texture at input size.
+
+### Checked against
+
+`tools/oidn3-reference` holds a NumPy version of the filter and a script that compares the port
+with it in dawn.node. At 512x512, 500x300, 1280x720 and 1920x1080:
+
+- every integer tensor (encoder skips, all five feature levels) is identical,
+- the final image is 68 to 69 dB PSNR from the reference. The gap is FP16 rounding in the embed
+  layers (1.7% of its bytes differ by one step) and in the filters.
+
+The temporal filter is compared frame by frame over a sequence (`verify-temporal.mjs`), at 1x
+(256x256, 8 frames), 2x (256x256 to 512x512) and 1.5x with jitter at an odd size (250x190 to
+375x285):
+
+- on the first frame, with the reference's embedding, all features are identical,
+- every frame's output is 59 to 62 dB from the reference. Rounding differences carry over through
+  the history, so it drifts slowly: 62 dB on the first frame, 59 dB on the eighth.
+
+Not checked: the reference itself against native OIDN 3. That needs an Intel Arc GPU. For the
+temporal filter this matters more, because the conventions (motion direction, depth delta sign,
+jitter sign) are our reading of the code. What we have instead: with our conventions the filter
+accepts the history for 94% of pixels on a moving camera and gains quality over time; with any
+of them flipped it rejects most of the history and loses quality.
+
+## Benchmark
+
+`examples/oidn3` (page with a "Run benchmark" button; `node examples/oidn3/run.mjs` runs it in
+headless Chrome). OIDN 3 next to the three OIDN 2 models that take the same inputs, all on the
+WGSL runtime at fp16, on one device. PSNR is in display space against the converged render.
+
+Chrome 159, NVIDIA RTX 3060 Laptop, D3D12:
+
+| PSNR (dB) | noisy | OIDN 3 | OIDN 2 small | OIDN 2 | OIDN 2 large |
+|---|---:|---:|---:|---:|---:|
+| spheres, 1 spp | 16.79 | **34.56** | 34.19 | 34.09 | 34.28 |
+| spheres, 2 spp | 19.85 | **38.00** | 37.07 | 37.46 | 37.55 |
+| spheres, 4 spp | 23.08 | **39.96** | 39.08 | 39.47 | 39.47 |
+| spheres, 8 spp | 26.59 | **40.92** | 40.37 | 40.60 | 40.57 |
+| spheres, 16 spp | 29.82 | **41.32** | 40.93 | 41.13 | 41.04 |
+| eiffel, 1 spp | 16.28 | 24.47 | **24.66** | 24.63 | 24.42 |
+| eiffel, 2 spp | 17.99 | 25.02 | **25.21** | 25.18 | 25.01 |
+| eiffel, 4 spp | 19.57 | 25.61 | **25.78** | 25.73 | 25.63 |
+| eiffel, 8 spp | 21.10 | 26.17 | **26.34** | 26.24 | 26.19 |
+| eiffel, 16 spp | 22.60 | 26.79 | **26.92** | 26.86 | 26.81 |
+
+OIDN 2 large is `rt_hdr_calb_cnrm_large`; the others are `rt_hdr_alb_nrm[_small]`.
+
+| ms per frame (median of 10) | OIDN 3 | OIDN 2 small | OIDN 2 | OIDN 2 large |
+|---|---:|---:|---:|---:|
+| 512x512 | 45.4 | **13.7** | 22.5 | 54.4 |
+| 1280x720 | 192.3 | **61.4** | 115.5 | 277.3 |
+| 1920x1080 | 585.7 | **240.0** | 316.1 | 703.5 |
+
+Measured with the GPU otherwise idle (63 C at the start, 80 C at the end). The denoisers take
+turns, one frame each per round. This is a laptop GPU that slows down as it heats, which is why
+1080p costs more than its pixel count suggests for every model. Treat the columns as a
+comparison, not as what a desktop card does.
+
+Reading:
+
+- **Quality:** about the same as OIDN 2. A little better on the smooth scene (up to 0.9 dB over
+  small), a little worse on the detailed one (0.1 dB).
+- **Speed:** the port is about 2x slower than OIDN 2 base on this GPU, and a bit faster than
+  OIDN 2 large. The OIDN 2 kernel has had months of tuning; this one has had a day. See below.
+- No Apple or mobile numbers yet.
+
+An earlier run while another job was heating the GPU had OIDN 3 ahead of OIDN 2 base. That
+result did not survive a quiet rerun, so do not time this on a busy machine.
+
+### Temporal
+
+"Run temporal benchmark" on the same page, or `node examples/oidn3/run.mjs bench=temporal`. The
+sequence is the synthetic capture from `tools/rt-capture/gen-synthetic.mjs`: a textured ground
+plane under a moving camera, 16 frames, with exact depth and motion. The single-frame denoisers
+get color, diffuse albedo and normal.
+
+Two references, because they disagree. The capture's own reference is one sample at each pixel
+centre, so it has hard, aliased edges. The temporal filter anti-aliases, and that counts as error
+against it. The anti-aliased reference is the same scene at twice the resolution, 2x2 averaged.
+Flicker is the mean change of the error image between frames (lower is steadier).
+
+512x512, mean of frames 5 to 16:
+
+| | point-sampled ref (dB) | anti-aliased ref (dB) | flicker x1000 |
+|---|---:|---:|---:|
+| noisy | 19.07 | 18.98 | 114.07 |
+| OIDN 3 temporal | 34.66 | **36.80** | **8.56** |
+| OIDN 3 spatial | 40.74 | 35.81 | 9.53 |
+| OIDN 2 small | 41.77 | 35.64 | 9.90 |
+| OIDN 2 | 41.80 | 35.47 | 9.76 |
+| OIDN 2 large | **44.27** | 35.07 | 9.23 |
+
+2x upscale, 256x256 (jittered) to 512x512. The single-frame denoisers run at 256x256 and are
+upscaled bilinearly:
+
+| | point-sampled ref (dB) | anti-aliased ref (dB) | flicker x1000 |
+|---|---:|---:|---:|
+| OIDN 3 temporal, 2x | **32.67** | **34.77** | **10.92** |
+| OIDN 3 spatial + bilinear | 30.38 | 32.00 | 15.83 |
+| OIDN 2 small + bilinear | 30.36 | 31.97 | 15.82 |
+| OIDN 2 + bilinear | 30.37 | 32.00 | 15.51 |
+| OIDN 2 large + bilinear | 30.37 | 31.99 | 14.91 |
+
+On its first frame the temporal filter has no history and is up to 0.8 dB behind the single-frame
+denoisers against the anti-aliased reference (34.80 dB). It is ahead from the second frame on.
+
+| ms per frame at the output size (median of 10) | OIDN 3 temporal | OIDN 3 temporal, 2x upscale | OIDN 3 spatial | OIDN 2 small | OIDN 2 | OIDN 2 large |
+|---|---:|---:|---:|---:|---:|---:|
+| 512x512 | 44.0 | 43.7 | 42.7 | **12.2** | 21.3 | 49.1 |
+| 1280x720 | 197.4 | 194.9 | 192.5 | **61.4** | 115.9 | 276.6 |
+| 1920x1080 | 592.9 | 633.6 | 616.5 | **215.9** | 319.9 | 723.0 |
+
+Same machine and method as above (58 C at the start, 79 C at the end; the 1080p row is the most
+affected by heat).
+
+Reading:
+
+- **Quality:** against a reference without aliasing, the temporal filter is about 1 dB ahead of
+  every single-frame denoiser at 1x and 2.8 dB ahead when upscaling 2x, and it flickers less.
+  Against the aliased reference it is behind at 1x, because it smooths the edges.
+- **Speed:** the same as the spatial filter. The network runs at the output size, so upscaling
+  does not make it cheaper: 540p to 1080p costs what 1080p costs.
+- One synthetic scene with artificial noise. A path-traced sequence with real disocclusions is
+  the test that is still missing.
+
+## What is left
+
+- **A real sequence.** The temporal benchmark is one synthetic scene. It needs a path-traced
+  capture with moving objects and disocclusions (the rt-capture tools write the right buffers).
+- **The `TemporalDenoiser` interface** in `denoiser-core`. The temporal filter has its own
+  `denoise()` for now; the shared interface needs specular albedo and an output size added.
+- **Apple and mobile timings.**
+- **Speed.** The two half-resolution 3x3 convolutions are over half the frame time (26 of 41 ms
+  at 512x512). Not tried yet:
+  staging input tiles in workgroup memory like the OIDN 2 kernel, fusing the expansion and
+  projection so the wide tensor is never stored, subgroup matrices.
+- **Memory.** No tiling, about 500 MB at 1080p. Upstream's alpha does not tile either.
+- **Hosting the weights.** They are vendored in `packages/denoiser-oidn3/tzas`. Putting them on
+  `pmndrs/denoiser-weights` is a decision for Dennis.
+- **A `denoiser/oidn3` entry** in the published package, once the above settles.
+- **A check against native OIDN 3** on an Intel Arc GPU.

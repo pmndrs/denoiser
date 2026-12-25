@@ -165,6 +165,12 @@
       "tags": ["OIDN", "runtimes", "benchmark"], "shot": "bench.jpg", "deployed": true
     },
     {
+      "id": "oidn3", "section": "tools", "href": "oidn3/",
+      "title": "OIDN 3 alpha",
+      "description": "The Open Image Denoise 3 viewport denoisers (spatial and temporal) on WebGPU next to the OIDN 2 networks: quality and speed.",
+      "tags": ["OIDN", "benchmark"], "deployed": false
+    },
+    {
       "id": "eval", "section": "tools", "href": "eval/",
       "title": "Eval vs native OIDN",
       "description": "Every OIDN RT model on every runtime and precision vs native OIDN: quality and speed.",

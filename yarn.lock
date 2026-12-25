@@ -368,6 +368,20 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@pmndrs/denoiser-oidn3@workspace:*, @pmndrs/denoiser-oidn3@workspace:packages/denoiser-oidn3":
+  version: 0.0.0-use.local
+  resolution: "@pmndrs/denoiser-oidn3@workspace:packages/denoiser-oidn3"
+  dependencies:
+    "@rollup/plugin-commonjs": "npm:^29.0.3"
+    "@rollup/plugin-node-resolve": "npm:^16.0.3"
+    "@rollup/plugin-typescript": "npm:^12.3.0"
+    "@webgpu/types": "npm:^0.1.71"
+    rollup: "npm:^4.62.2"
+    tslib: "npm:^2.8.1"
+    typescript: "npm:^5.9.3"
+  languageName: unknown
+  linkType: soft
+
 "@pmndrs/denoiser-ort@workspace:*, @pmndrs/denoiser-ort@workspace:packages/denoiser-ort":
   version: 0.0.0-use.local
   resolution: "@pmndrs/denoiser-ort@workspace:packages/denoiser-ort"
@@ -3237,6 +3251,18 @@ __metadata:
   checksum: 10c0/21d6a07e55bc671728b0d0286c28bce46acf03630066fc828e7ddeebc200666309b2d1c56cc3dfa0db2edaba1968013dc8d69604104e5ed9ec32090e2f24c9a7
   languageName: node
   linkType: hard
+
+"oidn3-example@workspace:examples/oidn3":
+  version: 0.0.0-use.local
+  resolution: "oidn3-example@workspace:examples/oidn3"
+  dependencies:
+    "@pmndrs/denoiser-oidn3": "workspace:*"
+    denoiser: "workspace:*"
+    onnxruntime-web: "npm:^1.27.0"
+    typescript: "npm:^5.9.3"
+    vite: "npm:^8.1.4"
+  languageName: unknown
+  linkType: soft
 
 "once@npm:^1.3.0":
   version: 1.4.0
