@@ -9,6 +9,8 @@ branch `v3` until the Mac work is done, then `v3` merges to `main` and ships as 
 - **`feat/oidn3`** is the working branch. It goes into `v3` by pull request.
 - **`main`** stays on 2.x. 2.4.0 can ship from it without waiting for any of this.
 
+The release pull request is #110 (`v3` into `main`, a draft until the Mac run is done).
+
 On `v3` today:
 
 - `packages/denoiser-oidn3`: the spatial and the temporal filter of Intel's alpha, in WGSL, with
@@ -35,10 +37,9 @@ any OIDN 3 work starts on it. Then run the exactness check
 3. **Weights.** `denoiser/oidn3` has no default weights URL yet. The two files are 3.6 MB together.
    Push them to `pmndrs/denoiser-weights` under a new tag, next to the OIDN 2 ones, then make that
    URL the default.
-4. **Decide the label.** Intel's code is an alpha (beta planned for 2027-02-01, release for
-   2027-03-31). Either ship 3.0.0 with `denoiser/oidn3` marked experimental, or wait for the beta
-   weights. Shipping it marked experimental is the suggestion: the entry is separate, so a later
-   weights change does not touch 2.x users.
+4. **Label: decided.** 3.0.0 ships on Intel's alpha with `denoiser/oidn3` marked experimental
+   (decided 2026-12-25). It does not wait for the beta (planned for 2027-02-01). The entry is
+   separate, so a later weights change does not touch 2.x users.
 5. **Videos for the compare page.** 265 MB, not in git. Host them, or leave that page off the site.
 
 ## Release steps
