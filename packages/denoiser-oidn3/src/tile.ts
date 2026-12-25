@@ -118,14 +118,125 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) l: v
     );
 }
 
-/** The weights of a 3x3 convolution [O][I][3][3] (s8) in the layout `tileConvShader` reads. */
+/**
+ * The weights of a convolution [O][I][K][K] (s8) as mat4x4<f32> per (output group of 4, input
+ * word, tap): the layout `tileConvShader` (K = 3) and `pointConvShader` (K = 1) read.
+ */
 export function packTileWeights(w: Int8Array, O: number, I: number, cout: number): Float32Array {
     const CW = I / 4;
-    const out = new Float32Array((cout / 4) * CW * 9 * 16);
+    const T = w.length / (O * I);
+    const out = new Float32Array((cout / 4) * CW * T * 16);
     for (let o = 0; o < O; o++)
         for (let i = 0; i < I; i++)
-            for (let t = 0; t < 9; t++) out[((((o >> 2) * CW + (i >> 2)) * 9 + t) * 4 + (i & 3)) * 4 + (o & 3)] = w[(o * I + i) * 9 + t];
+            for (let t = 0; t < T; t++) out[((((o >> 2) * CW + (i >> 2)) * T + t) * 4 + (i & 3)) * 4 + (o & 3)] = w[(o * I + i) * T + t];
     return out;
+}
+
+export interface PointSpec extends TileSpec {
+    /** unpack the tile into workgroup memory once per input word, as the 3x3 kernel does; else each thread reads the source */
+    stage: boolean;
+    /** add the scaled `res` tensor (same shape as the output) before rounding */
+    residual?: boolean;
+    /** 2x2 max pool the output (pw and ph must be even) */
+    pool?: boolean;
+}
+
+/**
+ * 1x1 convolution on the same plan as `tileConvShader`: u8 in and out, FP32 sums, optional residual
+ * and 2x2 max pool. u.dims = (W, H) of the input, u.f.x = residual scale. Dispatch `tileDispatch`.
+ */
+export function pointConvShader(s: PointSpec): string {
+    const { pw, ph, oc4, wgx, wgy } = s;
+    const CW = s.cin / 4;
+    const COW = s.cout / 4;
+    if (s.cin % 4 || COW % oc4 || s.cout % 4) throw new Error('pointConvShader: bad channel counts');
+    if (s.pool && (pw % 2 || ph % 2)) throw new Error('pointConvShader: pooling needs even pixel blocks');
+    const tileW = wgx * pw;
+    const tileH = wgy * ph;
+    const tn = tileW * tileH;
+    // pooled: a thread owns adjacent columns (its 2x2 windows); else columns lx + px * wgx
+    const col = (px: number) => (s.pool ? px : px * wgx);
+    const acc = (py: number, px: number, o: number) => `a${py}_${px}_${o}`;
+    const O = [...Array(oc4).keys()];
+    const pixels: [number, number][] = [];
+    for (let py = 0; py < ph; py++) for (let px = 0; px < pw; px++) pixels.push([py, px]);
+
+    const body: string[] = O.map((o) => `let m${o} = wt[(og * ${oc4}u + ${o}u) * ${CW}u + k];`);
+    for (const [py, px] of pixels) {
+        body.push(
+            s.stage
+                ? `{ let x = tile[base + ${py * tileW + col(px)}u];`
+                : `{ let x = vec4<f32>(unpackU8(src[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${CW}u + k]));`,
+        );
+        for (const o of O) body.push(`  ${acc(py, px, o)} += m${o} * x;`);
+        body.push('}');
+    }
+    // rounded, saturated value of a pixel's accumulator
+    const quant = (py: number, px: number, o: number) => {
+        const v = `${acc(py, px, o)} * q.s + q.b`;
+        const r = s.residual
+            ? `${v} + vec4<f32>(unpackU8(res[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${COW}u + og * ${oc4}u + ${o}u])) * u.f.x`
+            : v;
+        return `clamp(round(${r}), vec4<f32>(0.0), vec4<f32>(255.0))`;
+    };
+    const store: string[] = [];
+    for (const o of O) {
+        store.push(`{ let q = pr[og * ${oc4}u + ${o}u];`);
+        if (s.pool) {
+            for (let py = 0; py < ph; py += 2)
+                for (let px = 0; px < pw; px += 2)
+                    store.push(
+                        `  { let y = (oy + ${py}u) / 2u; let x = (ox + ${px}u) / 2u; if (y < H / 2u && x < W / 2u) {`,
+                        `    dst[((y + 1u) * (W / 2u + 2u) + x + 1u) * ${COW}u + og * ${oc4}u + ${o}u] = packU8(vec4<u32>(max(max(${quant(py, px, o)}, ${quant(py, px + 1, o)}), max(${quant(py + 1, px, o)}, ${quant(py + 1, px + 1, o)})))); } }`,
+                    );
+        } else {
+            for (const [py, px] of pixels)
+                store.push(
+                    `  { let y = oy + ${py}u; let x = ox + ${col(px)}u; if (y < H && x < W) {`,
+                    `    dst[((y + 1u) * W2 + x + 1u) * ${COW}u + og * ${oc4}u + ${o}u] = packU8(vec4<u32>(${quant(py, px, o)})); } }`,
+                );
+        }
+        store.push('}');
+    }
+    const stage = s.stage
+        ? /* wgsl */ `
+    for (var i = li; i < ${tn}u; i += ${wgx * wgy}u) {
+      let gy = ty0 + i / ${tileW}u;
+      let gx = tx0 + i % ${tileW}u;
+      var v = vec4<f32>(0.0);
+      if (gy < H && gx < W) { v = vec4<f32>(unpackU8(src[((gy + 1u) * W2 + gx + 1u) * ${CW}u + k])); }
+      tile[i] = v;
+    }
+    workgroupBarrier();`
+        : '';
+
+    return (
+        HEADER +
+        /* wgsl */ `
+struct P { k: vec4<i32>, s: vec4<f32>, b: vec4<f32> }
+@group(0) @binding(1) var<storage, read> wt: array<mat4x4<f32>>;
+@group(0) @binding(2) var<storage, read> pr: array<P>;
+@group(0) @binding(3) var<storage, read> src: array<u32>;
+@group(0) @binding(4) var<storage, read_write> dst: array<u32>;
+${s.residual ? '@group(0) @binding(5) var<storage, read> res: array<u32>;' : ''}
+${s.stage ? `var<workgroup> tile: array<vec4<f32>, ${tn}>;` : ''}
+
+@compute @workgroup_size(${wgx}, ${wgy}, 1)
+fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+  let W = u.dims.x; let H = u.dims.y; let W2 = W + 2u;
+  let og = wg.z;
+  let ty0 = wg.y * ${tileH}u;
+  let tx0 = wg.x * ${tileW}u;
+  let oy = ty0 + l.y * ${ph}u;
+  let ox = tx0 + l.x * ${s.pool ? pw : 1}u;
+  let base = l.y * ${ph * tileW}u + l.x * ${s.pool ? pw : 1}u;
+  ${O.flatMap((o) => pixels.map(([py, px]) => `var ${acc(py, px, o)} = vec4<f32>(0.0);`)).join('\n  ')}
+  for (var k = 0u; k < ${CW}u; k++) {${stage}
+    ${body.join('\n    ')}${s.stage ? '\n    workgroupBarrier();' : ''}
+  }
+  ${store.join('\n  ')}
+}`
+    );
 }
 
 /** True when FP32 sums of this layer's u8 x s8 products are exact in any order (see the top of the file). */

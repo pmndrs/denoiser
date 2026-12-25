@@ -81,14 +81,18 @@ base. Usage is in its [README](../../packages/denoiser-oidn3/README.md).
   and a size per tensor). No conversion step.
 - 47 compute dispatches per frame, one command buffer. Activations live in storage buffers,
   four channels to a `u32`.
-- Three convolution kernels that produce the same integers:
+- Four convolution kernels that produce the same integers:
   - `tile`, for the 3x3 convolutions: the kernel of our OIDN 2 WGSL runtime. A workgroup unpacks
     its 16x16 pixel tile to floats once, in workgroup memory, and every thread does
     `mat4x4<f32> * vec4<f32>` per tap. It is exact because the sums stay integers below 2^24;
     that is checked on each layer's weights when they load (all layers of both models pass, the
     worst at 56% of the limit). A layer that failed would use one of the next two.
-  - `dot`, for the 1x1 convolutions: `dot4I8Packed`, four multiply-adds per call. Used when the
-    browser has the WGSL feature `packed_4x8_integer_dot_product` (Chrome does).
+  - `point`, for the 1x1 convolutions on large tensors (20,000 pixels and up): the same FP32
+    products without the tile, 2x2 pixels and 32 output channels per thread. A 1x1 convolution
+    is limited by reading its input, and this reads it half as often.
+  - `dot`, for the small 1x1 convolutions and the feature heads: `dot4I8Packed`, four
+    multiply-adds per call. Used when the browser has the WGSL feature
+    `packed_4x8_integer_dot_product` (Chrome does).
   - `float`: `mat4x4<f32> * vec4<f32>` without the tile, converted to integers per tap. The
     fallback for `dot`.
 - Autoexposure runs on the GPU, so `denoise()` never reads anything back.
@@ -143,14 +147,14 @@ OIDN 2 large is `rt_hdr_calb_cnrm_large`; the others are `rt_hdr_alb_nrm[_small]
 
 | ms per frame (median of 10) | OIDN 3 | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|
-| 512x512 | 29.5 | **12.1** | 21.0 | 48.0 |
-| 1280x720 | 117.3 | **42.5** | 83.9 | 195.8 |
-| 1920x1080 | 325.5 | **132.5** | 254.8 | 613.3 |
+| 512x512 | 25.5 | **12.0** | 21.3 | 48.1 |
+| 1280x720 | 97.6 | **44.8** | 85.1 | 201.7 |
+| 1920x1080 | 286.6 | **133.4** | 255.2 | 613.4 |
 
-(From the temporal run below, which times the same arms. Before the `tile` kernel OIDN 3 took
-45, 192 and 586 ms.)
+(From the temporal run below, which times the same arms. Before the `tile` and `point` kernels
+OIDN 3 took 45, 192 and 586 ms.)
 
-Measured with the GPU otherwise idle (51 C at the start, 85 C at the end). The denoisers take
+Measured with the GPU otherwise idle (52 C at the start, 79 C at the end). The denoisers take
 turns, one frame each per round. This is a laptop GPU that slows down as it heats, which is why
 1080p costs more than its pixel count suggests for every model. Treat the columns as a
 comparison, not as what a desktop card does.
@@ -159,9 +163,8 @@ Reading:
 
 - **Quality:** about the same as OIDN 2. A little better on the smooth scene (up to 0.9 dB over
   small), a little worse on the detailed one (0.1 dB).
-- **Speed:** the port takes 1.3 to 1.4 times as long as OIDN 2 base on this GPU, and half as
-  long as OIDN 2 large. The two do about the same number of multiply-adds per pixel; the 3x3
-  convolutions now run on the OIDN 2 kernel, the 1x1 ones do not yet. See below.
+- **Speed:** the port takes 1.1 to 1.2 times as long as OIDN 2 base on this GPU, and half as
+  long as OIDN 2 large. The two do about the same number of multiply-adds per pixel. See below.
 - No Apple or mobile numbers yet.
 
 An earlier run while another job was heating the GPU had OIDN 3 ahead of OIDN 2 base. That
@@ -206,12 +209,12 @@ denoisers against the anti-aliased reference (34.80 dB). It is ahead from the se
 
 | ms per frame at the output size (median of 10) | OIDN 3 temporal | OIDN 3 temporal, 2x upscale | OIDN 3 spatial | OIDN 2 small | OIDN 2 | OIDN 2 large |
 |---|---:|---:|---:|---:|---:|---:|
-| 512x512 | 30.6 | 30.3 | 29.5 | **12.1** | 21.0 | 48.0 |
-| 1280x720 | 122.1 | 117.3 | 117.3 | **42.5** | 83.9 | 195.8 |
-| 1920x1080 | 333.8 | 329.9 | 325.5 | **132.5** | 254.8 | 613.3 |
+| 512x512 | 26.8 | 26.0 | 25.5 | **12.0** | 21.3 | 48.1 |
+| 1280x720 | 99.8 | 100.0 | 97.6 | **44.8** | 85.1 | 201.7 |
+| 1920x1080 | 295.7 | 290.8 | 286.6 | **133.4** | 255.2 | 613.4 |
 
-Same machine and method as above (51 C at the start, 85 C at the end; the 1080p row is the most
-affected by heat).
+Same machine and method as above (52 C at the start, 79 C at the end; the 1080p row is the most
+affected by heat: a run started 2 C warmer gave 302 to 369 ms for the OIDN 3 arms).
 
 Reading:
 
@@ -234,7 +237,7 @@ In short:
   our A-SVGF by 0.3 to 4 dB on the jittered ones, and is as steady as our filters.
 - It follows a light switch in the same frame.
 - It loses on the clean Cornell box, whose reference is aliased (it smooths edges).
-- At 1080p it takes about 330 ms where our SVGF takes 7.7 ms.
+- At 1080p it takes about 290 ms where our SVGF takes 7.7 ms.
 
 ## What is left
 
@@ -244,9 +247,11 @@ In short:
   `denoise()` for now; the shared interface needs specular albedo and an output size added.
 - **Apple and mobile timings.**
 - **Speed.** At 512x512 the two half-resolution 3x3 convolutions were 26 of 41 ms; on the `tile`
-  kernel they are 12 of 29. The 1x1 convolutions at that level are now the next 10 ms. Not tried
-  yet: FP32 for the 1x1 convolutions too, fusing the expansion and projection so the wide tensor
-  is never stored, subgroup matrices. FP16 sums (2x on Apple GPUs for OIDN 2) are not exact here.
+  kernel they are 11 of 26. The 1x1 convolutions at that level went from 8.4 to 4.3 ms on the
+  `point` kernel (at 1080p all 1x1 convolutions: 104 to 51 ms). What is left is spread out: the
+  two 3x3 convolutions, then the 1x1 ones, then the feature heads. Not tried yet: fusing the
+  expansion and projection so the wide tensor is never stored, subgroup matrices. FP16 sums (2x
+  on Apple GPUs for OIDN 2) are not exact here. The shapes are tuned on one NVIDIA GPU only.
 - **Memory.** No tiling, about 500 MB at 1080p. Upstream's alpha does not tile either.
 - **Hosting the weights.** They are vendored in `packages/denoiser-oidn3/tzas`. Putting them on
   `pmndrs/denoiser-weights` is a decision for Dennis.

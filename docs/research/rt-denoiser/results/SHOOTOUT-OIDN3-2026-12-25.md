@@ -39,8 +39,8 @@ many-sample reference of the same frame, with the scorecard's metrics and the AC
 6. **OIDN 3 spatial is OIDN 2 with slightly better FLIP** (0.003 to 0.013 lower than OIDN 2 balanced) and the same
    flicker. No reason to pick it over the temporal filter when motion and depth are available.
 7. **Speed is the catch.** Under steady load at 1080p our SVGF takes 7.7 ms for diffuse and specular
-   ([scorecard](../scorecard/latest.md)); OIDN 3 takes about 330 ms (OIDN 2 balanced: 255 ms) on the same laptop GPU.
-   That is 40 times more. It is a quality reference and an option for slower frame rates, not a replacement.
+   ([scorecard](../scorecard/latest.md)); OIDN 3 takes about 290 ms (OIDN 2 balanced: 255 ms) on the same laptop GPU.
+   That is nearly 40 times more. It is a quality reference and an option for slower frame rates, not a replacement.
 
 Not covered: upscaling on these captures (the display-resolution references exist for a few poses only and need their
 own scorer), moving objects, and any GPU but the RTX 3060 laptop.
