@@ -1,0 +1,22 @@
+{
+ "oidn2": {
+  "gpuMs": 17.100000023841858,
+  "wallMs": 46.699999928474426,
+  "frames": 64
+ },
+ "oidn2-base": {
+  "gpuMs": 29,
+  "wallMs": 56.89999997615814,
+  "frames": 64
+ },
+ "oidn3-spatial": {
+  "gpuMs": 35.904768,
+  "wallMs": 76.89999997615814,
+  "frames": 64
+ },
+ "oidn3-temporal": {
+  "gpuMs": 56.408768000000016,
+  "wallMs": 135.69999992847443,
+  "frames": 64
+ }
+}

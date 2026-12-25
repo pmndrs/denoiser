@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>denoiser · OIDN 3 live</title>
+    <style>
+      #stage {
+        position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; margin: 0 0 0.75rem;
+        border-radius: 10px; overflow: hidden; border: 1px solid var(--border, #232b3a); background: #05070a;
+        cursor: grab; touch-action: none;
+      }
+      #stage:active { cursor: grabbing; }
+      #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      .badge {
+        position: absolute; bottom: 10px; z-index: 2; padding: 4px 10px; border-radius: 6px;
+        background: rgba(11, 14, 20, 0.72); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none;
+      }
+      #left-badge { left: 10px; color: #7ee787; }
+      #right-badge { right: 10px; color: #e6edf3; }
+      #status { color: var(--muted, #9aa7b8); font-size: 0.85rem; min-height: 1.3em; margin: 0 0 0.25rem; }
+    </style>
+  </head>
+  <body>
+    <div class="dn-page">
+      <header class="dn-head">
+        <h1><span class="name">denoiser</span> · OIDN 3 live</h1>
+        <p class="dn-lede">
+          A small path tracer at <strong>one sample per pixel</strong>, cleaned up every frame by the Open Image
+          Denoise 3 alpha running on WebGPU. Drag to orbit. Switch views to see what each filter does with the
+          same noisy frames: the temporal filter keeps its own history, so it is steady where the spatial one flickers.
+        </p>
+      </header>
+      <section class="dn-panel" aria-label="controls"></section>
+      <div id="stage">
+        <canvas id="canvas" width="960" height="540"></canvas>
+        <div id="left-badge" class="badge"></div>
+        <div id="right-badge" class="badge"></div>
+      </div>
+      <p id="status">loading…</p>
+      <script type="module" src="/src/main.ts"></script>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "oidn3-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Open Image Denoise 3 (alpha) on WebGPU next to the OIDN 2 networks: same noisy frame, quality and speed.",
+  "scripts": {
+    "dev": "vite --port 5197 --strictPort",
+    "bench": "node run.mjs"
+  },
+  "dependencies": {
+    "@pmndrs/denoiser-oidn3": "workspace:*",
+    "denoiser": "workspace:*"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "^1.27.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.4"
+  }
+}
