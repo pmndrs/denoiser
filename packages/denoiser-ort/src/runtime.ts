@@ -68,6 +68,7 @@ export class OrtRuntime implements NetworkRuntime {
   private models = Models.getInstance();
   private splitWarned = false;
   private largeWarned = false;
+  private auxWarned = false;
 
   constructor(private opts: OrtRuntimeOptions = {}) {
     if (opts.weightsUrl) this.models.url = opts.weightsUrl;
@@ -88,6 +89,12 @@ export class OrtRuntime implements NetworkRuntime {
     }
     // For 9ch cleanAux models the split tail REPLACES the model bytes.
     const split = await this.loadSplitArtifacts(name, model.channels);
+    // Same bug without the workaround: the first Conv is wrong for inputs with more than 3 channels
+    // (*_alb, *_alb_nrm; still in onnxruntime-web 1.31.1, tools/ort-webgpu-aux-repro).
+    if (!split && model.channels > 3 && !this.auxWarned && !this.splitWarned) {
+      this.auxWarned = true;
+      console.warn(`Denoiser: onnxruntime-web's WebGPU EP computes ${name} wrong (visible errors). Use WgslRuntime from 'denoiser/wgsl' instead, or pass both albedo and normal.`);
+    }
     const bytes = split ? split.tailBytes : await this.models.get(name);
     return OrtSession.create(bytes, {
       channels: model.channels,
@@ -136,7 +143,7 @@ export class OrtRuntime implements NetworkRuntime {
       // failing. Aux on WebGPU has a known ORT bug; this is the fallback path.
       if (!this.splitWarned) {
         this.splitWarned = true;
-        console.warn(`Denoiser: splitAux artifacts unavailable for ${name}${suffix}, aux will speckle (ORT-web WebGPU Conv bug). Host <name>.tail.onnx + <name>.enc0.bin next to the model, or set splitAux:false to silence.`, err);
+        console.warn(`Denoiser: splitAux artifacts unavailable for ${name}${suffix}, aux will speckle (ORT-web WebGPU Conv bug). Use WgslRuntime from 'denoiser/wgsl' instead, or host <name>.tail.onnx + <name>.enc0.bin next to the model.`, err);
       }
       return undefined;
     }

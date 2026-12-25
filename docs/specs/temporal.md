@@ -214,8 +214,9 @@ best estimate of uncontended cost:
 Wall time with a queue sync per frame (dispatch → `onSubmittedWorkDone`):
 min 2.1 ms (shadows), 5.3 ms (reflections). Not optimized yet: no subgroup
 paths (the wave intrinsics are emulated in workgroup memory), the reflection
-reproject + resolve each build a 9x9 neighbourhood per pixel from LDS, and all
-tiles are processed (no classifier / tile skipping for reflections).
+reproject + resolve each build a 9x9 neighbourhood per pixel from LDS. By default
+all reflection tiles are processed; pass `inputs.tiles` (FFX SSSR's tile list and
+indirect arguments) to skip the others.
 
 Reproduce: `yarn workspace ffx-denoiser dev`, then
 `node examples/ffx-denoiser/run-headless.mjs "signal=shadows&mode=eval"

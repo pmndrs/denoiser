@@ -202,8 +202,8 @@ Input requirements:
 - Every pixel is assumed to have been traced. The default `roughnessThreshold` of
   1 denoises all pixels.
 
-Options (`FfxReflectionDenoiserOptions`): `temporalStabilityFactor` (default 0.7;
-higher is more stable and more ghosting), `roughnessThreshold` (default 1),
+Options (`FfxReflectionDenoiserOptions`): `temporalStabilityFactor` (default 0.3
+from 2.4.0, 0.7 before; higher is more stable and more ghosting), `preserveEnergy` (default true), `roughnessThreshold` (default 1),
 `roughnessIsPerceptual` (default true), `missDistance`, `motionVectorScale`
 (default `[-0.5, 0.5]`), `currentFrameStatistics` (default true), `timestamps`
 (default true).
@@ -257,8 +257,9 @@ spatial-only result, at the price of about 1 dB PSNR under fast camera motion
 (ghosting on glossy surfaces, conservative disocclusion rejection), and the result
 is biased dark by about 0.04 (tonemapped). That bias is by design: the prefilter and
 resolve both pull toward a luminance-weighted 8x8 average that suppresses
-fireflies, and loosening `temporalStabilityFactor` does not change it. `preserveEnergy: true`
-turns that suppression off, for surfaces where rare bright samples are the reflection. On the first
+fireflies, and loosening `temporalStabilityFactor` does not change it. These numbers were measured
+with that suppression on (`preserveEnergy: false`) and `temporalStabilityFactor: 0.7`. `preserveEnergy: true`,
+the default since 2.3.0, turns it off and keeps the light of rare bright samples. On the first
 frame after a reset the default scores 19.8 dB and the cut frame 30.4 dB, against
 4.8 dB and 10.1 dB for SDK-exact.
 

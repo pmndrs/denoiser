@@ -1,5 +1,8 @@
 # Track R (reflections), phase 1: diagnosis
 
+> **Overruled since:** this report recommends retiring the recurrent filter. The check on the Mac failed and Dennis kept it
+> as an opt-in filter (#52, 2026-12-05).
+
 _Agent R, branch `track/r-reflections` (worktree `../Denoiser-track-r`), 2026-11-07. Role: implementer (RULES.md §8).
 No NRD material read. Our FFX port (`packages/denoiser-ffx`, MIT) read side by side with ours. No package default
 changed; every experiment below is an option or a WGSL text patch applied by the bench at pipeline build (nothing in

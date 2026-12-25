@@ -17,7 +17,7 @@ pipeline.
 The engine does everything except execute the U-Net; a **`NetworkRuntime`** does
 that. The default, `AutoRuntime`, picks per model:
 
-- **WebNN** (fp16, base and large models, when the browser exposes it): the U-Net is
+- **WebNN** (fp16, base and large models, when the browser exposes it, not on NVIDIA GPUs): the U-Net is
   built with `MLGraphBuilder` and run by the browser's ML backend (CoreML in Chrome
   on macOS).
 - **Hand-written WGSL** (everything else): the U-Net as 16 (standard) or 19 (large) fused convolution

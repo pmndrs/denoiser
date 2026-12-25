@@ -804,6 +804,9 @@ Ours is ~1.1× FFX here (0.94 vs 0.86 ms, round 3's FFX page landed in a fast cl
 
 ### Open items
 
+_Checked 2026-12-25._ Done: the visual OK (#69) and an M5 cost run (0.52 to 0.68 ms, #55; the target is 0.7 ms now). **Still
+open: the Metal byte check, and a fresh cost run with the defaults since then (#45).** The list below is the state of 2026-11-29.
+
 - **Dennis's visual OK**: preset 9 (`p3`) on `realtime-shadows.html` and the bench rows `shadows.antiLagSignificance` (3) +
   `shadows.stabilizeBoxSigma` (1) on `knot-static` / `knot-orbit` and a panning view; nothing changed visually by
   default tonight (the only flip is bit-identical).

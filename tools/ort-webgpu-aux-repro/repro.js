@@ -8,11 +8,14 @@
 //
 // Everything is fetched from CDNs (ORT + models), so this file is portable —
 // attach it to an onnxruntime issue as-is.
-import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort.webgpu.min.mjs';
+// ?ort=<version> picks another onnxruntime-web release.
+const VERSION = new URLSearchParams(location.search).get('ort') ?? '1.31.1';
+const DIST = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${VERSION}/dist/`;
+const ort = await import(`${DIST}ort.webgpu.min.mjs`);
 
 const MODELS_CDN = 'https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v1/models';
 ort.env.wasm.numThreads = 1;
-ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/';
+ort.env.wasm.wasmPaths = DIST;
 
 const el = document.getElementById('log');
 const log = (m) => { el.textContent += m + '\n'; console.log(m); };
@@ -132,6 +135,7 @@ async function main() {
   await testModel('color / rt_hdr (CONTROL, 3ch)', 'rt_hdr.onnx', 3, 256, 256);
   // threshold probe: 6-channel (color+albedo) — is it >3ch generally, or only 9?
   await testModel('aux / rt_hdr_alb (6ch)', 'rt_hdr_alb.onnx', 6, 256, 256);
+  await testModel('aux / rt_hdr_alb_nrm (9ch, noisy aux)', 'rt_hdr_alb_nrm.onnx', 9, 256, 256);
   // suspects: the 9-channel aux nets
   await testModel('aux / rt_hdr_calb_cnrm (base, 9ch)', 'rt_hdr_calb_cnrm.onnx', 9, 256, 256);
   await testModel('aux / rt_hdr_calb_cnrm_small (9ch)', 'rt_hdr_calb_cnrm_small.onnx', 9, 256, 256);

@@ -1,9 +1,7 @@
 # Roadmap & positioning
 
-_Last updated: 2026-10-08 (branch `feat/network-runtimes`: runtime split, WebNN, the
-eval harness and the temporal API). Companion to
-[STATUS.md](STATUS.md) (tactical next actions, still describing the 2026-07 ORT
-state in places); this doc is the strategic view: where we stand vs v1 and native
+_Next steps, open decisions and watching: updated 2026-12-25 against `main` at `8b690da` (npm 2.3.0). The
+comparison tables above them are from 2026-10-08. [STATUS.md](STATUS.md) is July history. This doc is the strategic view: where we stand vs v1 and native
 OIDN, what the library is for, what is shipped, and what is next._
 
 Numbers below come from [eval-2026-10-07](eval-2026-10-07.md) and
@@ -23,11 +21,11 @@ encoding and texture IO, and delegates only the U-Net to a pluggable
 
 | runtime | entry | state |
 |---|---|---|
-| automatic | `denoiser` (default), `denoiser/auto` | `AutoRuntime`: WebNN fp16 for base/large when available, WGSL otherwise; never ORT |
+| automatic | `denoiser` (default), `denoiser/auto` | `AutoRuntime`: WebNN fp16 for base/large when available (not on NVIDIA, from 2.4.0), WGSL otherwise; never ORT |
 | onnxruntime-web (WebGPU EP) | `denoiser/ort` | opt-in (optional peer dependency); known-wrong on some models (below) |
 | HF kernels | `denoiser/kernels` | experimental; needs a device-sharing shim |
 | hand-written WGSL | `denoiser/wgsl` | experimental; fastest runtime that needs no flags |
-| WebNN | `denoiser/webnn` | experimental; Chrome flag; fastest on base/large |
+| WebNN | `denoiser/webnn` | experimental; Chrome flag; fastest on base/large on Apple, slower than WGSL on an RTX 3060 |
 
 Plus the real-time side: the **`TemporalDenoiser`** API (`denoiser/core`) and its
 first implementation, the FidelityFX shadow + reflection denoisers ported to WGSL
@@ -85,7 +83,7 @@ Every GPU web runtime beats native **CPU**.
 - **Quality: parity on kernels, WGSL and WebNN.** fp32 70–84 dB, within 1 LSB of
   native CPU on every model; fp16 within 1–2 LSB (WebNN on the Neural Engine ≤2).
   One open case: `eiffel/rt_ldr_calb_cnrm` is 5 LSB off on *all* runtimes
-  identically (a shared pre/post difference).
+  identically. Cause: the runtimes use ReLU6 where OIDN uses plain ReLU. The fix is PR 103.
 - **ORT is wrong on some models.** The 6-channel (`*_alb`) and 9-channel
   `*_alb_nrm` models come out at 32–40 dB (up to 120 LSB; up to 4.8 dB lost vs
   the converged reference). `splitAux` only fixes the clean-aux (`*_calb_cnrm`)
@@ -95,9 +93,10 @@ Every GPU web runtime beats native **CPU**.
 - **Features: subset.** RT (interactive/final-frame) models; native OIDN also has
   RTLightmap models (not converted yet) and temporal models (OIDN 3.x, upstream
   not released).
-- **Validation scope.** Everything above is **Apple GPUs only** (one M5 Pro). The
-  WGSL kernels were tuned there; subgroup size, f16 rate and register file differ
-  elsewhere.
+- **Validation scope.** Everything above is from one M5 Pro, where the WGSL kernels
+  were tuned. An RTX 3060 has since been measured: same quality, other speed order
+  ([eval-2026-12-25-nvidia](eval-2026-12-25-nvidia.md)). AMD, Intel and phones are
+  untested.
 
 ### Real-time (temporal)
 
@@ -116,11 +115,11 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 | Use case | Works? | Example today | Gap |
 |---|---|---|---|
 | three.js WebGPU path tracing (progressive) | ✅ flagship; zero-copy, shared device | `three-pathtracer-webgpu`, `ldraw-eiffel` | pathtracer dep is early-stage upstream (npm 0.0.28, three r187) |
-| Real-time shadows / reflections in a raster or hybrid renderer | ✅ `denoiser/ffx` (raw WebGPU) | `examples/ffx-denoiser` | TSL node wrappers in progress; no comparison against three's `recurrentDenoise()` yet |
+| Real-time shadows / reflections in a raster or hybrid renderer | ✅ `denoiser/ffx` (raw WebGPU) | `examples/ffx-denoiser`, `examples/three-temporal` (TSL nodes; against three's `recurrentDenoise()`) | — |
 | Denoise a static render (image/canvas → image) | ✅ simplest API path | Phase B hello-world / gallery | — |
 | In-pipeline for ANY WebGPU renderer (Babylon, wgpu/WASM, custom) | ✅ engine-agnostic | raw-WebGPU demo | — |
 | Offline-render preview in the browser (Blender/Cycles low-spp + AOVs) | ✅ works via aux inputs | gallery | EXR/HDR loading recipe |
-| Lightmap baking denoise | ⚠️ model not converted yet | none | convert `rt_lightmap_*` TZAs; demo is a separate effort |
+| Lightmap baking denoise | ⚠️ model not converted yet | none | nobody has asked; OIDN 3 will replace this filter (see Watching) |
 | Photo/sensor noise | ❌ off-label — weights trained on Monte-Carlo render noise | n/a | non-goal |
 | Non-WebGPU browsers | ❌ by design | n/a | point to v1 / document requirement |
 
@@ -128,8 +127,8 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 
 - **Phase A/B (launch work):** site + 10 demos live, docs site in the pmndrs
   layout, ONNX issue filed (microsoft/onnxruntime#29651), `@pmndrs/upscaler`
-  0.1.0 released. See [phase-b-plan.md](phase-b-plan.md) and STATUS. The npm
-  publish of `denoiser@2.0.0` is still gated on the launch checklist (issue #12).
+  0.1.0 released. See [phase-b-plan.md](phase-b-plan.md) and STATUS. `denoiser` 2.0.0 to 2.3.0
+  are on npm (issue #12 closed).
 - **Runtime seam** (`NetworkRuntime` / `NetworkSession` / `NetworkBinding`) with
   byte-identical output (16 regression hashes) and a runtime-parametric bench and
   regression suite.
@@ -154,93 +153,41 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 
 ## Next steps
 
-### 1. Make the runtimes shippable
+### Open
 
-- ~~Decide the 2.0 default runtime / auto-selection~~ — **decided: `AutoRuntime`**
-  (commit 5cb1e9f). `Denoiser.create()` defaults to WebNN fp16 for base/large models
-  when WebNN is available and WGSL otherwise, and never picks ORT. ORT moved to
-  `denoiser/ort` (opt-in; `onnxruntime-web` is an optional peer dependency) and its
-  options (`weightsUrl`, `wasmPaths`, `graphCapture`, `splitAux`) moved from
-  `Denoiser.create` to `OrtRuntime`. New root options: `tzaUrl`, `device`. Still open:
-  `webnn: false` is the escape hatch for WebNN's per-geometry compile cost of 0.4–2.7 s
-  (5–7 s on a cold CoreML cache) in resizable UIs; whether to make the experimental
-  runtimes public API.
-- **Validate on non-Apple GPUs (open decision, blocking the default question).**
-  NVIDIA, AMD, Intel, Qualcomm, mobile. WGSL tuning (tiling, f16 sums, subgroup
-  size 32), the subgroup-matrix kernel and the WebNN backends on other platforms are
-  all untested. Expect re-tuning, or per-vendor tiling presets. The subgroup-matrix
-  kernel is config-generic since 2026-11-18 (NVIDIA's f16 -> f32 16x16x16 checked by
-  emulation); its RTX 3060 run through dawn.node / Vulkan is the next step
-  (`examples/wgsl-bench/dawn-net.mjs`; Chrome on Windows has no subgroup matrices).
-- **Fix ORT's `*_alb` / `*_alb_nrm` models via split artifacts (open decision).**
-  `splitAux` covers only clean-aux models. Options: extend the split (enc_conv0 in
-  WGSL, tail graph on ORT) to the 6-channel and dirty-aux models, which means new
-  `models-v*` artifacts; or make the facade refuse ORT for those models and point to
-  another runtime; or wait for the upstream fix and re-verify per ORT release. The
-  large topology has the same status (currently a warned fallback to base).
-- **Resolve the shared 5-LSB case** (`eiffel/rt_ldr_calb_cnrm`): a shared pre/post
-  difference, not a runtime bug.
-- **HF kernels:** see [docs/outreach/hf-kernels.md](../outreach/hf-kernels.md).
-  Productize only once kernels accepts an injected device and external buffers
-  (until then the requestAdapter shim stays unshippable).
-- **WebNN:** see [docs/outreach/webnn.md](../outreach/webnn.md). Stays opt-in until
-  it ships without flags; re-measure when Chrome changes `deviceType` mapping or
-  adds dynamic shapes.
-- **WGSL performance backlog** (runtimes.md "Still on the table"): several
-  subgroups per workgroup on the matrix path (and revisiting Winograd), per-level
-  tilings, cheaper edge layers, f16 matrix accumulate when it exists.
+1. **Merge PR 103 (the 5-LSB case).** Plain ReLU like OIDN, instead of ReLU6. It changes the output, so it waits for the
+   OIDN eval on the M5.
+2. **OIDN 3 alpha port: in progress, nearly done.** Branch `feat/oidn3`, experimental package `denoiser-oidn3`. Both alpha
+   filters (spatial and temporal) run on WebGPU with Intel's weights. The temporal one takes 116 ms at 1080p in Chrome on
+   an RTX 3060 laptop. Left: timing on a Mac, then review and merge. Upstream is still an alpha, so its API can change.
+3. **Release 2.4.0** with the defaults merged since 2.3.0 (`clampSmallSample: 'mixed'`, `ignoreLoneOccluder`, FFX
+   `temporalStabilityFactor` 0.3), after they have run on Metal (issues #45, #69).
 
-### 2. Real-time
+### Parked (no one is working on it)
 
-- **TSL nodes for the temporal denoisers and the single-image denoiser**
-  (`denoiser/three`, in progress), following `@pmndrs/upscaler`'s `UpscalerNode`;
-  demo for the render → denoise → upscale chain on one device.
-- **Real-time comparison demo** against three's `recurrentDenoise()` (quality and
-  ms per frame); needs the raw WebGPU textures wrapped as three nodes. Honest
-  framing: temporal real-time denoisers and the final-frame/progressive OIDN path
-  are different points on the curve.
-- **More signals** behind `TemporalDenoiser`: diffuse GI / AO (`DiffuseInputs`),
-  then OIDN 3.x (`BeautyInputs`) when upstream publishes it; NRD needs a license
-  check first. FFX optimization: subgroup paths, tile skipping for reflections.
-- **Neural temporal mode** waits for OIDN 3.x (the current weights are
-  single-frame). `createStream()` and `motion`/`depth` inputs on `Denoiser` only
-  once those inputs are public.
+- WGSL performance ideas: "Still on the table" in [runtimes.md](../specs/runtimes.md).
+- Boil of coloured shadows, which keeps `stepTest` and `edgeBox` off with `translucency: true`.
+- Tuning of the recurrent filter. It stays opt-in (#52).
+- Outreach write-ups for the WebNN and HF kernels teams ([docs/outreach](../outreach/)): written, not sent.
+- HF kernels as a product: waits for an injected device and external buffers. WebNN stays experimental until Chrome ships
+  it without a flag. In UIs that resize often, `webnn: false` avoids its compile time per size (0.4 to 2.7 s).
+- The OIDN runtimes on AMD, Intel, Qualcomm and phones: no machine here.
+- ORT's wrong results on `*_alb` and `*_alb_nrm`: still there in onnxruntime-web 1.31.1. The upstream issue
+  (microsoft/onnxruntime#29651) was closed for inactivity, not fixed. We warn once and name `denoiser/wgsl`.
+- FFX subgroup paths: measured on the 3060, no gain, not built
+  ([eval-2026-12-25-nvidia](eval-2026-12-25-nvidia.md)).
+- Lightmap models, our own web-first model, a study of OIDN 2.x's engine.
 
-### 3. Publishing and launch
+### Done since 2026-10-08
 
-- **Publish `denoiser@2.0.0`** (gated on the launch checklist, issue #12:
-  docs.pmnd.rs redirect PR + `release.yml` with `NPM_TOKEN`). Decide first what the
-  2.0 surface is (the default runtime is decided: `AutoRuntime`; which subpath entries are public API, which are
-  labelled experimental, `@huggingface/kernels` as an optional peer dependency).
-- **Merge `feat/network-runtimes`** and publish the docs additions. Replace the
-  `<DEMO LINK>` placeholders in the outreach docs once demos are public; send the
-  WebNN and HF kernels write-ups.
-- **Demos:** the gallery already has a runtime control (`?runtime=`); the FFX test
-  bed (`examples/ffx-denoiser`) needs a public build.
-
-### 4. Longer term (demand-driven)
-
-- **Lightmap track:** convert `rt_lightmap_hdr`/`rt_lightmap_dir` (cheap, the
-  converter is generic); the three.js lightmapper integration is a separate side
-  repo.
-- **Our own web-first denoiser** (own models, trained for the temporal case) — the
-  eventual endpoint of the runtime split; the runtimes and the temporal interface
-  are the substrate.
-- OIDN 2.x engine-side investigation (weights identical; gains were engine choices).
-- **When the upstream ORT bug is fixed:** re-verify with `aux-split-verify` and the
-  eval harness; gate `splitAux` by ORT version; keep the `models-v2` tail artifacts
-  hosted (immutable-tag policy). Re-test graphCapture each ORT release.
-
-## Open decisions (summary)
-
-1. ~~**2.0 default runtime**~~ — **decided: `AutoRuntime`** (`denoiser/auto`: WebNN
-   fp16 for base/large when available, WGSL otherwise, never ORT) is the default of
-   `denoiser`; ORT is opt-in via `denoiser/ort`.
-2. **Non-Apple GPU validation** — blocks every speed/quality claim beyond Apple.
-3. **ORT `*_alb` / `*_alb_nrm` and large-topology correctness** — split artifacts,
-   a refusal/redirect, or wait for upstream.
-4. **Publishing** — scope of the 2.0 public API, experimental labels, the
-   `@huggingface/kernels` peer dependency, the launch checklist.
+- `AutoRuntime` is the default; ORT, kernels, WGSL and WebNN are public subpaths, the unfinished ones labelled experimental.
+- TSL nodes: `denoise()`, `ffx*()` and `realtime*()` in `denoiser/three`.
+- Diffuse, specular, shadow and occlusion denoisers (`denoiser/realtime`, experimental) and a GI-1.0 port.
+- Comparisons with three's `recurrentDenoise()`: `three-temporal` (against FFX), `realtime-compare` (against OIDN).
+- Denoiser into upscaler: `three-temporal/chain.html` and Pipeline Lab.
+- Optional tile list for the FFX reflections (PR #26).
+- OIDN runtimes measured on an RTX 3060. `AutoRuntime` picks WGSL there instead of WebNN.
+- npm 2.0.0 to 2.3.0 with provenance, docs redirect, public FFX test bed.
 
 ## Watching (not open issues)
 
@@ -249,11 +196,11 @@ issues keep the detail. Reopen one, or open a new issue, when its trigger happen
 
 | What | Trigger | When it happens | Detail |
 |---|---|---|---|
-| OIDN 3 | Intel ships it. Upstream milestones on 2026-12-06: alpha 2026-12-14, beta 2027-01-18, release 2027-03-31. | Port the real-time model, measure 1080p on WGSL / WebNN. Too heavy, or Intel stalls: retrain OIDN's architecture on open data. | #18, #16, `docs/research/nppd-fssa.md` |
+| OIDN 3 | **Partly happened:** the upstream branch `oidn3` became 3.0.0-alpha on 2026-12-24 (no tag, no release). It has a spatial filter and a temporal denoise-and-upscale filter with int8 weights. Upstream says the API is not stable. Milestones on 2026-12-25: beta 2027-02-01, release 2027-03-31. | The port is in progress (Next steps, 2). At the beta and the release, take the new weights and check the network again. | #18, #16, `docs/research/nppd-fssa.md` |
 | FSSA | Weights, training data and script are published. | Scope FSSA Mini if adaptive sampling is wanted in the path tracer. | #18 |
 | Weights over about 20 MB | A non-OIDN or large model is about to ship. | Pick the host (leaning Hugging Face Hub), publish fp16 inference weights only, clear the license chain first. | #19 |
 | Learned filter weights for one realtime signal | OIDN 3's real-time model is measured, and the hand-tuned shadow filter still boils. | Run the bounded experiment on shadows. | #46, `docs/research/learned-filter-weights.md` |
-| RTLightmap models | Someone needs lightmap denoising. | Convert both with `tools/onnx-convert`, check parity, push a new weights tag. | #6 |
+| RTLightmap models | Someone needs lightmap denoising. OIDN 3 replaces this filter with `RTLightmapDenoise`, not in the alpha yet. | Convert both with `tools/onnx-convert`, check parity, push a new weights tag. | #6 |
 | 27 transitive audit advisories | One of them reaches a runtime dependency of the published package. | Pin with `resolutions`. Today all are dev-only. | #4 |
 | Gain of the spike clamp on SH diffuse | A path-traced capture with ray directions (`diffuse_dir`) exists. | Replay it with `fireflyClamp` 0 and 16, `payload: 'sh'`. The clamp is written and off by default. | #54 |
 | Coverage input: the hallway in motion, diffuse with a smooth sky fallback | Someone wants `input: 'coverage'` for a moving camera or for diffuse. | Measure both. The hallway has no reference, so only flicker can be scored there. | #23, `docs/research/rt-denoiser/results/COVERAGE-INPUT.md` |

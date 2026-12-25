@@ -309,7 +309,7 @@ All runtimes except ORT read the upstream OIDN `.tza` weights. `AutoRuntime` (th
 
 | runtime | options |
 |---|---|
-| `AutoRuntime` | `{ tzaUrl?, device?, webnn?: 'gpu' \| 'npu' \| false }`. `webnn` defaults to `'gpu'`; `false` disables WebNN. `lastChoice` reports the runtime that served the last load; `choose(model)` reports which one a model would use |
+| `AutoRuntime` | `{ tzaUrl?, device?, webnn?: 'gpu' \| 'npu' \| false }`. `webnn` defaults to `'gpu'`, except on NVIDIA GPUs, where WGSL is faster and WebNN is off unless you pass `'gpu'` (from 2.4.0); `false` disables WebNN. `lastChoice` reports the runtime that served the last load; `choose(model)` reports which one a model would use |
 | `OrtRuntime` | `{ weightsUrl?, wasmPaths?, graphCapture?, splitAux? }`. `weightsUrl` is the base URL of the `.onnx` models (default: jsDelivr `models-v2`); `wasmPaths` is where onnxruntime-web loads its wasm (default: jsDelivr, `onnxruntime-web@1.27.0`); `graphCapture` (default `false`) is opt-in ORT WebGPU graph capture, leave off since onnxruntime-web 1.27 crashes captured sessions after about 150-250 cumulative replays; `splitAux` (default `true`) works around an onnxruntime-web WebGPU bug on the 9-channel `cleanAux` models by running the first conv in WGSL, fetching `<model>.tail.onnx` + `<model>.enc0.bin` next to the model, and falls back to the plain model with a one-time console warning if those are not hosted |
 | `KernelsRuntime` | `{ tzaUrl?, device?, zeroCopy? }`. `zeroCopy` (default `true`) binds the engine straight to kernels-owned IO tensors |
 | `WgslRuntime` | `{ tzaUrl?, device?, profile?, tiling?, subgroupMatrix?, mmaTiling? }`. `subgroupMatrix` (`'auto'` by default) uses the 8x8 subgroup-matrix conv when the device has `chromium-experimental-subgroup-matrix`, for fp32 only; `profile` records per-layer GPU timings (diagnostics, needs `timestamp-query`); `tiling` and `mmaTiling` are tuning overrides |
@@ -404,14 +404,14 @@ new FfxReflectionDenoiser(device: GPUDevice, options?: FfxReflectionDenoiserOpti
 
 | `FfxReflectionDenoiserOptions` | default | meaning |
 |---|---|---|
-| `temporalStabilityFactor` | `0.7` | history clip box scale; higher is more stable and more ghosting |
+| `temporalStabilityFactor` | `0.3` | history clip box scale; higher is more stable and more ghosting. `0.7` up to 2.3.0; `0.3` from 2.4.0 |
 | `roughnessThreshold` | `1` | pixels with linear roughness at or above this pass through untouched; 1 denoises all pixels |
 | `roughnessIsPerceptual` | `true` | `guides.roughness` is perceptual (squared before use); `false` for linear |
 | `missDistance` | `camera.far` | ray length used where `hitDistance <= 0` |
 | `motionVectorScale` | `[-0.5, 0.5]` | `previous uv = uv + motionVectorScale * motion`; the default reads an NDC delta (current minus previous, y up), `[-1, -1]` reads uv-space motion (current minus previous, y down). Also a writable property |
 | `currentFrameStatistics` | `true` | read this frame's 8x8 average radiance and sample count; `false` reproduces FFX SDK v1.1.4 exactly (dark first frame after a reset) |
 | `timestamps` | `true` | per-pass GPU timestamps into `gpuTimings` when supported |
-| `preserveEnergy` | `false` | keep the light of rare bright samples (a glossy surface that sees a small light) instead of suppressing them as fireflies; more flicker where the input has real fireflies |
+| `preserveEnergy` | `true` | keep the light of rare bright samples (a glossy surface that sees a small light) instead of suppressing them as fireflies; more flicker where the input has real fireflies. `false` is the FFX SDK behaviour |
 
 `FfxReflectionDenoiser` requires `guides.roughness`. Its read-only `variance`
 property is the `r32float` temporal variance written by the last `dispatch()`

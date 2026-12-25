@@ -12,7 +12,9 @@ import type { TensorMap } from '@pmndrs/denoiser-core';
 
 export type Precision = 'fp32' | 'fp16';
 
-const KERNEL_VERSION = { version: 1 } as const;
+// `version: 1` alone follows a moving branch. Upstream republished it on 2026-12-14 with manifest spec 2.2, which
+// @huggingface/kernels 0.0.1-preview.3 cannot read, so each kernel is pinned to its last spec 2.1 commit.
+const pin = (revision: string) => ({ version: 1, revision }) as const;
 const F16 = (globalThis as unknown as { Float16Array?: Float32ArrayConstructor }).Float16Array;
 
 type Gpu = KernelGpuTensor;
@@ -35,11 +37,11 @@ export class KernelsUNet {
   static async create(weights: TensorMap, precision: Precision = 'fp32'): Promise<KernelsUNet> {
     if (precision === 'fp16' && !F16) throw new Error('fp16 needs Float16Array (Chrome 135+)');
     const [conv, pool, resize, concat, identity] = await Promise.all([
-      getKernel('webgpu-kernels/com.microsoft.FusedConv', KERNEL_VERSION),
-      getKernel('webgpu-kernels/ai.onnx.MaxPool', KERNEL_VERSION),
-      getKernel('webgpu-kernels/ai.onnx.Resize', KERNEL_VERSION),
-      getKernel('webgpu-kernels/ai.onnx.Concat', KERNEL_VERSION),
-      getKernel('webgpu-kernels/ai.onnx.Identity', KERNEL_VERSION),
+      getKernel('webgpu-kernels/com.microsoft.FusedConv', pin('21ba9b4f352d96511ebbc3fef84346e81c6c6c6b')),
+      getKernel('webgpu-kernels/ai.onnx.MaxPool', pin('05aa647bc4cdb593c023a382a19d6f79001adab9')),
+      getKernel('webgpu-kernels/ai.onnx.Resize', pin('26055c3eab6ed2455bc6d39148fad7f991261a13')),
+      getKernel('webgpu-kernels/ai.onnx.Concat', pin('6a8842bdcf4aad164b9c308656363b4d519d34a6')),
+      getKernel('webgpu-kernels/ai.onnx.Identity', pin('5c4903d52f0ab9af48f4fcf737a8f5c3ad1b66a8')),
     ]);
     const large = weights.has('enc_conv1a.weight');
     const first = weights.get(large ? 'enc_conv1a.weight' : 'enc_conv0.weight')!;

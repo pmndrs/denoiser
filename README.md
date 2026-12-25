@@ -24,7 +24,8 @@ Denoiser is a WebGPU denoising library for the web, in three parts:
    [@pmndrs/upscaler](https://github.com/pmndrs/upscaler) (FSR3). See the
    [three.js & TSL guide](docs/site/guides/three-and-tsl.mdx).
 
-Everything is validated on Apple GPUs only so far.
+Validated on Apple GPUs (M5 Pro) and one NVIDIA GPU (RTX 3060, Windows). AMD, Intel
+and mobile GPUs are untested for the OIDN models.
 [onnxruntime-web](https://onnxruntime.ai/) is an opt-in runtime (`denoiser/ort`,
 optional peer dependency).
 

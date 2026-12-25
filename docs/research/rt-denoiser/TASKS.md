@@ -6,6 +6,24 @@ session. Agents update **only their own task's** checkboxes and status line, and
 tasks under "Found along the way". Read [LESSONS.md](LESSONS.md) before you start, and add
 to it before you finish._
 
+## What is really open (audit of 2026-12-25)
+
+The 75 rows that were still marked open were checked against the code, the merged PRs and the closed issues. 11 are ticked now.
+The other rows keep their mark and their triage tag; this table says what they amount to. Rows not named here are parked.
+
+| What | State |
+|---|---|
+| Metal checks, M5 cost, the two new shadow defaults | **Open**, one run on the M5 Pro (#45, #69) |
+| OIDN WGSL runtime: subgroup matrices on the RTX 3060 | **Open**, never run. Steps in `docs/specs/runtimes.md` |
+| OIDN 3 real-time model | 3.0.0-alpha is on the upstream branch. Scope first (`docs/status/ROADMAP.md`) |
+| Coloured penumbrae boil more than grey ones | Parked. `stepTest` and `edgeBox` stay off with `translucency: true` until it is solved |
+| P8, native NRD on isolated reflection motion | Parked. Our side was measured in PR #70, native was not |
+| Native rounds 3 and 4 | Mostly done. No native results for the `*-move` captures |
+| Anti-lag, stabilizer, shadow boil and blobs | Done: phase 3 (2026-11-29), PRs #92 and #97 to #100 |
+| `f16Rounding` | Done for SVGF. D3D12 truncates too, so the row that expects it to round to nearest is wrong (PR #91) |
+| Recurrent filter tuning | Parked. The filter stays, opt-in (#52) |
+| Other shadow, SVGF, SH and test-bed ideas | Parked |
+
 ## How agents work here (read first)
 
 1. **Read, in order:** [RULES.md](RULES.md) (binding; your role is in your brief),
@@ -290,10 +308,10 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       (7) `remodulate: boolean` + `inputs.demodulation` instead of `output:` / `inputDemodulated`.
       — found by svgf, owner spec-author (SPEC.md §4)
 
-- [ ] `denoiser/ffx` (and therefore `denoiser/realtime`, which re-exports it) throws on import
+- [x] `denoiser/ffx` (and therefore `denoiser/realtime`, which re-exports it) throws on import
       outside WebGPU (Node / SSR): `packages/denoiser-ffx/src/{shadows,reflections}.ts` read
       `GPUTextureUsage` at module load (`const STORAGE_TEX = …`). Make it lazy (a function or
-      numeric flags); `@pmndrs/denoiser-realtime` itself imports fine. — found by svgf, owner `packages/denoiser-ffx` _(triage 2026-11-28: DONE, 3b113c7)_
+      numeric flags); `@pmndrs/denoiser-realtime` itself imports fine. — found by svgf, owner `packages/denoiser-ffx` _(triage 2026-11-28: DONE, 3b113c7)_ _(audit 2026-12-25: done, see the triage)_
 
 - [x] (8911a08, testbed-v1: `frames[i].lights` is part of v1) CAPTURE-FORMAT v1: per-frame lights. Test-bed captures move/resize the light (path
       `light`) and move the sphere (`object`); v0 has one capture-level `lights`, so the test
@@ -308,12 +326,12 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       exercises `DiffuseSpecularDenoiser.dispatchBoth` (identical PSNR, ~12 % cheaper at
       960×540). Share one instance across a denoiser's signal pairs in `src/main.ts` if live
       timings of the joint path are wanted — found by wiring, owner `examples/realtime-denoiser` _(triage 2026-11-28: LATER)_
-- [ ] Windows: the runners (`examples/realtime-denoiser/run-headless.mjs`,
+- [x] Windows: the runners (`examples/realtime-denoiser/run-headless.mjs`,
       `tools/rt-capture/run-headless.mjs`, shared `tools/rt-capture/lib/headless.mjs`) are
       untested there: Chrome discovery, headless WebGPU on D3D12, Browser.close / kill and
       temp-profile cleanup, `--serve` starting Vite. First run on the RTX machine:
       `--set=roundtrip`, then check `validate.mjs` and the round-trip numbers against
-      RESULTS.md — found by wiring, owner harness builder (report only) _(triage 2026-11-28: SPRINT, W2)_
+      RESULTS.md — found by wiring, owner harness builder (report only) _(triage 2026-11-28: SPRINT, W2)_ _(audit 2026-12-25: done: Windows runs in PR #70 and the 2026-12-16 scorecard)_
 
 - [x] recurrent (24ffe6f) **SVGF defaults from M1** (results/M1.md §4, 1080p test bed, blue noise): set
       `feedback: false` (+0.6…+2.6 dB diffuse on all 7 paths, FLIP −24…−44 %, energy loss
@@ -355,12 +373,12 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [~] (svgf-antilag: with anti-lag v2 the specular young-history estimate is 3×3, joint variance 1.10 → 0.51 ms; cause = many specular pixels with n < 4 under motion take the 7×7/5×5 spatial path) Specular `variance` pass is 0.66 ms at 1080p (0.95 with anti-lag) vs 0.23 for diffuse
       (README measured 0.37 on the dev scene); worth a profile, it is the largest single
       specular pass (M1.md §6). — found by results, owner `packages/denoiser-realtime` _(triage 2026-11-28: REPLACED by D4)_
-- [ ] Windows: the standard capture set was regenerated with blue-noise sampling
+- [x] Windows: the standard capture set was regenerated with blue-noise sampling
       (2026-10-25 ~01:00, same names and sizes, `extra.testbed.sampling: "blue"`); copy the
-      new set before the native M1 replay. Old white-noise captures are obsolete. — found by results, owner harness builder (report only) _(triage 2026-11-28: SPRINT, W3)_
-- [ ] `RT_REALTIME_SRC=<dir>` on the test-bed Vite server pins `denoiser/realtime` to a frozen
+      new set before the native M1 replay. Old white-noise captures are obsolete. — found by results, owner harness builder (report only) _(triage 2026-11-28: SPRINT, W3)_ _(audit 2026-12-25: done: Windows captures and replays in PR #70)_
+- [x] `RT_REALTIME_SRC=<dir>` on the test-bed Vite server pins `denoiser/realtime` to a frozen
       `git archive` copy (examples/realtime-denoiser/vite.config.ts); use it for results runs while
-      someone edits the package. — found by results, owner any agent (FYI) _(triage 2026-11-28: DONE, examples/realtime-denoiser/vite.config.ts:8)_
+      someone edits the package. — found by results, owner any agent (FYI) _(triage 2026-11-28: DONE, examples/realtime-denoiser/vite.config.ts:8)_ _(audit 2026-12-25: done, see the triage)_
 
 - [x] (0715551, recurrent-spec: `recurrent` = both recurrent, `recurrent-svgfspec`, `recurrent-diffuse`, `recurrent-specular`; settings `r.` / `t.` / `d.` / `s.`) Register `recurrent` in `tools/rt-capture/src/denoisers.ts` (test bed + replay): the
       SVGF pattern works unchanged, options with `filter: 'recurrent'`: (1) `recurrent-diffuse`:
@@ -427,8 +445,8 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [x] (shadows-v2, M4 §10.4: `thin` 0.59 ms fastest, same as v1 within noise; pass 0 reads the r32float copy; one-copy and f16 not done, reasons there) Shadows cost on penumbra-heavy views (`thin` 0.64 ms vs ≤ 0.6): temporal writes two
       unfiltered r32float copies (T and out) that only inactive tiles need; pass 2 could read the
       history for taps landing in inactive tiles and drop one copy; `shader-f16` — found by shadows, owner T4 follow-up
-- [~] (shadows-v2, 67bcfd6, M4 §10.7: stand-in test `sh.light=directional` behaves; a real sun capture is still open, owner `examples/realtime-denoiser`) Shadows: directional-light path untested on images (no capture has a directional light);
-      add a sun to a test-bed path or a synthetic capture — found by shadows, owner `examples/realtime-denoiser` _(triage 2026-11-28: DONE, Sponza / Bistro sun captures)_
+- [x] (shadows-v2, 67bcfd6, M4 §10.7: stand-in test `sh.light=directional` behaves; a real sun capture is still open, owner `examples/realtime-denoiser`) Shadows: directional-light path untested on images (no capture has a directional light);
+      add a sun to a test-bed path or a synthetic capture — found by shadows, owner `examples/realtime-denoiser` _(triage 2026-11-28: DONE, Sponza / Bistro sun captures)_ _(audit 2026-12-25: done, see the triage)_
 - [x] (shadows-v2, 808177e) Shadows section in `packages/denoiser-realtime/README.md` (usage: `new ShadowDenoiser(device)`,
       `dispatch({ visibility, hitDistance, light }, guides, camera)`, options, M4 numbers); not written
       by the shadows agent because the README is being edited by the recurrent agent — found by shadows, owner `packages/denoiser-realtime`
@@ -507,8 +525,8 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       unfiltered r32float copy, `uniformSnap: 'change'` option, the three constants' rationale; §12
       item 6 numbers (6a mostly resolved, 6b at target, 6c snap now costs −0.18 dB) — found by shadows,
       owner spec-author (SPEC.md §7, §12)
-- [ ] Shadows: a real directional-light (sun) path or capture in the test bed (today only the
-      `sh.light=directional` stand-in, M4 §10.7) — found by shadows, owner `examples/realtime-denoiser` _(triage 2026-11-28: DONE, same as the sun-capture row above)_
+- [x] Shadows: a real directional-light (sun) path or capture in the test bed (today only the
+      `sh.light=directional` stand-in, M4 §10.7) — found by shadows, owner `examples/realtime-denoiser` _(triage 2026-11-28: DONE, same as the sun-capture row above)_ _(audit 2026-12-25: done, see the triage)_
 
 - [x] (spec-author, SPEC v0.2 §8 rewritten as built, §10, §12 items 1 and 6) Occlusion (M5) vs SPEC v0.1 §8, deviations for the spec author (fast test bed, 7 paths, mean pooled
       PSNR AO / SO; results/M5.md §4): (1) O-2 packing: one **r32float per signal** instead of one rgba16float
@@ -550,9 +568,9 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
 - [ ] `'off'` specular could use `spatialVarianceRadius: 1` too: +0.03 dB pooled (33.46 → 33.49) and a
       cheaper variance pass. Not changed (keeps `'off'` bit-identical); a defaults call — found by
       svgf-antilag, owner `packages/denoiser-realtime` / Dennis _(triage 2026-11-28: TUNE, specular list)_
-- [ ] Joint SVGF timings: `std1080-orbit` has 8 frames, so a warmed replay times frames where every
+- [x] Joint SVGF timings: `std1080-orbit` has 8 frames, so a warmed replay times frames where every
       pixel is younger than 4 frames (spatial-variance path); use the test-bed solo bench (orbit, 100
-      frames) or a longer capture for cost tables — found by svgf-antilag, owner results / rt-capture _(triage 2026-11-28: SPRINT, T1)_
+      frames) or a longer capture for cost tables — found by svgf-antilag, owner results / rt-capture _(triage 2026-11-28: SPRINT, T1)_ _(audit 2026-12-25: done: cost is timed under steady load since PR #84)_
 
 - [x] (remeasure, results/REMEASURE-2026-10-25.md, package at 7782074; comments dda6596) **remeasure**: the SPEC v0.2
       re-measure items below in one pass at 1080p, 7 paths, one page per comparison, pinned to HEAD of
@@ -833,12 +851,12 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       (LESSONS), `pack2x16float` to nearest. A half-ulp bias before each store (or packing by hand) is likely a free
       gain for every rgba16float history/ping-pong in the package (SVGF, recurrent, occlusion, shadows); measure per
       filter, it breaks bit-identity. — found by m7-sh, owner svgf / filter owners _(triage 2026-11-28: TUNE, diffuse list)_
-- [ ] **SVGF `antiLag` default is now `'auto'` (64a1123, Dennis q02)**: everything that relied on the implicit default runs
+- [x] **SVGF `antiLag` default is now `'auto'` (64a1123, Dennis q02)**: everything that relied on the implicit default runs
       `'auto'` now: registry `svgf`, `svgf-diffuse`, `svgf-specular`, `svgf-plain`, `svgf-plain-smooth` (so `svgf` = `svgf-auto` in
       new runs; pin `antiLag: 'off'` there if the ids should keep their meaning), and `OcclusionDenoiser({ filter: 'svgf' })`
       (its own defaults pass no `antiLag`). `svgf-sh` pins `'off'`. — found by m7-sh, owners registry / occlusion.
       _SPEC: §4.5 / §4.6 / §8.3 / §12 item 2 show the `'auto'` default and the reverted occlusion `'off'` since v0.5 (546c777); the registry part stays open._
-      _Occlusion part: settled. `'off'` was tried as the occlusion default and reverted (results/OCCLUSION-ANTILAG.md), so `OcclusionDenoiser` inherits `'auto'` on purpose._ _(triage 2026-11-28: DONE, tools/rt-capture/src/denoisers.ts pins svgf to antiLag "off")_
+      _Occlusion part: settled. `'off'` was tried as the occlusion default and reverted (results/OCCLUSION-ANTILAG.md), so `OcclusionDenoiser` inherits `'auto'` on purpose._ _(triage 2026-11-28: DONE, tools/rt-capture/src/denoisers.ts pins svgf to antiLag "off")_ _(audit 2026-12-25: done, see the triage)_
 - [x] (reviews/nrd-review-targets-review.md) **Clean review of `sources/nrd-review-targets.md`** (c94934a): all 8
       targets, the evaluation agreement and the no-action list pass; no redactions; the five public references check
       out. Implementers may read it. Non-blocking notes for the evaluator: entry 1 says to test the recurrent option
@@ -1087,9 +1105,9 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       `v1-bumpy`" contradicts the table above it, where REBLUR-SH colour at A = 0.01 scores 33.34 vs RELAX-SH SG 33.09 on
       `v1-bumpy` (RELAX-SH SG is best in the bump region, 30.98, and the "+3.3 dB over native's best" headline uses
       33.34). SPEC v0.6 §8.5.5 quotes the table. — found by spec-author, owner harness builder _(triage 2026-11-28: LATER)_
-- [ ] README (`packages/denoiser-realtime`): document the specular options `reflectionHitTest` and
+- [x] README (`packages/denoiser-realtime`): document the specular options `reflectionHitTest` and
       `reflectionReprojection` ('virtual' measured as a loss; 'dual' for glossy mirrors under camera motion), their cost
-      and the rule-9 result (results/REFLECTION-MOTION.md §6) — found by reflection-motion, owner `packages/denoiser-realtime` _(triage 2026-11-28: SPRINT, new row)_
+      and the rule-9 result (results/REFLECTION-MOTION.md §6) — found by reflection-motion, owner `packages/denoiser-realtime` _(triage 2026-11-28: SPRINT, new row)_ _(audit 2026-12-25: done: README, "Reflections that move")_
 
 - [x] (t6, a7ef4a8 + docs; [results/T6-boundaries.md](results/T6-boundaries.md)) **Review target 6: silhouettes, thin
       objects, surface boundaries.** _Boundary region added (test bed `boundary` / `boundary-young` / `boundary-temporal`,
@@ -1170,7 +1188,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       the contiguous workgroup tiles and the shared depth weight should carry over byte-identically (packed colours are already
       u32 there). Not done (the SH payload is not a shipped default). — found by svgf-cost, owner `packages/denoiser-realtime` _(triage 2026-11-28: LATER)_
 
-- [ ] (dropout-guard, 2026-10-28, v1 bd8110a: Dennis asked for a mirror fix that leaves clean input alone) **Option
+- [x] (dropout-guard, 2026-10-28, v1 bd8110a: Dennis asked for a mirror fix that leaves clean input alone) **Option
       `dropoutGuard` (recurrent, specular), default false, built.** Default WGSL byte-identical to HEAD (temporal and history-fix
       passes, 4 kind sets × variants: 495,629 bytes). Workbench (examples/three-temporal workbench, `feat/interior-lab`), Ben's
       mirror scene, still camera, flicker: his tracer 2.50 → 0.70, three's 4.16 → 1.17, roughness 0.25 0.72 → 0.47 / 1.83 → 1.48
@@ -1190,9 +1208,9 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       Still opt-in. Ablation (tune `dropoutParts`): keeping the virtual tolerances strict does not remove the two
       losses (−1.48 / −1.25 dB); they come from the detector / history fix, while the SSR gain needs the relaxed hit
       test. Stopped (rule 8). Open: Dennis to decide whether to keep it as an SSR-only opt-in; workbench motion review
-      (orbit, guard on vs off) since nothing measures SSR ghosting. _(triage 2026-11-28: REPLACED by R4)_
+      (orbit, guard on vs off) since nothing measures SSR ghosting. _(triage 2026-11-28: REPLACED by R4)_ _(audit 2026-12-25: closed: `dropoutGuard` was removed in 4ca50d8)_
 
-- [ ] (orchestrator, 2026-10-28, Dennis) **Restart reflections from the reflection bench; match FFX first.** Ben's PR #35228
+- [x] (orchestrator, 2026-10-28, Dennis) **Restart reflections from the reflection bench; match FFX first.** Ben's PR #35228
       work is paused: his scene's boil is three's stochastic SSR march (per-frame step noise + thickness gate 0.03),
       not our setup, and we tuned against it. On the bench (`reflect-bench.html`, `feat/interior-lab` 9b41e63: Ben's model,
       environment light only, SSR / traced / hybrid, FSR3), FFX beats our recurrent and SVGF on every input, e.g. model
@@ -1200,7 +1218,7 @@ _(agents add tasks here: `- [ ] <task> — found by <agent>, owner <path or "una
       **dropoutGuard paused** (opt-in, default off, tuned on Ben's scene: don't build on it). Findings, the "taint" check
       (no default changed this session) and the phased plan (0: bench into this branch + headless runner + metrics +
       timings; 1: find the gap to FFX on traced input; 2: hybrid-aware input contract; 3: beat FFX) are in
-      [results/REFLECT-BENCH.md](results/REFLECT-BENCH.md). _(triage 2026-11-28: REPLACED by R2, R1, R4)_
+      [results/REFLECT-BENCH.md](results/REFLECT-BENCH.md). _(triage 2026-11-28: REPLACED by R2, R1, R4)_ _(audit 2026-12-25: closed: replaced by track R (#42))_
 - [~] (wgsl-sgm session, 2026-11-18, branch `feat/wgsl-sgm-v2`, merged 2026-11-25) **OIDN WGSL runtime: subgroup-matrix
       kernel v2** (pathtracer P5 "coop-matrix denoiser"; not the realtime denoiser, listed here because the Windows
       machine reads this board). Done on the Mac: generic M x N x K / type kernel, several subgroups per workgroup via

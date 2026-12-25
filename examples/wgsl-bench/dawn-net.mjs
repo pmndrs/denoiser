@@ -23,17 +23,10 @@
 //
 // dawn.node: `npm i webgpu` somewhere, or DAWN_NODE=/path/to/node_modules/webgpu/index.js.
 // On Windows copy C:\Windows\System32\vulkan-1.dll next to dist/win32-x64/dawn.node.
-import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-
-// fp16 weights/inputs need Float16Array (Node 24+, or Node 22 with --js-float16array)
-if (!globalThis.Float16Array) {
-  const { spawnSync } = await import('node:child_process');
-  const r = spawnSync(process.execPath, ['--js-float16array', ...process.argv.slice(1)], { stdio: 'inherit' });
-  process.exit(r.status ?? 1);
-}
+import { openDawn } from './dawn-device.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
@@ -50,44 +43,8 @@ const profile = opt.profile === '1';
 const backend = opt.backend ?? (os.platform() === 'darwin' ? 'metal' : 'vulkan');
 const toggles = opt.toggles ?? (backend === 'vulkan' ? 'allow_unsafe_apis,vulkan_enable_f16_on_nvidia' : 'allow_unsafe_apis');
 
-// dawn.node does not keep the event loop alive while GPU promises are pending
-const keepAlive = setInterval(() => {}, 1000);
-
-const webgpu = await import(process.env.DAWN_NODE ? pathToFileURL(process.env.DAWN_NODE).href : 'webgpu');
-Object.assign(globalThis, webgpu.globals);
-const gpu = webgpu.create([
-  `backend=${backend}`,
-  `enable-dawn-features=${toggles}`,
-  'disable-dawn-features=timestamp_quantization',
-]);
-Object.defineProperty(globalThis, 'navigator', { value: { gpu }, configurable: true });
-
 // the runtime fetches `${tzaUrl}/<model>.tza`: serve plain paths from disk
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (url, init) => {
-  const u = String(url);
-  if (/^https?:/.test(u)) return realFetch(url, init);
-  const buf = await readFile(u);
-  return new Response(buf);
-};
-
-const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
-if (!adapter) throw new Error('no adapter');
-const info = adapter.info ?? {};
-const want = ['chromium-experimental-subgroup-matrix', 'shader-f16', 'subgroups', 'timestamp-query'];
-const requiredLimits = {};
-for (const k in adapter.limits) if (typeof adapter.limits[k] === 'number') requiredLimits[k] = adapter.limits[k];
-const device = await adapter.requestDevice({
-  requiredFeatures: want.filter((f) => adapter.features.has(f)),
-  requiredLimits,
-});
-device.addEventListener?.('uncapturederror', (e) => console.error('uncaptured:', e.error?.message));
-const configs = Array.from(info.subgroupMatrixConfigs ?? []).map((c) => `${c.componentType}->${c.resultComponentType} ${c.M}x${c.N}x${c.K}`);
-console.log(`dawn.node · ${backend} +${toggles} · ${info.vendor} ${info.architecture} ${info.description ?? ''}`);
-console.log(`subgroups ${info.subgroupMinSize}..${info.subgroupMaxSize} · matrix configs: ${configs.join(', ') || 'none'}`);
-console.log(`features: ${want.map((f) => `${f} ${device.features.has(f) ? 'yes' : 'no'}`).join(' · ')}`);
-// the runtime reads device.adapterInfo; dawn.node 0.6.2's has an empty subgroupMatrixConfigs, the adapter's is complete
-if (!device.adapterInfo?.subgroupMatrixConfigs?.length) Object.defineProperty(device, 'adapterInfo', { value: info, configurable: true });
+const { device, info, configs, close } = await openDawn({ backend, toggles, resolve: (u) => u });
 
 const { WgslRuntime } = await import(pathToFileURL(path.join(repo, 'packages/denoiser-wgsl/dist/index.mjs')).href);
 const F16 = globalThis.Float16Array;
@@ -179,6 +136,5 @@ for (const [w, h] of sizes) {
 }
 for (const l of live) l.session.release();
 console.log(JSON.stringify(results));
-clearInterval(keepAlive);
-device.destroy();
+close();
 process.exit(0);

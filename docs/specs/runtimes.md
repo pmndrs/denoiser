@@ -377,14 +377,11 @@ node examples/wgsl-bench/dawn-net.mjs precision=fp16 profile=1 wgsl~prec=fp32~sm
   `queue.writeBuffer` sizes a `Float16Array` view at 1 byte per element (the runtime now
   uploads through a byte view). Node 22 needs `--js-float16array` (the runner re-execs
   itself with it).
-- Not yet run on the 3060. To do there: the variants above at 1280x720 / 1920x1088,
-  fp16 (f16 -> f32 is the tensor-core path) and fp32 (no f32 config on NVIDIA, so the
-  portable kernel; f16 -> f32 would round an fp32 model to f16, opt-in
-  `subgroupMatrixType: 'f16-f32'`). Expect retuning: the 16x16 default tiling
-  (`tw 16, th 4, ns 1, ob 2`) is a guess. Check that `subgroupMinSize/MaxSize` read
-  32..32 (the runtime only uses matrices on 32-wide subgroups). Record the per-layer
-  profile and max |Δ| vs `wgsl~prec=fp32~sm=0`. This is out-of-browser: a Windows
-  Chrome user still gets the portable kernel.
+- Run on the RTX 3060 on 2026-12-25 ([results](../status/eval-2026-12-25-nvidia.md)): subgroups are 32..32 and the
+  f16 -> f32 matrix kernel is used on all 16 layers. It is 1.7 to 2.6x faster than the portable kernel, about as fast
+  as native CUDA, and closer to the fp32 result (max |Δ| 7e-4 against 2.3e-3). `enc_conv0` is the one layer where the
+  portable kernel is faster (0.35 against 1.0 ms at 720p). `subgroupMatrix: 'auto'` never uses matrices for fp16, so
+  pass `true`. A Windows Chrome user still gets the portable kernel.
 
 ### Still on the table
 
