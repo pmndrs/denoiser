@@ -1,4 +1,5 @@
 import { parseTZA3, type Oidn3Weights } from './tza';
+import { MMA_K, MMA_N, MMA_SLACK, mmaConvShader, mmaDispatch, packMmaWeights, type MmaSpec } from './mma';
 import { exactInF32, packTileWeights, packTileWeightsInt, pointConvShader, tileConvShader, tileDispatch, type TileSpec } from './tile';
 import {
     convShader,
@@ -38,6 +39,16 @@ export interface Oidn3Tuning {
     /** Tile kernel shape: output pixels per thread (x, y) and groups of four output channels per thread. */
     tilePixels: [number, number];
     tileGroups: number;
+    /**
+     * Convolutions on int8 subgroup matrices (mma.ts) where the device has
+     * `chromium-experimental-subgroup-matrix` with an i8 -> i32 16x16x32 config: rows and blocks of
+     * 16 output channels per workgroup for the 3x3 and the 1x1 convolutions. Experimental, off by default.
+     */
+    matrix: boolean;
+    matrixTile: [number, number];
+    /** 3x3: reuse each loaded source row for the three kernel rows */
+    matrixReuse: boolean;
+    matrixPoint: [number, number];
     /** the tile kernel with dot4I8Packed on packed words instead of FP32 products (experiment) */
     tileInt: boolean;
     /** threads per workgroup of the tile kernel, x and y */
@@ -179,6 +190,7 @@ export abstract class Oidn3Filter {
     private tuning: Oidn3Tuning;
     private pipelines = new Map<string, Promise<GPUComputePipeline>>();
     private convs = new Map<string, ConvWeights>();
+    private mmas = new Map<string, { weights: GPUBuffer; params: GPUBuffer; spec: MmaSpec }>();
     private tiles = new Map<string, { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null>();
     private embedWeights: GPUBuffer;
     private embedBias: GPUBuffer;
@@ -219,6 +231,10 @@ export abstract class Oidn3Filter {
         const int = (options.tuning?.kernel ?? (hasDot ? 'dot' : 'float')) === 'dot';
         this.tuning = {
             kernel: int ? 'dot' : 'float',
+            matrix: false,
+            matrixTile: [4, 2],
+            matrixReuse: false,
+            matrixPoint: [2, 4],
             tile: true,
             tilePixels: int ? [2, 2] : [4, 2],
             tileGroups: int ? 8 : 2,
@@ -329,6 +345,39 @@ export abstract class Oidn3Filter {
         return entry;
     }
 
+    /** The weights of a convolution for the matrix kernel (mma.ts), or null when its channel counts do not fit. */
+    private mmaConv(name: string, th: number, blocks: number): { weights: GPUBuffer; params: GPUBuffer; spec: MmaSpec } | null {
+        const w = this.weights.get(`${name}.weight`);
+        const scale = this.weights.get(`${name}.scale`);
+        const bias = this.weights.get(`${name}.bias`);
+        if (!w || !scale || !bias || w.dtype !== 'b') throw new Error(`OIDN 3 weights: missing ${name}`);
+        const [O, I, KH] = w.shape;
+        if (I % MMA_K || O % MMA_N) return null;
+        let ob = blocks;
+        while (ob > 1 && (O / MMA_N) % ob) ob--;
+        const key = `${name}:${th}:${ob}`;
+        if (this.mmas.has(key)) return this.mmas.get(key)!;
+        const params = new ArrayBuffer((O / 4) * 48);
+        const pf = new Float32Array(params);
+        const pk = new Int32Array(params);
+        const per = w.data.length / O;
+        for (let o = 0; o < O; o++) {
+            let sum = 0;
+            for (let i = 0; i < per; i++) sum += (w.data as Int8Array)[o * per + i];
+            const p = (o >> 2) * 12 + (o & 3);
+            pk[p] = 128 * sum;
+            pf[p + 4] = (scale.data as Float32Array)[o];
+            pf[p + 8] = (bias.data as Float32Array)[o];
+        }
+        const entry = {
+            weights: this.upload(new Uint32Array(packMmaWeights(w.data as Int8Array, O, I).buffer), GPUBufferUsage.STORAGE),
+            params: this.upload(new Uint32Array(params), GPUBufferUsage.STORAGE),
+            spec: { k: KH as 1 | 3, cin: I, cout: O, th, ob },
+        };
+        this.mmas.set(key, entry);
+        return entry;
+    }
+
     /**
      * The weights of a convolution for the FP32 kernels (tile.ts), `oc4` groups of four output
      * channels per thread, or null when its FP32 sums would not be exact.
@@ -398,7 +447,8 @@ export abstract class Oidn3Filter {
 
     /** Activation buffer with a one pixel border of zeros (0x80 bytes, see shaders.ts). */
     private tensor(name: string, w: number, h: number, c: number): Tensor {
-        const size = (w + 2) * (h + 2) * c;
+        // slack past the last row for the matrix kernel, whose loads overrun the edge tiles
+        const size = ((w + 2) * (h + 2 + MMA_SLACK.rows) + MMA_SLACK.pixels) * c;
         const limit = this.device.limits.maxStorageBufferBindingSize;
         if (size > limit)
             throw new Error(
@@ -445,6 +495,11 @@ export abstract class Oidn3Filter {
             c.weights.destroy();
             c.params.destroy();
         }
+        for (const m of this.mmas.values()) {
+            m.weights.destroy();
+            m.params.destroy();
+        }
+        this.mmas.clear();
         for (const t of this.tiles.values()) {
             t?.weights.destroy();
             t?.params.destroy();
@@ -520,6 +575,17 @@ export abstract class Oidn3Filter {
             options: { residual?: Tensor; scale?: number; pool?: boolean; out?: 'u8' | 'fe'; spat?: boolean },
         ) => {
             const tune = this.tuning;
+            if (tune.matrix && options.out !== 'fe' && device.features.has('chromium-experimental-subgroup-matrix' as GPUFeatureName)) {
+                const [th, ob] = options.spat ? tune.matrixTile : tune.matrixPoint;
+                const m = this.mmaConv(name, options.pool && th % 2 ? th + 1 : th, ob);
+                if (m) {
+                    const spec = { ...m.spec, residual: !!options.residual, pool: options.pool, reuse: tune.matrixReuse };
+                    const entries = [this.uniform([src.w, src.h, 0, 0], [options.scale ?? 0]), m.weights, m.params, src.buffer, dst];
+                    if (options.residual) entries.push(options.residual.buffer);
+                    add(name, mmaConvShader(spec), entries, mmaDispatch(spec, src.w, src.h));
+                    return spec.cout;
+                }
+            }
             const tile = options.spat && tune.tile ? this.floatConv(name, tune.tilePixels, tune.tileGroups, tune.tileThreads, tune.tileInt && tune.kernel === 'dot') : null;
             if (tile) {
                 const entries = [this.uniform([src.w, src.h, 0, 0]), tile.weights, tile.params, src.buffer, dst];

@@ -14,6 +14,10 @@ struct U { dims: vec4<u32>, f: vec4<f32> }
 @group(0) @binding(0) var<uniform> u: U;
 // four u8 in a word (bytes stored XOR 0x80, see above)
 fn unpackU8(w: u32) -> vec4<u32> { return (vec4<u32>(w ^ ${XOR}) >> vec4<u32>(0u, 8u, 16u, 24u)) & vec4<u32>(255u); }
+// a * b rounded on its own. A compiler may fuse a * b + c into one operation with one rounding
+// (Vulkan and Metal do); the reference rounds the product first, and so does this: u.f.w is 0, which
+// the compiler cannot know. Only for shaders whose uniform leaves f.w at 0 (the convolutions).
+fn prod(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> { return a * b + vec4<f32>(u.f.w); }
 fn packU8(v: vec4<u32>) -> u32 { return (v.x | (v.y << 8u) | (v.z << 16u) | (v.w << 24u)) ^ ${XOR}; }
 `;
 const DOT = 'requires packed_4x8_integer_dot_product;\n';
@@ -77,7 +81,7 @@ struct P { k: vec4<i32>, s: vec4<f32>, b: vec4<f32> }
 @group(0) @binding(3) var<storage, read> src: array<u32>;
 @group(0) @binding(4) var<storage, read_write> dst: array<u32>;
 ${s.residual ? '@group(0) @binding(5) var<storage, read> res: array<u32>;' : ''}
-fn val(a: vec4<i32>, p: u32) -> vec4<f32> { return vec4<f32>(a) * pr[p].s + pr[p].b; }
+fn val(a: vec4<i32>, p: u32) -> vec4<f32> { return prod(vec4<f32>(a), pr[p].s) + pr[p].b; }
 `;
 
     const accumulate = /* wgsl */ `
@@ -116,7 +120,7 @@ ${each(
     // rounded, saturated value of accumulator i of pixel p, as vec4<f32>
     const quant = (p: number, i: number) => {
         const r = s.residual
-            ? `val(a${p}_${i}, g * ${NV}u + ${i}u) + vec4<f32>(unpackU8(res[((py + ${px[p][1] + 1}u) * W2 + px + ${px[p][0] + 1}u) * ${COW}u + g * ${NV}u + ${i}u])) * u.f.x`
+            ? `val(a${p}_${i}, g * ${NV}u + ${i}u) + prod(vec4<f32>(unpackU8(res[((py + ${px[p][1] + 1}u) * W2 + px + ${px[p][0] + 1}u) * ${COW}u + g * ${NV}u + ${i}u])), vec4<f32>(u.f.x))`
             : `val(a${p}_${i}, g * ${NV}u + ${i}u)`;
         return `clamp(round(${r}), vec4<f32>(0.0), vec4<f32>(255.0))`;
     };

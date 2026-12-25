@@ -18,14 +18,16 @@ const opt = Object.fromEntries(rest.map((a) => a.split('=')));
 const dawn = await import(process.env.DAWN_NODE ? pathToFileURL(process.env.DAWN_NODE).href : 'webgpu');
 Object.assign(globalThis, dawn.globals);
 // toggles=a,b passes Dawn toggles (e.g. disable_robustness: a diagnostic, browsers do not allow it)
-const gpu = dawn.create([`backend=${opt.backend ?? 'd3d12'}`, ...(opt.toggles ? [`enable-dawn-features=${opt.toggles}`] : [])]);
+// matrix=1: the subgroup-matrix kernel; it needs backend=vulkan (and vulkan-1.dll next to dawn.node on Windows)
+const toggles = [opt.toggles, opt.matrix === '1' ? 'allow_unsafe_apis' : ''].filter(Boolean).join(',');
+const gpu = dawn.create([`backend=${opt.backend ?? 'd3d12'}`, ...(toggles ? [`enable-dawn-features=${toggles}`] : [])]);
 const { Oidn3SpatialDenoiser, oidn3RequiredLimits } = await import(
     pathToFileURL(path.resolve(here, '../../packages/denoiser-oidn3/dist/index.mjs')).href
 );
 
 const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
 const device = await adapter.requestDevice({
-    requiredFeatures: adapter.features.has('timestamp-query') ? ['timestamp-query'] : [],
+    requiredFeatures: ['timestamp-query', ...(opt.matrix === '1' ? ['chromium-experimental-subgroup-matrix', 'subgroups'] : [])].filter((f) => adapter.features.has(f)),
     requiredLimits: oidn3RequiredLimits(adapter),
 });
 device.addEventListener?.('uncapturederror', (e) => console.error('GPU error:', e.error.message));
@@ -61,7 +63,7 @@ const t0 = performance.now();
 const denoiser = await Oidn3SpatialDenoiser.create(device, {
     weights: weights.buffer.slice(weights.byteOffset, weights.byteOffset + weights.byteLength),
     profile: opt.profile !== '0',
-    tuning: { ...(opt.tune ? Object.fromEntries(opt.tune.split('.').map((v, i) => [['spatGroup', 'spatBlock', 'pointGroup', 'pointBlock'][i], Number(v)])) : {}), ...(opt.kernel ? { kernel: opt.kernel } : {}), ...(opt.tile ? { tile: opt.tile !== '0' } : {}), ...(opt.tileThreads ? { tileThreads: opt.tileThreads.split('.').map(Number) } : {}), ...(opt.tileInt ? { tileInt: opt.tileInt === '1' } : {}), ...(opt.pointInt ? { pointInt: opt.pointInt === '1' } : {}), ...(opt.feBlock ? { feBlock: Number(opt.feBlock) } : {}), ...(opt.feShape ? { feShape: opt.feShape.split('.').map(Number) } : {}), ...(opt.point ? { point: opt.point } : {}), ...(opt.pointPool ? { pointPoolGroups: Number(opt.pointPool) } : {}), ...(opt.pointMin ? { pointMinPixels: Number(opt.pointMin) } : {}), ...(opt.pointShape ? { pointPixels: opt.pointShape.split('.').slice(0, 2).map(Number), pointGroups: Number(opt.pointShape.split('.')[2]) } : {}), ...(opt.tileShape ? { tilePixels: opt.tileShape.split('.').slice(0, 2).map(Number), tileGroups: Number(opt.tileShape.split('.')[2]) } : {}) },
+    tuning: { ...(opt.tune ? Object.fromEntries(opt.tune.split('.').map((v, i) => [['spatGroup', 'spatBlock', 'pointGroup', 'pointBlock'][i], Number(v)])) : {}), ...(opt.kernel ? { kernel: opt.kernel } : {}), ...(opt.tile ? { tile: opt.tile !== '0' } : {}), ...(opt.tileThreads ? { tileThreads: opt.tileThreads.split('.').map(Number) } : {}), ...(opt.tileInt ? { tileInt: opt.tileInt === '1' } : {}), ...(opt.pointInt ? { pointInt: opt.pointInt === '1' } : {}), ...(opt.feBlock ? { feBlock: Number(opt.feBlock) } : {}), ...(opt.feShape ? { feShape: opt.feShape.split('.').map(Number) } : {}), ...(opt.matrix ? { matrix: opt.matrix === '1' } : {}), ...(opt.matrixReuse ? { matrixReuse: opt.matrixReuse === '1' } : {}), ...(opt.matrixTile ? { matrixTile: opt.matrixTile.split('.').map(Number) } : {}), ...(opt.matrixPoint ? { matrixPoint: opt.matrixPoint.split('.').map(Number) } : {}), ...(opt.point ? { point: opt.point } : {}), ...(opt.pointPool ? { pointPoolGroups: Number(opt.pointPool) } : {}), ...(opt.pointMin ? { pointMinPixels: Number(opt.pointMin) } : {}), ...(opt.pointShape ? { pointPixels: opt.pointShape.split('.').slice(0, 2).map(Number), pointGroups: Number(opt.pointShape.split('.')[2]) } : {}), ...(opt.tileShape ? { tilePixels: opt.tileShape.split('.').slice(0, 2).map(Number), tileGroups: Number(opt.tileShape.split('.')[2]) } : {}) },
 });
 await denoiser.setSize(W, H);
 console.log(`${W}x${H}: load + compile ${(performance.now() - t0).toFixed(0)} ms`);

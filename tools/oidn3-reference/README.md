@@ -50,3 +50,9 @@ identical. Later frames cannot be compared that strictly: each one starts from t
 output, so rounding differences carry over.
 
 The reference has not been compared with native OIDN 3 output. That needs an Intel Arc GPU.
+
+## Subgroup matrices
+
+`matrix=1 backend=vulkan` on `verify.mjs` and `verify-temporal.mjs` runs the int8 subgroup-matrix
+kernel (dawn.node on Vulkan; on Windows copy `C:\Windows\System32\vulkan-1.dll` next to
+`webgpu/dist/win32-x64/dawn.node`). `mma-i8.mjs` measures the matrix units' peak rate.

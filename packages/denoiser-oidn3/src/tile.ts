@@ -78,7 +78,7 @@ export function tileConvShader(s: TileSpec, int = false): string {
         for (const [py, px] of pixels) {
             store.push(
                 `  { let y = oy + ${py}u; let x = ox + ${col(px)}u; if (y < H && x < W) {`,
-                `    dst[((y + 1u) * W2 + x + 1u) * ${COW}u + og * ${oc4}u + ${o}u] = packU8(vec4<u32>(clamp(round(${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)} * q.s + q.b), vec4<f32>(0.0), vec4<f32>(255.0)))); } }`,
+                `    dst[((y + 1u) * W2 + x + 1u) * ${COW}u + og * ${oc4}u + ${o}u] = packU8(vec4<u32>(clamp(round(prod(${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)}, q.s) + q.b), vec4<f32>(0.0), vec4<f32>(255.0)))); } }`,
             );
         }
         store.push('}');
@@ -196,9 +196,9 @@ export function pointConvShader(s: PointSpec, int = false): string {
     }
     // rounded, saturated value of a pixel's accumulator
     const quant = (py: number, px: number, o: number) => {
-        const v = `${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)} * q.s + q.b`;
+        const v = `prod(${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)}, q.s) + q.b`;
         const r = s.residual
-            ? `${v} + vec4<f32>(unpackU8(res[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${COW}u + og * ${oc4}u + ${o}u])) * u.f.x`
+            ? `${v} + prod(vec4<f32>(unpackU8(res[((oy + ${py + 1}u) * W2 + ox + ${col(px) + 1}u) * ${COW}u + og * ${oc4}u + ${o}u])), vec4<f32>(u.f.x))`
             : v;
         return `clamp(round(${r}), vec4<f32>(0.0), vec4<f32>(255.0))`;
     };
@@ -208,7 +208,7 @@ export function pointConvShader(s: PointSpec, int = false): string {
         // feature of the four sub-pixels, a stored word four features of one sub-pixel
         if (oc4 % 4 || s.residual || s.pool) throw new Error('pointConvShader: bad feature head');
         const real = (py: number, px: number, o: number) =>
-            `${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)} * pr[og * ${oc4}u + ${o}u].s + pr[og * ${oc4}u + ${o}u].b`;
+            `prod(${int ? `vec4<f32>(${acc(py, px, o)})` : acc(py, px, o)}, pr[og * ${oc4}u + ${o}u].s) + pr[og * ${oc4}u + ${o}u].b`;
         for (const [py, px] of pixels) {
             store.push(`{ let y = oy + ${py}u; let x = ox + ${col(px)}u; if (y < H && x < W) {`);
             for (let q = 0; q < oc4 / 4; q++) {

@@ -93,6 +93,8 @@ base. Usage is in its [README](../../packages/denoiser-oidn3/README.md).
     checked on each layer's weights when they load (all layers of both models pass, the worst at
     56% of the limit). On the RTX 3060 the integer flavour is 2 to 3 times as fast.
   - The feature heads use `point` too, writing E3M4 features instead of activations.
+  - `matrix` (mma.ts), off by default: int8 subgroup matrices where the device has them. See
+    "What is left".
 - Autoexposure runs on the GPU, so `denoise()` never reads anything back.
 - The temporal filter adds one pass (disocclusion) and swaps two (embed, pyramid level 0): 48
   dispatches. Its history is three textures at output size and one depth texture at input size.
@@ -255,20 +257,33 @@ In short:
   tensor is never stored. FP16 sums (2x on Apple GPUs for OIDN 2) are not exact here. The
   shapes are tuned on one NVIDIA GPU only; whether the integer dot product is as fast on Apple,
   AMD, Intel and mobile GPUs is unknown.
-- **Subgroup matrices (int8).** On Vulkan the RTX 3060 lists `i8 -> i32` matrix configs
-  (16x16x32 and 16x8x32) behind `chromium-experimental-subgroup-matrix`. That is the model's own
-  arithmetic, so a matrix kernel would stay exact. `tools/oidn3-reference/mma-i8.mjs` measures
-  the units' peak with operands in registers: 43.7 TMAC/s for int8, 10.9 for f16 -> f32, 7.6
-  for `dot4I8Packed`. A real kernel reaches a fraction of the peak, but the gap is 5 to 10x on
-  the convolutions. Limits: Chrome on Windows runs on D3D12, which has no subgroup matrices
-  with any flag, so this reaches dawn.node and Vulkan browsers (Linux, with the flag) only;
-  Apple listed f32 and f16 configs only when we last looked. Not built yet; `mma.ts` in the
-  OIDN 2 WGSL runtime is the template.
-- **Rounding on Vulkan.** The integer tensors are bit-identical to the reference on D3D12. On
-  Vulkan (same GPU) a few values land one to three codes off, with both kernel flavours, so it
-  is the float requantization (`round(a * scale + bias)`), most likely contracted to a fused
-  multiply-add. The output is as close to the reference (69.2 dB against 68.2). Metal may do
-  the same; check when the port is run on a Mac.
+- **Subgroup matrices (int8), experimental: `tuning.matrix`.** On Vulkan the RTX 3060 lists
+  `i8 -> i32` matrix configs (16x16x32) behind `chromium-experimental-subgroup-matrix`: the
+  model's own arithmetic on the GPU's matrix units. `mma.ts` runs the 3x3 and 1x1 convolutions
+  on them as 16 pixels x 32 input channels times 32 input channels x 16 output channels. int8
+  matrices load from packed bytes, which is how the activations are stored, so the pixels load
+  straight from the tensor with no staging. Bit-identical to the reference.
+
+  | spatial, GPU time in dawn.node, RTX 3060 | D3D12, integer | Vulkan, integer | Vulkan, matrix |
+  |---|---:|---:|---:|
+  | 512x512 | 15 ms | 12.5 ms | 9 ms |
+  | 1280x720 | 47 ms | 44 ms | 27.5 ms |
+  | 1920x1080 | 82 ms | 80 ms | 49 to 54 ms |
+
+  At 1080p the 3x3 convolutions go from 38 to 16 ms and the 1x1 from 18 to 9. The units peak
+  at 43.7 trillion multiply-adds per second with operands in registers
+  (`tools/oidn3-reference/mma-i8.mjs`; `dot4I8Packed` peaks at 7.6), and the 3x3 kernel reaches
+  about 12: tile shape makes little difference past 4 rows x 32 channels, and reusing loaded
+  rows across kernel rows did not help. The 1x1 layers are limited by the epilogue (results go
+  through workgroup memory to be scaled and packed). The feature heads and the embedding (15 ms
+  together) are not on the matrix path and are now a third of the frame.
+  Limits: Chrome on Windows runs on D3D12, which has no subgroup matrices with any flag, so
+  this reaches dawn.node and Vulkan browsers with the flag only. Apple listed f32 and f16
+  configs only when we last looked; an FP32 matrix kernel would be exact there too (sums below
+  2^24) but is not written.
+- **Rounding.** `round(a * scale + bias)` is fused into one operation on Vulkan, which moved a
+  few values by one to three codes. The kernels now round the product on its own (`prod` in
+  shaders.ts), and D3D12 and Vulkan are both bit-identical to the reference. Metal is unchecked.
 - **Memory.** No tiling, about 500 MB at 1080p. Upstream's alpha does not tile either.
 - **Hosting the weights.** They are vendored in `packages/denoiser-oidn3/tzas`. Putting them on
   `pmndrs/denoiser-weights` is a decision for Dennis.
