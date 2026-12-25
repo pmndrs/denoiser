@@ -246,7 +246,9 @@ const same = await Denoiser.create({
 
 Per model it chooses WebNN (fp16, base/large models, when `navigator.ml` can
 create a context) or the hand-written WGSL runtime (everything else, including
-all fp32). Both run on one GPUDevice — pass a three.js renderer's device as
+all fp32). On NVIDIA GPUs it always chooses WGSL, because WebNN was slower on
+every model we timed there (an RTX 3060 on Windows); pass `webnn: 'gpu'` to use
+WebNN anyway. Before 2.4.0 it chose WebNN there too. Both run on one GPUDevice — pass a three.js renderer's device as
 `device` to share it — so `denoiser.device` stays the same when the model
 changes. `runtime.lastChoice` reports what served the last load. Set
 `webnn: false` when first-call latency matters more than steady-state speed:
