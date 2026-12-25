@@ -1,5 +1,5 @@
 import { parseTZA3, type Oidn3Weights } from './tza';
-import { MMA_K, MMA_N, MMA_SLACK, mmaConvShader, mmaDispatch, packMmaWeights, type MmaSpec } from './mma';
+import { MMA_I8, MMA_SLACK, mmaConvShader, mmaDispatch, mmaWorkgroupBytes, packMmaWeights, type MmaConfig, type MmaSpec } from './mma';
 import { exactInF32, packTileWeights, packTileWeightsInt, pointConvShader, tileConvShader, tileDispatch, type TileSpec } from './tile';
 import {
     convShader,
@@ -40,14 +40,15 @@ export interface Oidn3Tuning {
     tilePixels: [number, number];
     tileGroups: number;
     /**
-     * Convolutions on int8 subgroup matrices (mma.ts) where the device has
-     * `chromium-experimental-subgroup-matrix` with an i8 -> i32 16x16x32 config: rows and blocks of
-     * 16 output channels per workgroup for the 3x3 and the 1x1 convolutions. Experimental, off by default.
+     * Convolutions on subgroup matrices (mma.ts) where the device has
+     * `chromium-experimental-subgroup-matrix`. Experimental, off by default.
+     * `matrixConfig`: the matrix configuration; by default the device's i8 -> i32 one (NVIDIA
+     * through Vulkan), else its f32 one (Apple). The others: rows and blocks of N output channels
+     * per workgroup for the 3x3 convolutions, the 1x1 convolutions and the feature heads.
      */
     matrix: boolean;
+    matrixConfig?: MmaConfig;
     matrixTile: [number, number];
-    /** 3x3: reuse each loaded source row for the three kernel rows */
-    matrixReuse: boolean;
     matrixPoint: [number, number];
     matrixHead: [number, number];
     /** the tile kernel with dot4I8Packed on packed words instead of FP32 products (experiment) */
@@ -234,7 +235,6 @@ export abstract class Oidn3Filter {
             kernel: int ? 'dot' : 'float',
             matrix: false,
             matrixTile: [4, 2],
-            matrixReuse: false,
             matrixPoint: [2, 4],
             matrixHead: [2, 8],
             tile: true,
@@ -347,18 +347,42 @@ export abstract class Oidn3Filter {
         return entry;
     }
 
-    /** The weights of a convolution for the matrix kernel (mma.ts), or null when its channel counts do not fit. */
-    private mmaConv(name: string, th: number, blocks: number, pad = false): { weights: GPUBuffer; params: GPUBuffer; spec: MmaSpec } | null {
+    /** The device's matrix configuration the matrix kernel can use, if any. */
+    private mmaConfig(): MmaConfig | null {
+        if (!this.device.features.has('chromium-experimental-subgroup-matrix' as GPUFeatureName)) return null;
+        if (this.tuning.matrixConfig) return this.tuning.matrixConfig;
+        type Info = { subgroupMatrixConfigs?: ArrayLike<{ M: number; N: number; K: number; componentType: string; resultComponentType: string }> };
+        const list = Array.from((this.device as unknown as { adapterInfo?: Info }).adapterInfo?.subgroupMatrixConfigs ?? []);
+        const find = (t: string, r: string) => list.filter((c) => c.componentType === t && c.resultComponentType === r && c.N % 4 === 0 && c.K % 4 === 0 && c.M % 2 === 0);
+        const i8 = find('i8', 'i32').sort((a, b) => b.M * b.N - a.M * a.N)[0];
+        if (i8) return { M: i8.M, N: i8.N, K: i8.K, T: 'i8' };
+        const f32 = find('f32', 'f32')[0];
+        if (f32) return { M: f32.M, N: f32.N, K: f32.K, T: 'f32' };
+        // dawn.node 0.6.2 leaves the device's list empty
+        return list.length ? null : MMA_I8;
+    }
+
+    /**
+     * The weights of a convolution for the matrix kernel (mma.ts), or null when it does not fit:
+     * channel counts, or FP32 sums that would not be exact.
+     */
+    private mmaConv(name: string, config: MmaConfig, th: number, blocks: number, pad = false): { weights: GPUBuffer; params: GPUBuffer; spec: MmaSpec } | null {
         const w = this.weights.get(`${name}.weight`);
         const scale = this.weights.get(`${name}.scale`);
         const bias = this.weights.get(`${name}.bias`);
         if (!w || !scale || !bias || w.dtype !== 'b') throw new Error(`OIDN 3 weights: missing ${name}`);
         const [O, I, KH] = w.shape;
+        const { N, K } = config;
         // feature heads: output channels padded to whole words of four features (16 channels)
-        const cout = pad ? Math.ceil(O / MMA_N) * MMA_N : O;
-        if (I % MMA_K || cout % MMA_N) return null;
-        let ob = blocks;
-        while (ob > 1 && (cout / MMA_N) % ob) ob--;
+        const cout = pad ? Math.ceil(O / 16) * 16 : O;
+        if (I % K || cout % N) return null;
+        // blocks per workgroup: a divisor of the layer's (in whole feature words for the heads), within the workgroup memory limit
+        const unit = pad ? 16 / Math.min(N, 16) : 1;
+        const fits = (ob: number) =>
+            (cout / N) % ob === 0 && ob % unit === 0 && mmaWorkgroupBytes({ config, k: KH as 1 | 3, th, ob }) <= this.device.limits.maxComputeWorkgroupStorageSize;
+        let ob = Math.max(blocks, unit);
+        while (ob > unit && !fits(ob)) ob--;
+        if (!fits(ob)) return null;
         const key = `${name}:${th}:${ob}`;
         if (this.mmas.has(key)) return this.mmas.get(key)!;
         const params = new ArrayBuffer((cout / 4) * 48);
@@ -367,16 +391,23 @@ export abstract class Oidn3Filter {
         const per = w.data.length / O;
         for (let o = 0; o < O; o++) {
             let sum = 0;
-            for (let i = 0; i < per; i++) sum += (w.data as Int8Array)[o * per + i];
+            let abs = 0;
+            for (let i = 0; i < per; i++) {
+                const v = (w.data as Int8Array)[o * per + i];
+                sum += v;
+                abs += Math.abs(v);
+            }
+            // float matrices: every partial sum of s8 x s8 products must be exact in FP32
+            if (config.T !== 'i8' && 128 * abs >= 2 ** 24) return null;
             const p = (o >> 2) * 12 + (o & 3);
             pk[p] = 128 * sum;
             pf[p + 4] = (scale.data as Float32Array)[o];
             pf[p + 8] = (bias.data as Float32Array)[o];
         }
         const entry = {
-            weights: this.upload(new Uint32Array(packMmaWeights(w.data as Int8Array, O, I, cout).buffer), GPUBufferUsage.STORAGE),
+            weights: this.upload(packMmaWeights(w.data as Int8Array, O, I, cout, config), GPUBufferUsage.STORAGE),
             params: this.upload(new Uint32Array(params), GPUBufferUsage.STORAGE),
-            spec: { k: KH as 1 | 3, cin: I, cout, th, ob },
+            spec: { config, k: KH as 1 | 3, cin: I, cout, th, ob },
         };
         this.mmas.set(key, entry);
         return entry;
@@ -579,12 +610,13 @@ export abstract class Oidn3Filter {
             options: { residual?: Tensor; scale?: number; pool?: boolean; out?: 'u8' | 'fe'; spat?: boolean },
         ) => {
             const tune = this.tuning;
-            if (tune.matrix && device.features.has('chromium-experimental-subgroup-matrix' as GPUFeatureName)) {
+            const matrix = tune.matrix ? this.mmaConfig() : null;
+            if (matrix) {
                 const fe = options.out === 'fe';
                 const [th, ob] = fe ? tune.matrixHead : options.spat ? tune.matrixTile : tune.matrixPoint;
-                const m = this.mmaConv(name, options.pool && th % 2 ? th + 1 : th, ob, fe);
+                const m = this.mmaConv(name, matrix, options.pool && th % 2 ? th + 1 : th, ob, fe);
                 if (m) {
-                    const spec = { ...m.spec, residual: !!options.residual, pool: options.pool, reuse: tune.matrixReuse, fe };
+                    const spec = { ...m.spec, residual: !!options.residual, pool: options.pool, fe };
                     const entries = [this.uniform([src.w, src.h, 0, 0], [options.scale ?? 0]), m.weights, m.params, src.buffer, dst];
                     if (options.residual) entries.push(options.residual.buffer);
                     add(name, mmaConvShader(spec), entries, mmaDispatch(spec, src.w, src.h));

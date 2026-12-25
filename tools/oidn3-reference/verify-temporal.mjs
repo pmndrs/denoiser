@@ -19,14 +19,14 @@ const opt = Object.fromEntries(rest.map((a) => a.split('=')));
 const dawn = await import(process.env.DAWN_NODE ? pathToFileURL(process.env.DAWN_NODE).href : 'webgpu');
 Object.assign(globalThis, dawn.globals);
 // matrix=1: the subgroup-matrix kernel; it needs backend=vulkan
-const gpu = dawn.create([`backend=${opt.backend ?? 'd3d12'}`, ...(opt.matrix === '1' ? ['enable-dawn-features=allow_unsafe_apis'] : [])]);
+const gpu = dawn.create([`backend=${opt.backend ?? 'd3d12'}`, ...(opt.matrix === '1' ? ['enable-dawn-features=allow_unsafe_apis,vulkan_enable_f16_on_nvidia'] : [])]);
 const { Oidn3TemporalDenoiser, oidn3RequiredLimits } = await import(
     pathToFileURL(path.resolve(here, '../../packages/denoiser-oidn3/dist/index.mjs')).href
 );
 
 const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
 const device = await adapter.requestDevice({
-    requiredFeatures: ['timestamp-query', ...(opt.matrix === '1' ? ['chromium-experimental-subgroup-matrix', 'subgroups'] : [])].filter((f) => adapter.features.has(f)),
+    requiredFeatures: ['timestamp-query', ...(opt.matrix === '1' ? ['chromium-experimental-subgroup-matrix', 'subgroups', 'shader-f16'] : [])].filter((f) => adapter.features.has(f)),
     requiredLimits: oidn3RequiredLimits(adapter),
 });
 device.addEventListener?.('uncapturederror', (e) => console.error('GPU error:', e.error.message));
@@ -63,7 +63,7 @@ const t0 = performance.now();
 const denoiser = await Oidn3TemporalDenoiser.create(device, {
     weights: weights.buffer.slice(weights.byteOffset, weights.byteOffset + weights.byteLength),
     profile: opt.profile !== '0',
-    tuning: { ...(opt.kernel ? { kernel: opt.kernel } : {}), ...(opt.matrix ? { matrix: opt.matrix === '1' } : {}) },
+    tuning: { ...(opt.kernel ? { kernel: opt.kernel } : {}), ...(opt.matrix ? { matrix: opt.matrix === '1' } : {}), ...(opt.matrixConfig ? { matrixConfig: (([T, M, N, K]) => ({ T, M: +M, N: +N, K: +K }))(opt.matrixConfig.split('.')) } : {}) },
 });
 await denoiser.setSize(W, H, OW, OH);
 console.log(`${W}x${H} -> ${OW}x${OH}, ${frames.length} frames: load + compile ${(performance.now() - t0).toFixed(0)} ms`);
