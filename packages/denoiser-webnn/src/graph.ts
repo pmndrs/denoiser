@@ -77,7 +77,7 @@ export async function buildOidnGraph(ctx: MLContext, weights: TensorMap, opts: O
       inputLayout: nhwc ? 'nhwc' : 'nchw',
       filterLayout: nhwc ? 'ohwi' : 'oihw',
     });
-    if (op.relu) y = b.clamp(y, { minValue: 0, maxValue: 6 });
+    if (op.relu) y = b.relu(y);
     if (op.pool) y = b.maxPool2d(y, { windowDimensions: [2, 2], strides: [2, 2], layout: nhwc ? 'nhwc' : 'nchw' });
     if (op.dst >= 0) tensors[op.dst] = y;
     else out = y;

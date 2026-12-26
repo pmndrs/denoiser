@@ -1,7 +1,7 @@
 // The OIDN U-Net as a list of fused conv ops — 1:1 with the graph
 // tools/onnx-convert/convert.py builds (standard + UNetLarge topologies), but
 // with the glue ops folded away:
-//   conv 3x3 pad1 + bias + relu6       -> one op (epilogue)
+//   conv 3x3 pad1 + bias + relu        -> one op (epilogue)
 //   conv -> maxpool 2x2/2              -> the conv writes the pooled tensor only
 //                                         (every pooled conv's full-res output
 //                                         feeds nothing but its pool)
@@ -27,7 +27,7 @@ export interface ConvOp {
   src2?: Source;
   c2: number; // real channels read from src2 (0 if none)
   pool: boolean; // writes the 2x2/2 max-pooled result (level + 1)
-  relu: boolean; // relu6 = clamp(0, 6)
+  relu: boolean; // plain ReLU, as in OIDN (no upper cap)
   /** Packed tensor id written, or -1 for the binding's NCHW output. */
   dst: number;
 }

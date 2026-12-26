@@ -2,7 +2,7 @@
 
 The OIDN U-Net in hand-written WGSL, as a `NetworkRuntime` for
 [`@pmndrs/denoiser-core`](../denoiser-core): 16 (standard) / 19 (large) fused
-conv dispatches in one command encoder per run — bias + relu6 + max pool fused
+conv dispatches in one command encoder per run — bias + relu + max pool fused
 into the convs, decoder convs reading the upsampled tensor and the skip directly,
 persistent per-geometry buffers. fp32 / fp16 (f16 math, f32 accumulation),
 standard + large models, 3/6/9 input channels, batched tiles. No runtime
