@@ -234,6 +234,13 @@ fn pu1(y: f32) -> f32 {
 }
 `;
 
+/** WGSL for 4x4 weights stored as half floats: exact for integers up to 2048, half the reads. */
+export const HALF = /* wgsl */ `
+struct Half4x4 { a: vec4<u32>, b: vec4<u32> }
+fn unpackHalf(v: vec2<u32>) -> vec4<f32> { return vec4<f32>(unpack2x16float(v.x), unpack2x16float(v.y)); }
+fn half4x4(m: Half4x4) -> mat4x4<f32> { return mat4x4<f32>(unpackHalf(m.a.xy), unpackHalf(m.a.zw), unpackHalf(m.b.xy), unpackHalf(m.b.zw)); }
+`;
+
 /** Input vec4s of the embedding: 9 channels (spatial) or 26 (temporal). */
 export const embedInputs = (temporal: boolean) => (temporal ? 7 : 3);
 
@@ -250,12 +257,19 @@ export const embedInputs = (temporal: boolean) => (temporal ? 7 : 3);
  * the fractional source position, the disocclusion mask and depth slope, the motion speed, and the
  * previous output and hidden state warped by the dilated motion (4x4 Catmull-Rom, clamped to the
  * range of the inner 2x2 taps), which are also stored for the pyramid pass.
+ *
+ * `metal`, for Apple GPUs: hides the bound of the loop over the four pixels from the compiler (u.f.w
+ * is 0), which unrolls it in the short spatial shader and then takes 15 times as long; and keeps the
+ * bias out of the fused multiply-adds, as in the reference.
+ * `half`: `wa` holds half floats (the weights are FP16, so nothing is lost).
  */
-export function embedShader(temporal: boolean): string {
+export function embedShader(temporal: boolean, metal = false, half = false): string {
     const h16 = [...Array(16).keys()];
     const o8 = [...Array(8).keys()];
     const N = embedInputs(temporal);
     const xs = [...Array(N).keys()];
+    const sum = (v: string) => (metal ? `pin(${v})` : v);
+    const wa = (i: number) => (half ? `half4x4(wa[${i}])` : `wa[${i}]`);
     const spatialCode = /* wgsl */ `
       let c = clamp(nz(textureLoad(colorTex, p, 0) * exposure[0]).rgb, vec3<f32>(0.0), vec3<f32>(3.4028234e38));
       let a = clamp(nz(textureLoad(albedoTex, p, 0)).rgb, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -342,9 +356,10 @@ fn catmullRom(t: f32) -> vec4<f32> {
         NAN_TO_ZERO +
         (temporal ? FRAME : '') +
         PU +
+        (half ? HALF : '') +
         /* wgsl */ `
 @group(0) @binding(1) var<storage, read> exposure: array<f32>;
-@group(0) @binding(2) var<storage, read> wa: array<mat4x4<f32>>;
+@group(0) @binding(2) var<storage, read> wa: array<${half ? 'Half4x4' : 'mat4x4<f32>'}>;
 @group(0) @binding(3) var colorTex: texture_2d<f32>;
 @group(0) @binding(4) var albedoTex: texture_2d<f32>;
 @group(0) @binding(5) var normalTex: texture_2d<f32>;
@@ -357,17 +372,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let W = u.dims.x; let H = u.dims.y;
   if (gid.x >= W || gid.y >= H) { return; }
 ${o8.map((v) => `  var o${v} = vec4<u32>(0u);`).join('\n')}
-  for (var sub = 0u; sub < 4u; sub++) {
+  for (var sub = 0u; sub < 4u${metal ? ' + bitcast<u32>(u.f.w)' : ''}; sub++) {
     let p = vec2<u32>(2u * gid.x + (sub & 1u), 2u * gid.y + (sub >> 1u));
 ${xs.map((i) => `    var x${i} = vec4<f32>(0.0);`).join('\n')}
     if (p.x < u.dims.z && p.y < u.dims.w) {${temporal ? temporalCode : spatialCode}
     }
-${h16.map((k) => `    let h${k} = quantizeToF16(max(${xs.map((i) => `wa[${N * k + i}] * x${i}`).join(' + ')} + wb[${k}], vec4<f32>(0.0)));`).join('\n')}
+${h16.map((k) => `    let h${k} = quantizeToF16(max(${sum(xs.map((i) => `${wa(N * k + i)} * x${i}`).join(' + '))} + wb[${k}], vec4<f32>(0.0)));`).join('\n')}
     // channel 4c + 2i + j of the unshuffled tensor: byte (2i + j) of word c
 ${o8
     .map(
         (v) =>
-            `    o${v} |= vec4<u32>(clamp(round(${h16.map((k) => `wa[${16 * N + 16 * v + k}] * h${k}`).join(' + ')} + wb[${16 + v}]), vec4<f32>(0.0), vec4<f32>(255.0))) << vec4<u32>(8u * sub);`,
+            `    o${v} |= vec4<u32>(clamp(round(${sum(h16.map((k) => `${wa(16 * N + 16 * v + k)} * h${k}`).join(' + '))} + wb[${16 + v}]), vec4<f32>(0.0), vec4<f32>(255.0))) << vec4<u32>(8u * sub);`,
     )
     .join('\n')}
   }

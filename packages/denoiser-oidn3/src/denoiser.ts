@@ -1,6 +1,7 @@
 import { parseTZA3, type Oidn3Weights } from './tza';
+import { packWinogradWeights, winogradDispatch, winogradShader, winogradSplits, type WinogradSpec } from './winograd';
 import { MMA_I8, MMA_SLACK, mmaConvShader, mmaDispatch, mmaWorkgroupBytes, packMmaWeights, type MmaConfig, type MmaSpec } from './mma';
-import { exactInF32, packTileWeights, packTileWeightsInt, pointConvShader, tileConvShader, tileDispatch, type TileSpec } from './tile';
+import { exactInF32, toHalf, packTileWeights, packTileWeightsInt, pointConvShader, tileConvShader, tileDispatch, type TileSpec } from './tile';
 import {
     convShader,
     upAddShader,
@@ -53,6 +54,13 @@ export interface Oidn3Tuning {
     matrixHead: [number, number];
     /** the tile kernel with dot4I8Packed on packed words instead of FP32 products (experiment) */
     tileInt: boolean;
+    /**
+     * The 3x3 convolutions as exact Winograd F(2x2, 3x3) products in FP32 (winograd.ts): tiles x, y and
+     * tiles per thread, thread groups along the output channels, output groups per thread, input words at a time. null: off.
+     */
+    winograd: [number, number, number, number, number, number] | null;
+    /** store the weights of the embedding and the FP32 1x1 kernels as half floats (exact: they are FP16 and s8) */
+    halfWeights: boolean;
     /** threads per workgroup of the tile kernel, x and y */
     tileThreads: [number, number];
     /**
@@ -190,9 +198,11 @@ export abstract class Oidn3Filter {
     private textures = new Map<string, GPUTexture>();
     private profile: boolean;
     private tuning: Oidn3Tuning;
+    private apple: boolean;
     private pipelines = new Map<string, Promise<GPUComputePipeline>>();
     private convs = new Map<string, ConvWeights>();
     private mmas = new Map<string, { weights: GPUBuffer; params: GPUBuffer; spec: MmaSpec }>();
+    private winos = new Map<string, { weights: GPUBuffer; params: GPUBuffer; spec: WinogradSpec } | null>();
     private tiles = new Map<string, { weights: GPUBuffer; params: GPUBuffer; spec: TileSpec } | null>();
     private embedWeights: GPUBuffer;
     private embedBias: GPUBuffer;
@@ -233,6 +243,7 @@ export abstract class Oidn3Filter {
         // Apple GPUs are the exception: there the FP32 kernels are more than twice as fast as the
         // integer ones, with their own best shapes (M5 Pro, Metal).
         const apple = device.adapterInfo?.vendor === 'apple';
+        this.apple = apple;
         const int = (options.tuning?.kernel ?? (hasDot && !apple ? 'dot' : 'float')) === 'dot';
         this.tuning = {
             kernel: int ? 'dot' : 'float',
@@ -244,6 +255,8 @@ export abstract class Oidn3Filter {
             tilePixels: int || apple ? [2, 2] : [4, 2],
             tileGroups: int ? 8 : 2,
             tileInt: int,
+            winograd: apple ? [4, 4, 8, 4, 2, 2] : null,
+            halfWeights: apple,
             tileThreads: [8, 8],
             point: 'direct',
             pointInt: int,
@@ -277,7 +290,7 @@ export abstract class Oidn3Filter {
         const bias = new Float32Array(96);
         bias.set(t('embed.conv_a.bias'), 0);
         bias.set(t('embed.conv_b.bias'), 64);
-        this.embedWeights = this.upload(mats, GPUBufferUsage.STORAGE);
+        this.embedWeights = this.upload(this.tuning.halfWeights ? toHalf(mats) : mats, GPUBufferUsage.STORAGE);
         this.embedBias = this.upload(bias, GPUBufferUsage.STORAGE);
         this.exposure = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
         if (temporal) this.frame = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -452,13 +465,47 @@ export abstract class Oidn3Filter {
                 pf[p + 4] = (scale.data as Float32Array)[o];
                 pf[p + 8] = (bias.data as Float32Array)[o];
             }
+            const packed = (int ? packTileWeightsInt : packTileWeights)(w.data as Int8Array, O, I, cout);
+            const half = this.tuning.halfWeights && !int && per === I;
             entry = {
-                weights: this.upload((int ? packTileWeightsInt : packTileWeights)(w.data as Int8Array, O, I, cout), GPUBufferUsage.STORAGE),
+                weights: this.upload(half ? toHalf(packed as Float32Array) : packed, GPUBufferUsage.STORAGE),
                 params: this.upload(new Uint32Array(params), GPUBufferUsage.STORAGE),
                 spec: { cin: I, cout, pw, ph, oc4, wgx: threads[0], wgy: threads[1] },
             };
         }
         this.tiles.set(key, entry);
+        return entry;
+    }
+
+    /** The weights of a 3x3 convolution for the Winograd kernel, or null when it does not fit. */
+    private winogradConv(name: string, shape: [number, number, number, number, number, number]): { weights: GPUBuffer; params: GPUBuffer; spec: WinogradSpec } | null {
+        const w = this.weights.get(`${name}.weight`);
+        const scale = this.weights.get(`${name}.scale`);
+        const bias = this.weights.get(`${name}.bias`);
+        if (!w || !scale || !bias || w.dtype !== 'b') throw new Error(`OIDN 3 weights: missing ${name}`);
+        const key = `${name}:${shape}`;
+        const known = this.winos.get(key);
+        if (known !== undefined) return known;
+        const [O, I, K] = w.shape;
+        const data = w.data as Int8Array;
+        const [tx, ty, tt, og, oc4, kb] = shape;
+        const splits = K === 3 && O % (4 * og * oc4) === 0 && I % 4 === 0 ? winogradSplits(data, O, I) : 0;
+        if (!splits) {
+            this.winos.set(key, null);
+            return null;
+        }
+        const params = new Float32Array((O / 4) * 12);
+        for (let o = 0; o < O; o++) {
+            const p = (o >> 2) * 12 + (o & 3);
+            params[p + 4] = (scale.data as Float32Array)[o];
+            params[p + 8] = (bias.data as Float32Array)[o];
+        }
+        const entry = {
+            weights: this.upload(packWinogradWeights(data, O, I, O), GPUBufferUsage.STORAGE),
+            params: this.upload(params, GPUBufferUsage.STORAGE),
+            spec: { cin: I, cout: O, tx, ty, tt, og, oc4, kb, splits },
+        };
+        this.winos.set(key, entry);
         return entry;
     }
 
@@ -543,6 +590,11 @@ export abstract class Oidn3Filter {
             t?.params.destroy();
         }
         this.tiles.clear();
+        for (const t of this.winos.values()) {
+            t?.weights.destroy();
+            t?.params.destroy();
+        }
+        this.winos.clear();
         this.convs.clear();
         this.embedWeights.destroy();
         this.embedBias.destroy();
@@ -626,6 +678,12 @@ export abstract class Oidn3Filter {
                     return spec.cout;
                 }
             }
+            const wino = options.spat && tune.winograd && tune.kernel === 'float' ? this.winogradConv(name, tune.winograd) : null;
+            if (wino) {
+                const entries = [this.uniform([src.w, src.h, 0, 0]), wino.weights, wino.params, src.buffer, dst];
+                add(name, winogradShader(wino.spec), entries, winogradDispatch(wino.spec, src.w, src.h));
+                return wino.spec.cout;
+            }
             const tile = options.spat && tune.tile ? this.floatConv(name, tune.tilePixels, tune.tileGroups, tune.tileThreads, tune.tileInt && tune.kernel === 'dot') : null;
             if (tile) {
                 const entries = [this.uniform([src.w, src.h, 0, 0]), tile.weights, tile.params, src.buffer, dst];
@@ -639,7 +697,7 @@ export abstract class Oidn3Filter {
                 const int = tune.pointInt && tune.kernel === 'dot';
                 const head = this.floatConv(name, [tune.feShape[0], tune.feShape[1]], tune.feShape[2], [8, 8], int, true);
                 if (head) {
-                    const spec = { ...head.spec, stage: false, fe: true };
+                    const spec = { ...head.spec, stage: false, half: tune.halfWeights, fe: true };
                     add(name, pointConvShader(spec, int), [this.uniform([src.w, src.h, 0, 0]), head.weights, head.params, src.buffer, dst], tileDispatch(spec, src.w, src.h));
                     return spec.cout;
                 }
@@ -647,7 +705,7 @@ export abstract class Oidn3Filter {
             const pointInt = tune.pointInt && tune.kernel === 'dot' && tune.point === 'direct';
             const point = usePoint ? this.floatConv(name, pointShape, options.pool ? tune.pointPoolGroups : tune.pointGroups, [8, 8], pointInt) : null;
             if (point) {
-                const spec = { ...point.spec, stage: tune.point === 'staged', residual: !!options.residual, pool: options.pool };
+                const spec = { ...point.spec, stage: tune.point === 'staged', half: tune.halfWeights, residual: !!options.residual, pool: options.pool };
                 const entries = [this.uniform([src.w, src.h, 0, 0], [options.scale ?? 0]), point.weights, point.params, src.buffer, dst];
                 if (options.residual) entries.push(options.residual.buffer);
                 add(name, pointConvShader(spec, pointInt), entries, tileDispatch(spec, src.w, src.h));
@@ -760,7 +818,7 @@ export abstract class Oidn3Filter {
             this.textures.set('hidden', historyHidden);
             embedEntries.push(this.frame, null, null, null, dms, historyOutput, historyHidden, warpedOutput, warpedHidden);
         }
-        add('embed', embedShader(temporal), embedEntries, [groups(lw(1)), groups(lh(1)), 1], {
+        add('embed', embedShader(temporal, this.apple, this.tuning.halfWeights), embedEntries, [groups(lw(1)), groups(lh(1)), 1], {
             inputSlots: temporal
                 ? { 3: 'color', 4: 'diffuseAlbedo', 5: 'normal', 9: 'specularAlbedo', 10: 'roughness', 11: 'motion' }
                 : { 3: 'color', 4: 'albedo', 5: 'normal' },

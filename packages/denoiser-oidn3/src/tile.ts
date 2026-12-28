@@ -12,7 +12,7 @@
 // are integers, so every order of summation gives the same result. The caller checks that bound
 // on the weights of each layer (255 * the larger of the sums of its positive and negative weights
 // per output channel) and keeps the integer kernel for a layer that fails it.
-import { HEADER } from './shaders';
+import { HALF, HEADER } from './shaders';
 
 export interface TileSpec {
     cin: number;
@@ -144,12 +144,27 @@ export function packTileWeights(w: Int8Array, O: number, I: number, cout: number
 export interface PointSpec extends TileSpec {
     /** unpack the tile into workgroup memory once per input word, as the 3x3 kernel does; else each thread reads the source */
     stage: boolean;
+    /** the weights are half floats (`toHalf`); not for the integer kernel */
+    half?: boolean;
     /** add the scaled `res` tensor (same shape as the output) before rounding */
     residual?: boolean;
     /** 2x2 max pool the output (pw and ph must be even) */
     pool?: boolean;
     /** write E3M4 features, 2x2 pixel shuffled (HWC, no border), instead of activations; oc4 a multiple of 4 */
     fe?: boolean;
+}
+
+/** Floats that a half float holds exactly (integers up to 2048, FP16 weights), two to a word: what `half4x4` reads. */
+export function toHalf(v: Float32Array): Uint32Array {
+    const half = new Uint16Array(v.length);
+    const bits = new Uint32Array(v.buffer, v.byteOffset, v.length);
+    for (let i = 0; i < v.length; i++) {
+        const sign = (bits[i] >>> 16) & 0x8000;
+        const e = (bits[i] >>> 23) & 255;
+        // below 2^-14 the half is subnormal: a multiple of 2^-24
+        half[i] = sign | (e < 113 ? Math.abs(v[i]) * 2 ** 24 : ((e - 112) << 10) | ((bits[i] >>> 13) & 1023));
+    }
+    return new Uint32Array(half.buffer);
 }
 
 /**
@@ -173,10 +188,11 @@ export function pointConvShader(s: PointSpec, int = false): string {
     const pixels: [number, number][] = [];
     for (let py = 0; py < ph; py++) for (let px = 0; px < pw; px++) pixels.push([py, px]);
 
+    const half = s.half && !int;
     const body: string[] = O.flatMap((o) =>
         int
             ? [0, 1, 2, 3].map((c) => `let m${o}_${c} = wt[((og * ${oc4}u + ${o}u) * ${CW}u + k) * 4u + ${c}u];`)
-            : [`let m${o} = wt[(og * ${oc4}u + ${o}u) * ${CW}u + k];`],
+            : [`let m${o} = ${half ? 'half4x4(' : ''}wt[(og * ${oc4}u + ${o}u) * ${CW}u + k]${half ? ')' : ''};`],
     );
     for (const [py, px] of pixels) {
         body.push(
@@ -257,9 +273,10 @@ export function pointConvShader(s: PointSpec, int = false): string {
     return (
         (int ? 'requires packed_4x8_integer_dot_product;\n' : '') +
         HEADER +
+        (half ? HALF : '') +
         /* wgsl */ `
 struct P { k: vec4<i32>, s: vec4<f32>, b: vec4<f32> }
-@group(0) @binding(1) var<storage, read> wt: array<${int ? 'u32' : 'mat4x4<f32>'}>;
+@group(0) @binding(1) var<storage, read> wt: array<${int ? 'u32' : half ? 'Half4x4' : 'mat4x4<f32>'}>;
 @group(0) @binding(2) var<storage, read> pr: array<P>;
 @group(0) @binding(3) var<storage, read> src: array<u32>;
 @group(0) @binding(4) var<storage, read_write> dst: array<u32>;
