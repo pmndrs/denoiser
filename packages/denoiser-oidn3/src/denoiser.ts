@@ -230,7 +230,10 @@ export abstract class Oidn3Filter {
         const hasDot = !gpu?.wgslLanguageFeatures || gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product');
         // The integer kernels (dot4I8Packed) are 2 to 3 times as fast as the FP32 ones where the
         // feature exists; the shapes below are the best measured for each (RTX 3060 laptop, D3D12).
-        const int = (options.tuning?.kernel ?? (hasDot ? 'dot' : 'float')) === 'dot';
+        // Apple GPUs are the exception: there the FP32 kernels are more than twice as fast as the
+        // integer ones, with their own best shapes (M5 Pro, Metal).
+        const apple = device.adapterInfo?.vendor === 'apple';
+        const int = (options.tuning?.kernel ?? (hasDot && !apple ? 'dot' : 'float')) === 'dot';
         this.tuning = {
             kernel: int ? 'dot' : 'float',
             matrix: false,
@@ -238,13 +241,13 @@ export abstract class Oidn3Filter {
             matrixPoint: [2, 4],
             matrixHead: [2, 8],
             tile: true,
-            tilePixels: int ? [2, 2] : [4, 2],
+            tilePixels: int || apple ? [2, 2] : [4, 2],
             tileGroups: int ? 8 : 2,
             tileInt: int,
             tileThreads: [8, 8],
             point: 'direct',
             pointInt: int,
-            pointPixels: int ? [2, 1] : [2, 2],
+            pointPixels: int || apple ? [2, 1] : [2, 2],
             pointGroups: int ? 16 : 8,
             pointPoolGroups: int ? 12 : 8,
             pointMinPixels: int ? 0 : 20000,
