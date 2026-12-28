@@ -34,15 +34,12 @@ any OIDN 3 work starts on it. Then run the exactness check
    - frame times on an M-series Mac, and the matrix kernel (`matrixConfig=f32.8.8.8`).
    - a phone, if one is at hand.
 2. **Fix what the Mac run finds.** Not exact on Metal is a fix inside the package.
-3. **Weights: code done, tag not pushed.** `weights` is optional: both filters default to
-   `https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas/<file>`. **That tag does not
-   exist yet, so the default URL fails until it does.** Before merging:
-   - tag commit `bedc54e` of `pmndrs/denoiser-weights` as `models-v4`. It is `models-v3` plus the two
-     files and is on the branch `oidn3-weights`. Never move an existing tag.
-   - fast-forward `main` there to the same commit, so the next tag includes these files.
-   - fetch both URLs and check the CORS header and the sha256:
-     `a0dc560f45f87058b53ec29e93d1a2ea6a36c150a1402788f332817a80ce0e4e` (rtvsd),
-     `24d1eb050a86b5b0c35ccdeb5b7c317297415ff6c1d3cab93650a979c5211b1f` (rtvtdu).
+3. **Weights: done** (2026-12-28). `weights` is optional: both filters default to
+   `https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas/<file>`. Checked: both URLs
+   return the right bytes (sha256) with `access-control-allow-origin: *`, and both denoisers load
+   from them in dawn.node. Not tried in a browser yet.
+   Housekeeping: `models-v4` is commit `bedc54e` on the branch `oidn3-weights`. Fast-forward `main`
+   of `pmndrs/denoiser-weights` to it, so the next tag includes these files.
 4. **Label: decided.** 3.0.0 ships on Intel's alpha with `denoiser/oidn3` marked experimental
    (decided 2026-12-25). It does not wait for the beta (planned for 2027-02-01). The entry is
    separate, so a later weights change does not touch 2.x users.
