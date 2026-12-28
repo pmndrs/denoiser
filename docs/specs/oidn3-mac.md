@@ -1,13 +1,13 @@
 # OIDN 3 on a Mac: what to test
 
-The port (`packages/denoiser-oidn3`, branch `feat/oidn3`) has only run on an RTX 3060 on Windows.
+The port (`packages/denoiser-oidn3`, branch `v3`) has only run on an RTX 3060 on Windows.
 This is the list for the first session on a Mac: check it is still exact, time it, and try the
 matrix kernel. Background: [oidn3.md](oidn3.md).
 
 ## Setup
 
 ```sh
-git checkout feat/oidn3 && yarn
+git checkout v3 && git pull && git lfs pull --include 'packages/denoiser-oidn3/tzas/*' && yarn
 yarn build:lib && yarn workspace @pmndrs/denoiser-oidn3 build
 mkdir -p ~/dawn && (cd ~/dawn && npm i webgpu)      # dawn.node
 export DAWN_NODE=~/dawn/node_modules/webgpu/index.js

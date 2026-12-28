@@ -220,9 +220,7 @@ import { Oidn3TemporalDenoiser, oidn3RequiredLimits } from 'denoiser/oidn3';
 
 const adapter = await navigator.gpu.requestAdapter();
 const device = await adapter.requestDevice({ requiredLimits: oidn3RequiredLimits(adapter) });
-const denoiser = await Oidn3TemporalDenoiser.create(device, {
-  weights: '/weights/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza',
-});
+const denoiser = await Oidn3TemporalDenoiser.create(device);
 
 // once per frame, in order
 const output = await denoiser.denoise({
@@ -232,9 +230,13 @@ const output = await denoiser.denoise({
 });
 ```
 
-`Oidn3SpatialDenoiser` takes only `color`, `albedo` and `normal`, one frame at a time, and uses
-`rtvsd_col_alb_nrm_i8.tza`. There is no default weights URL yet: pass a URL or an `ArrayBuffer`.
-The two files are 3.6 MB together and are in `packages/denoiser-oidn3/tzas` of the repository.
+`Oidn3SpatialDenoiser` takes only `color`, `albedo` and `normal`, one frame at a time.
+
+Each filter fetches its own weights file (under 2 MB) from
+`https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas` (`DEFAULT_OIDN3_TZA_URL`). In
+production, host it yourself and pass `weights`, a URL or an `ArrayBuffer`:
+`rtvsd_col_alb_nrm_i8.tza` for the spatial filter, `rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza` for the
+temporal one. `tzaUrl` is for the OIDN 2 weights and does not apply here.
 
 What each input means, the jitter and motion conventions, and the measured speed are in the
 [`denoiser-oidn3` README](https://github.com/pmndrs/denoiser/tree/main/packages/denoiser-oidn3).

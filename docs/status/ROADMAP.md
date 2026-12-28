@@ -157,9 +157,9 @@ weights remain single-frame; a neural temporal mode waits for OIDN 3.x.
 
 1. **Merge PR 103 (the 5-LSB case).** Plain ReLU like OIDN, instead of ReLU6. It changes the output, so it waits for the
    OIDN eval on the M5.
-2. **OIDN 3 alpha port: on `v3`, waiting for the Mac run.** Branch `feat/oidn3`, experimental package `denoiser-oidn3`. Both alpha
+2. **OIDN 3 alpha port: on `v3`, waiting for the Mac run.** Entry `denoiser/oidn3`, experimental. Both alpha
    filters (spatial and temporal) run on WebGPU with Intel's weights. The temporal one takes 116 ms at 1080p in Chrome on
-   an RTX 3060 laptop. It is on the major-version branch `v3` and ships as 3.0.0 after the Mac run: see `docs/status/v3-release-plan.md`. Upstream is still an alpha, so its API can change.
+   an RTX 3060 laptop. The version, the docs site and the default weights URL are prepared; exactness on Metal is not checked. It ships as 3.0.0 after the Mac run: see `docs/status/v3-release-plan.md`. Upstream is still an alpha, so its API can change.
 3. **Release 2.4.0** with the defaults merged since 2.3.0 (`clampSmallSample: 'mixed'`, `ignoreLoneOccluder`, FFX
    `temporalStabilityFactor` 0.3), after they have run on Metal (issues #45, #69).
 
@@ -196,7 +196,7 @@ issues keep the detail. Reopen one, or open a new issue, when its trigger happen
 
 | What | Trigger | When it happens | Detail |
 |---|---|---|---|
-| OIDN 3 | **Partly happened:** the upstream branch `oidn3` became 3.0.0-alpha on 2026-12-24 (no tag, no release). It has a spatial filter and a temporal denoise-and-upscale filter with int8 weights. Upstream says the API is not stable. Milestones on 2026-12-25: beta 2027-02-01, release 2027-03-31. | The port is in progress (Next steps, 2). At the beta and the release, take the new weights and check the network again. | #18, #16, `docs/research/nppd-fssa.md` |
+| OIDN 3 | **Partly happened:** the upstream branch `oidn3` became 3.0.0-alpha on 2026-12-24 (no tag, no release). It has a spatial filter and a temporal denoise-and-upscale filter with int8 weights. Upstream says the API is not stable. Milestones on 2026-12-25: beta 2027-02-01, release 2027-03-31. | The alpha is ported and waits for the Mac run (Next steps, 2). At the beta and the release, take the new weights and check the network again. | #18, #16, `docs/research/nppd-fssa.md` |
 | FSSA | Weights, training data and script are published. | Scope FSSA Mini if adaptive sampling is wanted in the path tracer. | #18 |
 | Weights over about 20 MB | A non-OIDN or large model is about to ship. | Pick the host (leaning Hugging Face Hub), publish fp16 inference weights only, clear the license chain first. | #19 |
 | Learned filter weights for one realtime signal | OIDN 3's real-time model is measured, and the hand-tuned shadow filter still boils. | Run the bounded experiment on shadows. | #46, `docs/research/learned-filter-weights.md` |

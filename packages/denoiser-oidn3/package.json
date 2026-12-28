@@ -36,7 +36,8 @@
         "LICENSE"
     ],
     "scripts": {
-        "build": "rm -rf dist && tsc && rollup --config rollup.config.mjs"
+        "build": "rm -rf dist && tsc && rollup --config rollup.config.mjs",
+        "test": "node test/run.mjs"
     },
     "devDependencies": {
         "@rollup/plugin-commonjs": "^29.0.3",
@@ -45,6 +46,7 @@
         "@webgpu/types": "^0.1.71",
         "rollup": "^4.62.2",
         "tslib": "^2.8.1",
-        "typescript": "^5.9.3"
+        "typescript": "^5.9.3",
+        "vite": "^8.1.4"
     }
 }

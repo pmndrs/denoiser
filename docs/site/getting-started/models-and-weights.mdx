@@ -131,6 +131,12 @@ on jsDelivr.
 When you pass your own `runtime`, set the URL on the runtime instead:
 `new WgslRuntime({ tzaUrl })`, `new AutoRuntime({ tzaUrl })`.
 
+## OIDN 3 weights (`denoiser/oidn3` only)
+
+The experimental OIDN 3 filters have their own files, one per filter, and their own option:
+`weights` (a URL or an `ArrayBuffer`) instead of `tzaUrl`. The default is the filter's file in the
+`models-v4` tag. See [OIDN 3](../guides/oidn-3.mdx#weights).
+
 ## ONNX models (`denoiser/ort` only)
 
 The ORT runtime fetches converted `.onnx` models instead. Install the optional peer
@@ -182,8 +188,8 @@ model deliberately.
 
 `models-vN` tags are immutable — once published, a tag's contents never change.
 Self-hosters should mirror the exact tag their installed library version expects
-(currently `models-v3` for the `.tza` weights of the default runtime and `models-v2`
-for the ORT `.onnx` models); pin it the same way you'd pin any other dependency
+(currently `models-v3` for the `.tza` weights of the default runtime, `models-v2`
+for the ORT `.onnx` models and `models-v4` for the OIDN 3 weights); pin it the same way you'd pin any other dependency
 version.
 
 ### What doesn't work as a host

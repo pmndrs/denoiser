@@ -379,6 +379,7 @@ __metadata:
     rollup: "npm:^4.62.2"
     tslib: "npm:^2.8.1"
     typescript: "npm:^5.9.3"
+    vite: "npm:^8.1.4"
   languageName: unknown
   linkType: soft
 

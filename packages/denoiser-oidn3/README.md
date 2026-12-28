@@ -18,9 +18,7 @@ import { Oidn3SpatialDenoiser, oidn3RequiredLimits } from '@pmndrs/denoiser-oidn
 const adapter = await navigator.gpu.requestAdapter();
 const device = await adapter.requestDevice({ requiredLimits: oidn3RequiredLimits(adapter) });
 
-const denoiser = await Oidn3SpatialDenoiser.create(device, {
-  weights: '/weights/rtvsd_col_alb_nrm_i8.tza',
-});
+const denoiser = await Oidn3SpatialDenoiser.create(device);
 
 // color: linear HDR. albedo: [0, 1]. normal: [-1, 1]. All three are required.
 const output = await denoiser.denoise({ color, albedo, normal });
@@ -32,9 +30,7 @@ const output = await denoiser.denoise({ color, albedo, normal });
 ```ts
 import { Oidn3TemporalDenoiser } from '@pmndrs/denoiser-oidn3';
 
-const denoiser = await Oidn3TemporalDenoiser.create(device, {
-  weights: '/weights/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza',
-});
+const denoiser = await Oidn3TemporalDenoiser.create(device);
 
 // once per frame, in order
 const output = await denoiser.denoise({
@@ -66,8 +62,18 @@ const output = await denoiser.denoise({
 
 ## Weights
 
-The weights files are in [`tzas/`](tzas) (Apache 2.0, from
-[RenderKit/oidn-weights](https://github.com/RenderKit/oidn-weights)). Serve them yourself for now.
+By default each filter fetches its file from
+`https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas` (`DEFAULT_OIDN3_TZA_URL`),
+pinned to a tag. To serve it yourself, which we recommend in production, pass a URL or an
+`ArrayBuffer`:
+
+```ts
+await Oidn3SpatialDenoiser.create(device, { weights: '/weights/rtvsd_col_alb_nrm_i8.tza' });
+await Oidn3TemporalDenoiser.create(device, { weights: '/weights/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza' });
+```
+
+The same files are in [`tzas/`](tzas) (Apache 2.0, unmodified from
+[RenderKit/oidn-weights](https://github.com/RenderKit/oidn-weights)).
 
 ## Things to know
 
