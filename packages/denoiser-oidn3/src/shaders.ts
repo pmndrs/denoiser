@@ -15,9 +15,12 @@ struct U { dims: vec4<u32>, f: vec4<f32> }
 // four u8 in a word (bytes stored XOR 0x80, see above)
 fn unpackU8(w: u32) -> vec4<u32> { return (vec4<u32>(w ^ ${XOR}) >> vec4<u32>(0u, 8u, 16u, 24u)) & vec4<u32>(255u); }
 // a * b rounded on its own. A compiler may fuse a * b + c into one operation with one rounding
-// (Vulkan and Metal do); the reference rounds the product first, and so does this: u.f.w is 0, which
-// the compiler cannot know. Only for shaders whose uniform leaves f.w at 0 (the convolutions).
-fn prod(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> { return a * b + vec4<f32>(u.f.w); }
+// (Vulkan and Metal do); the reference rounds the product first, and so does this. The product goes
+// through an integer XOR with u.f.w, which is 0 but the compiler cannot know: adding that zero as a
+// float is not enough, because Metal's fast math moves it to the other side, fma(a, b, 0 + c).
+// Only for shaders whose uniform leaves f.w at 0 (the convolutions).
+fn pin(v: vec4<f32>) -> vec4<f32> { return bitcast<vec4<f32>>(bitcast<vec4<u32>>(v) ^ vec4<u32>(bitcast<u32>(u.f.w))); }
+fn prod(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> { return pin(a * b); }
 fn packU8(v: vec4<u32>) -> u32 { return (v.x | (v.y << 8u) | (v.z << 16u) | (v.w << 24u)) ^ ${XOR}; }
 `;
 const DOT = 'requires packed_4x8_integer_dot_product;\n';
