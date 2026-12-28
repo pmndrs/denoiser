@@ -50,6 +50,12 @@ jobs:
         run: |
           yarn workspace @pmndrs/denoiser-realtime test
           (cd packages/denoiser-realtime && ../../node_modules/.bin/tsc --noEmit -p test/tsconfig.json)
+      # Unit tests of the OIDN 3 weights loading (default URL, own URL, buffer); no GPU, no network.
+      # The exactness check (tools/oidn3-reference) needs WebGPU and stays a local step.
+      - name: Test (denoiser-oidn3)
+        run: |
+          yarn workspace @pmndrs/denoiser-oidn3 test
+          (cd packages/denoiser-oidn3 && ../../node_modules/.bin/tsc --noEmit -p test/tsconfig.json)
       - name: Typecheck workspaces
         run: |
           set -e

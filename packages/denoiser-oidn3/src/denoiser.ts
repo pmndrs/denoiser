@@ -1,4 +1,5 @@
-import { parseTZA3, type Oidn3Weights } from './tza';
+import type { Oidn3Weights } from './tza';
+import { loadWeights } from './weights';
 import { MMA_I8, MMA_SLACK, mmaConvShader, mmaDispatch, mmaWorkgroupBytes, packMmaWeights, type MmaConfig, type MmaSpec } from './mma';
 import { exactInF32, packTileWeights, packTileWeightsInt, pointConvShader, tileConvShader, tileDispatch, type TileSpec } from './tile';
 import {
@@ -20,8 +21,9 @@ export interface Oidn3Options {
     /**
      * The model file from the OIDN weights repository, or a URL to fetch it from:
      * `rtvsd_col_alb_nrm_i8.tza` (spatial) or `rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza` (temporal).
+     * Default: the filter's file under `DEFAULT_OIDN3_TZA_URL` (jsDelivr, pinned to a tag).
      */
-    weights: ArrayBuffer | string;
+    weights?: ArrayBuffer | string;
     /** Record GPU time per pass in `lastProfile` (needs the 'timestamp-query' device feature). */
     profile?: boolean;
     /** Kernel shapes, for tuning: output channels and pixels per invocation of the 3x3 and 1x1 convolutions. */
@@ -207,16 +209,6 @@ export abstract class Oidn3Filter {
     protected inputWidth = 0;
     protected inputHeight = 0;
     private query: { set: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer; capacity: number } | null = null;
-
-    protected static async load(options: Oidn3Options): Promise<Oidn3Weights> {
-        let data = options.weights;
-        if (typeof data === 'string') {
-            const response = await fetch(data);
-            if (!response.ok) throw new Error(`OIDN 3 weights: ${response.status} from ${data}`);
-            data = await response.arrayBuffer();
-        }
-        return parseTZA3(data);
-    }
 
     protected constructor(device: GPUDevice, weights: Oidn3Weights, options: Oidn3Options, temporal: boolean) {
         this.device = device;
@@ -986,8 +978,8 @@ export abstract class Oidn3Filter {
  * denoised color out, one frame at a time.
  */
 export class Oidn3SpatialDenoiser extends Oidn3Filter {
-    static async create(device: GPUDevice, options: Oidn3Options): Promise<Oidn3SpatialDenoiser> {
-        return new Oidn3SpatialDenoiser(device, await Oidn3Filter.load(options), options, false);
+    static async create(device: GPUDevice, options: Oidn3Options = {}): Promise<Oidn3SpatialDenoiser> {
+        return new Oidn3SpatialDenoiser(device, await loadWeights('spatial', options.weights), options, false);
     }
 
     /** Allocate buffers and compile pipelines for a frame size. Called by `denoise` as needed. */
@@ -1017,8 +1009,8 @@ export class Oidn3TemporalDenoiser extends Oidn3Filter {
     private prevJitter: [number, number] = [0, 0];
     private prevAuto = false;
 
-    static async create(device: GPUDevice, options: Oidn3Options): Promise<Oidn3TemporalDenoiser> {
-        return new Oidn3TemporalDenoiser(device, await Oidn3Filter.load(options), options, true);
+    static async create(device: GPUDevice, options: Oidn3Options = {}): Promise<Oidn3TemporalDenoiser> {
+        return new Oidn3TemporalDenoiser(device, await loadWeights('temporal', options.weights), options, true);
     }
 
     /** Drop the history: the next frame is denoised on its own (use at camera cuts). */
