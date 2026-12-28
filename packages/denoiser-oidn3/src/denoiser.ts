@@ -59,6 +59,8 @@ export interface Oidn3Tuning {
      * tiles per thread, thread groups along the output channels, output groups per thread, input words at a time. null: off.
      */
     winograd: [number, number, number, number, number, number] | null;
+    /** with `matrix`: still use the Winograd kernel, where it is on, for the 3x3 convolutions */
+    matrixWinograd: boolean;
     /** store the weights of the embedding and the FP32 1x1 kernels as half floats (exact: they are FP16 and s8) */
     halfWeights: boolean;
     /** threads per workgroup of the tile kernel, x and y */
@@ -256,20 +258,21 @@ export abstract class Oidn3Filter {
             tileGroups: int ? 8 : 2,
             tileInt: int,
             winograd: apple ? [4, 4, 8, 4, 2, 2] : null,
+            matrixWinograd: true,
             halfWeights: apple,
             tileThreads: [8, 8],
             point: 'direct',
             pointInt: int,
             pointPixels: int || apple ? [2, 1] : [2, 2],
             pointGroups: int ? 16 : 8,
-            pointPoolGroups: int ? 12 : 8,
-            pointMinPixels: int ? 0 : 20000,
+            pointPoolGroups: int ? 12 : apple ? 4 : 8,
+            pointMinPixels: int || apple ? 0 : 20000,
             spatGroup: 16,
             spatBlock: 4,
             pointGroup: 16,
             pointBlock: 4,
             feBlock: 1,
-            feShape: [2, 1, 8],
+            feShape: apple && !int ? [1, 1, 8] : [2, 1, 8],
             ...options.tuning,
         };
 
@@ -665,6 +668,12 @@ export abstract class Oidn3Filter {
             options: { residual?: Tensor; scale?: number; pool?: boolean; out?: 'u8' | 'fe'; spat?: boolean },
         ) => {
             const tune = this.tuning;
+            const wino = options.spat && tune.winograd && tune.kernel === 'float' && (!tune.matrix || tune.matrixWinograd) ? this.winogradConv(name, tune.winograd) : null;
+            if (wino) {
+                const entries = [this.uniform([src.w, src.h, 0, 0]), wino.weights, wino.params, src.buffer, dst];
+                add(name, winogradShader(wino.spec), entries, winogradDispatch(wino.spec, src.w, src.h));
+                return wino.spec.cout;
+            }
             const matrix = tune.matrix ? this.mmaConfig() : null;
             if (matrix) {
                 const fe = options.out === 'fe';
@@ -677,12 +686,6 @@ export abstract class Oidn3Filter {
                     add(name, mmaConvShader(spec), entries, mmaDispatch(spec, src.w, src.h));
                     return spec.cout;
                 }
-            }
-            const wino = options.spat && tune.winograd && tune.kernel === 'float' ? this.winogradConv(name, tune.winograd) : null;
-            if (wino) {
-                const entries = [this.uniform([src.w, src.h, 0, 0]), wino.weights, wino.params, src.buffer, dst];
-                add(name, winogradShader(wino.spec), entries, winogradDispatch(wino.spec, src.w, src.h));
-                return wino.spec.cout;
             }
             const tile = options.spat && tune.tile ? this.floatConv(name, tune.tilePixels, tune.tileGroups, tune.tileThreads, tune.tileInt && tune.kernel === 'dot') : null;
             if (tile) {
