@@ -7,7 +7,13 @@ filter, the temporal filter, the temporal filter with 2x upscale, and a converge
 ```sh
 yarn workspace @pmndrs/denoiser-oidn3 build
 yarn workspace oidn3-live-example dev   # http://localhost:5198
+yarn workspace oidn3-live-example build # a static site in dist/, weights included
 ```
+
+The build needs the real weights, not Git LFS pointers (`git lfs pull --include
+'packages/denoiser-oidn3/tzas/*'`), and stops if it finds pointers. `dist` uses relative URLs, so
+it works at any path. The page starts at 640x360, which leaves room for GPUs slower than the one
+measured below; `?size=1` and `?size=2` start it at 960x540 and 1280x720.
 
 The path tracer is deliberately naive (no light sampling), so one sample per pixel is mostly
 black with a few bright dots. That is the input the filters get.
