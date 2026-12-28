@@ -24,10 +24,11 @@ const stage = document.querySelector<HTMLElement>('#stage')!;
 const leftBadge = document.querySelector<HTMLElement>('#left-badge')!;
 const rightBadge = document.querySelector<HTMLElement>('#right-badge')!;
 const statusEl = document.querySelector<HTMLElement>('#status')!;
+const problemEl = document.querySelector<HTMLElement>('#problem')!;
 
 const state = {
   view: (params.get('view') as View) ?? 'temporal',
-  size: SIZES[Number(params.get('size') ?? 1)] ?? SIZES[1],
+  size: SIZES[Number(params.get('size') ?? 0)] ?? SIZES[0],
   orbit: params.get('orbit') !== '0',
   yaw: 0,
   pitch: 0.05,
@@ -88,27 +89,72 @@ function camera(yaw: number, pitch: number, aspect: number): Float32Array {
   return new Float32Array([...pos, 0.3, ...right, aspect, ...up, 0, ...fwd, 0]);
 }
 
+/** An error with a heading and advice for whoever opened the page. */
+class Problem extends Error {
+  constructor(readonly title: string, readonly advice: string, detail = '') {
+    super(detail || title);
+  }
+}
+const RETRY = 'Reload the page to try again. If it keeps happening, close other GPU-heavy tabs or try another browser or device.';
+
+/** Replaces the picture with a message. The first problem wins: later errors are usually its consequences. */
+function fail(e: unknown): void {
+  if (!problemEl.hidden) return;
+  const error = e instanceof Error ? e : new Error(String(e));
+  live.error ??= error.message;
+  console.error(error);
+  const [title, advice] = error instanceof Problem ? [error.title, error.advice] : ['The demo stopped because of an error.', RETRY];
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  const paragraph = (text: string, className = '') => Object.assign(document.createElement('p'), { textContent: text, className });
+  problemEl.replaceChildren(heading, paragraph(advice));
+  if (error.message !== title) problemEl.append(paragraph(error.message, 'detail'));
+  problemEl.hidden = false;
+  document.documentElement.classList.add('failed');
+}
+
 async function main(): Promise<void> {
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw new Error('This page needs WebGPU.');
+  const { bar, panel } = mountShell({ id: 'oidn3-live' });
+  // a build on its own site has no other examples to browse
+  if (import.meta.env.PROD && !location.pathname.includes('/oidn3-live/')) {
+    bar.remove();
+    document.documentElement.classList.remove('dn-has-bar');
+  }
+
+  if (!navigator.gpu) {
+    throw new Problem(
+      'This browser does not offer WebGPU, which this demo needs.',
+      window.isSecureContext ? 'Open the page in an up-to-date Chrome or Edge on a computer.' : 'WebGPU only works on secure pages: open this one over https.',
+    );
+  }
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) {
+    throw new Problem(
+      'WebGPU is here, but the browser found no GPU it can use.',
+      'Check that hardware acceleration is on in the browser settings and that the graphics driver is up to date, or try another device.',
+    );
+  }
   // ?matrix=1: the experimental subgroup-matrix kernels, where the browser exposes them
   const matrix = params.get('matrix') === '1';
   const wanted = matrix ? ['chromium-experimental-subgroup-matrix', 'subgroups', 'shader-f16'] : [];
   const device = await adapter.requestDevice({
     requiredLimits: oidn3RequiredLimits(adapter),
     requiredFeatures: wanted.filter((f) => adapter.features.has(f)) as GPUFeatureName[],
+  }).catch((e: Error) => {
+    throw new Problem('The browser could not start the GPU.', RETRY, e.message);
   });
+  void device.lost.then((info) => fail(new Problem('The GPU stopped responding.', RETRY, info.message)));
   device.addEventListener('uncapturederror', (e) => {
     const message = (e as GPUUncapturedErrorEvent).error.message;
-    live.error ??= message;
-    console.error(message);
+    fail(new Problem('The GPU reported an error.', RETRY, message));
   });
 
-  statusEl.textContent = 'loading the OIDN 3 weights…';
+  statusEl.textContent = 'loading the OIDN 3 weights (3.6 MB)…';
+  const weights = `${import.meta.env.BASE_URL}oidn3/`;
   const tuning = matrix ? { matrix: true } : {};
   const [spatial, temporal] = await Promise.all([
-    Oidn3SpatialDenoiser.create(device, { weights: '/oidn3/rtvsd_col_alb_nrm_i8.tza', tuning }),
-    Oidn3TemporalDenoiser.create(device, { weights: '/oidn3/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza', tuning }),
+    Oidn3SpatialDenoiser.create(device, { weights: `${weights}rtvsd_col_alb_nrm_i8.tza`, tuning }),
+    Oidn3TemporalDenoiser.create(device, { weights: `${weights}rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza`, tuning }),
   ]);
   live.kernel = spatial.kernel;
 
@@ -250,7 +296,6 @@ async function main(): Promise<void> {
   }
 
   // ---- controls -------------------------------------------------------------------------------
-  const { panel } = mountShell({ id: 'oidn3-live' });
   panel.append(
     ui.group('View', ui.segmented({ options: VIEWS, value: state.view, onChange: (v) => (state.view = v as View) }).el),
     ui.group(
@@ -279,6 +324,7 @@ async function main(): Promise<void> {
   let last = performance.now();
   const times: number[] = [];
   async function loop(): Promise<void> {
+    if (live.error) return;
     if (!paused) {
       const now = performance.now();
       if (state.orbit && !drag) {
@@ -289,8 +335,7 @@ async function main(): Promise<void> {
       try {
         await step();
       } catch (e) {
-        live.error = (e as Error).message;
-        statusEl.textContent = `Error: ${live.error}`;
+        fail(e);
         return;
       }
       times.push(performance.now() - now);
@@ -331,8 +376,4 @@ async function main(): Promise<void> {
   };
 }
 
-main().catch((e) => {
-  live.error = (e as Error).message;
-  statusEl.textContent = `Error: ${live.error}`;
-  console.error(e);
-});
+main().catch(fail);
