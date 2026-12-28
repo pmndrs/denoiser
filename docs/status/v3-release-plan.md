@@ -37,9 +37,9 @@ any OIDN 3 work starts on it. Then run the exactness check
 3. **Weights: code done, tag not pushed.** `weights` is optional: both filters default to
    `https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas/<file>`. **That tag does not
    exist yet, so the default URL fails until it does.** Before merging:
-   - commit `rtvsd_col_alb_nrm_i8.tza` and `rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza` to `tzas/` in
-     `pmndrs/denoiser-weights`, as plain git blobs, not LFS. The licence is already there. Tag it
-     `models-v4`. Never move an existing tag.
+   - tag commit `bedc54e` of `pmndrs/denoiser-weights` as `models-v4`. It is `models-v3` plus the two
+     files and is on the branch `oidn3-weights`. Never move an existing tag.
+   - fast-forward `main` there to the same commit, so the next tag includes these files.
    - fetch both URLs and check the CORS header and the sha256:
      `a0dc560f45f87058b53ec29e93d1a2ea6a36c150a1402788f332817a80ce0e4e` (rtvsd),
      `24d1eb050a86b5b0c35ccdeb5b7c317297415ff6c1d3cab93650a979c5211b1f` (rtvtdu).
