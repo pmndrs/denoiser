@@ -38,8 +38,6 @@ any OIDN 3 work starts on it. Then run the exactness check
    `https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas/<file>`. Checked: both URLs
    return the right bytes (sha256) with `access-control-allow-origin: *`, and both denoisers load
    from them in dawn.node. Not tried in a browser yet.
-   Housekeeping: `models-v4` is commit `bedc54e` on the branch `oidn3-weights`. Fast-forward `main`
-   of `pmndrs/denoiser-weights` to it, so the next tag includes these files.
 4. **Label: decided.** 3.0.0 ships on Intel's alpha with `denoiser/oidn3` marked experimental
    (decided 2026-12-25). It does not wait for the beta (planned for 2027-02-01). The entry is
    separate, so a later weights change does not touch 2.x users.
