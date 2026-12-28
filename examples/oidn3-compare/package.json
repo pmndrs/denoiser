@@ -1,0 +1,15 @@
+{
+  "name": "oidn3-compare-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Compare slider over the recorded shoot-out sequences: OIDN 3 next to OIDN 2 and the real-time filters, frame by frame.",
+  "scripts": {
+    "dev": "vite --port 5199 --strictPort",
+    "export": "node export.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.1.4"
+  }
+}

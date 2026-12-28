@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>denoiser · OIDN 3 compare</title>
+    <style>
+      #stage {
+        position: relative; width: 100%; margin: 0 0 0.5rem; border-radius: 10px; overflow: hidden;
+        border: 1px solid var(--border, #232b3a); background: #05070a; cursor: ew-resize; touch-action: none; user-select: none;
+      }
+      #stage canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+      .tag {
+        position: absolute; top: 10px; z-index: 2; padding: 4px 10px; border-radius: 6px; pointer-events: none;
+        background: rgba(11, 14, 20, 0.72); color: #e6edf3; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      #left-tag { left: 10px; }
+      #right-tag { right: 10px; }
+      #frame-tag { top: auto; bottom: 10px; left: 10px; color: #7ee787; }
+      #scrub { width: 100%; margin: 0 0 0.75rem; }
+      #status { color: var(--muted, #9aa7b8); font-size: 0.85rem; min-height: 1.3em; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <div class="dn-page">
+      <header class="dn-head">
+        <h1><span class="name">denoiser</span> · OIDN 3 compare</h1>
+        <p class="dn-lede">
+          The path-traced sequences of the denoiser shoot-out, <strong>one sample per pixel</strong>, played back with any
+          two results on either side of the line. Drag the line. Watch still walls for flicker, and the lamps capture for
+          how fast each filter follows the light.
+        </p>
+      </header>
+      <section class="dn-panel" aria-label="controls"></section>
+      <div id="stage">
+        <canvas id="canvas"></canvas>
+        <div id="left-tag" class="tag"></div>
+        <div id="right-tag" class="tag"></div>
+        <div id="frame-tag" class="tag"></div>
+      </div>
+      <input id="scrub" type="range" min="0" max="1" step="1" value="0" aria-label="frame" />
+      <p id="status">loading…</p>
+      <script type="module" src="/src/main.ts"></script>
+    </div>
+  </body>
+</html>

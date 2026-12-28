@@ -165,6 +165,24 @@
       "tags": ["OIDN", "runtimes", "benchmark"], "shot": "bench.jpg", "deployed": true
     },
     {
+      "id": "oidn3", "section": "tools", "href": "oidn3/",
+      "title": "OIDN 3 alpha",
+      "description": "The Open Image Denoise 3 viewport denoisers (spatial and temporal) on WebGPU next to the OIDN 2 networks: quality and speed.",
+      "tags": ["OIDN", "benchmark"], "deployed": false
+    },
+    {
+      "id": "oidn3-live", "section": "tools", "href": "oidn3-live/",
+      "title": "OIDN 3 live",
+      "description": "A small path tracer at one sample per pixel, denoised every frame by the OIDN 3 alpha: spatial, temporal, and temporal with 2x upscale.",
+      "tags": ["OIDN", "temporal"], "deployed": false
+    },
+    {
+      "id": "oidn3-compare", "section": "tools", "href": "oidn3-compare/",
+      "title": "OIDN 3 compare",
+      "description": "Compare slider over the recorded shoot-out sequences: OIDN 3 next to OIDN 2 and the real-time filters, frame by frame.",
+      "tags": ["OIDN", "temporal"], "deployed": false
+    },
+    {
       "id": "eval", "section": "tools", "href": "eval/",
       "title": "Eval vs native OIDN",
       "description": "Every OIDN RT model on every runtime and precision vs native OIDN: quality and speed.",

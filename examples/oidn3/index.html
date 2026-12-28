@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>denoiser: OIDN 3 alpha</title>
+    <style>
+      .dn-page { max-width: 1400px; }
+      .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin: 1.25rem 0; }
+      figure { margin: 0; }
+      figcaption { color: var(--dn-muted); font-size: 0.85rem; margin-top: 0.4rem; min-height: 2.4em; }
+      figcaption b { color: var(--dn-text, inherit); font-weight: 600; }
+      canvas { display: block; border: 1px solid var(--dn-border); border-radius: 8px; width: 100%; height: auto; }
+      #status { color: var(--dn-muted); font-size: 0.9rem; min-height: 1.2em; }
+      table { border-collapse: collapse; font-size: 0.85rem; margin: 0.75rem 0 1.5rem; }
+      th, td { padding: 0.3rem 0.8rem; text-align: right; border-bottom: 1px solid var(--dn-border); font-variant-numeric: tabular-nums; }
+      th:first-child, td:first-child { text-align: left; }
+      button.run { font: inherit; padding: 0.4rem 0.9rem; border-radius: 6px; border: 1px solid var(--dn-border); background: var(--dn-inset); color: inherit; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="dn-page">
+      <header class="dn-head">
+        <h1><span class="name">denoiser</span>: OIDN 3 alpha</h1>
+        <p class="dn-lede">
+          The new Open Image Denoise 3 viewport denoisers, running on WebGPU, next to the OIDN 2 network
+          on the same noisy frame. The temporal benchmark runs the denoise + upscale filter on a sequence.
+        </p>
+      </header>
+      <div class="dn-panel"></div>
+      <div class="row" id="views"></div>
+      <p id="status"></p>
+      <button class="run" id="bench">Run benchmark</button>
+      <button class="run" id="bench-temporal">Run temporal benchmark</button>
+      <div id="tables"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

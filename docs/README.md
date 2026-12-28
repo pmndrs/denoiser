@@ -16,6 +16,9 @@
   denoisers, their renderer contract, measured quality and cost, and the
   `realtime*()` TSL nodes.
 
+- [**OIDN 3 (experimental)**](site/guides/oidn-3.mdx) — `denoiser/oidn3`: the spatial
+  and temporal filters of Intel's OIDN 3 alpha, their inputs, weights, speed and limits.
+
 The package README ([`packages/denoiser/README.md`](../packages/denoiser/README.md))
 covers install, quick start, the API sketch, and the device-lifetime rules.
 
@@ -37,6 +40,8 @@ covers install, quick start, the API sketch, and the device-lifetime rules.
 
 - [oidn-color-reference.md](specs/oidn-color-reference.md) — OIDN's color
   pipeline (PU transfer, autoexposure, normal encoding) and how ours matches it.
+- [oidn3.md](specs/oidn3.md) — OIDN 3 alpha: what it ships, how the new network
+  works, our WebGPU port of the spatial filter, and how it compares with OIDN 2.
 - [upscale-roadmap.md](specs/upscale-roadmap.md) — denoise→upscale (FSR1 done,
   temporal later).
 

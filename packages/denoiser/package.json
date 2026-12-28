@@ -21,7 +21,7 @@
         "tsl",
         "unet"
     ],
-    "version": "2.3.0",
+    "version": "3.0.0",
     "author": "Dennis Smolek",
     "contributors": [
         "Dennis Smolek"
@@ -89,6 +89,11 @@
             "types": "./dist/auto.d.ts",
             "import": "./dist/auto.mjs",
             "require": "./dist/auto.cjs"
+        },
+        "./oidn3": {
+            "types": "./dist/oidn3.d.ts",
+            "import": "./dist/oidn3.mjs",
+            "require": "./dist/oidn3.cjs"
         }
     },
     "typesVersions": {
@@ -119,6 +124,9 @@
             ],
             "auto": [
                 "./dist/auto.d.ts"
+            ],
+            "oidn3": [
+                "./dist/oidn3.d.ts"
             ]
         }
     },
@@ -153,6 +161,7 @@
         "@pmndrs/denoiser-core": "workspace:*",
         "@pmndrs/denoiser-ffx": "workspace:*",
         "@pmndrs/denoiser-kernels": "workspace:*",
+        "@pmndrs/denoiser-oidn3": "workspace:*",
         "@pmndrs/denoiser-ort": "workspace:*",
         "@pmndrs/denoiser-realtime": "workspace:*",
         "@pmndrs/denoiser-three": "workspace:*",

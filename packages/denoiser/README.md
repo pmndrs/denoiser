@@ -13,7 +13,10 @@
   for. Feed it images or `GPUTexture`s; get back `ImageData`, floats, or a texture.
 - **Real-time temporal denoising** for raster and hybrid pipelines behind a
   `TemporalDenoiser` API: AMD FidelityFX shadow and reflection denoisers ported to
-  WGSL (`denoiser/ffx`). OIDN 3 temporal is planned.
+  WGSL (`denoiser/ffx`).
+- **OIDN 3 (experimental)** in `denoiser/oidn3`: the two viewport filters of Intel's OIDN 3
+  alpha, in WGSL. A spatial filter, and a temporal filter that keeps its own history and can
+  upscale 2x or 3x. See [OIDN 3](#oidn-3-experimental).
 - **three.js `WebGPURenderer` / TSL nodes** (`denoiser/three`: `denoise()`,
   `ffxShadows()`, `ffxReflections()`) that share the renderer's `GPUDevice` and
   compose with `@pmndrs/upscaler` (FSR3).
@@ -206,6 +209,37 @@ opt-in and off by default: it measured no gain (the workload is GPU-bound) and
 onnxruntime-web 1.27 captured sessions crash after roughly 150–250 cumulative
 replays regardless of GPU syncs — unusable for live loops (standalone reproduction:
 the `ort-webgpu-graphcapture-repro` repo).
+
+## OIDN 3 (experimental)
+
+OIDN 3 is a new network, not an update of the OIDN 2 one, so it is a separate denoiser next to
+`Denoiser`, with its own inputs. Intel's release is an alpha: the weights and this API can change.
+
+```ts
+import { Oidn3TemporalDenoiser, oidn3RequiredLimits } from 'denoiser/oidn3';
+
+const adapter = await navigator.gpu.requestAdapter();
+const device = await adapter.requestDevice({ requiredLimits: oidn3RequiredLimits(adapter) });
+const denoiser = await Oidn3TemporalDenoiser.create(device);
+
+// once per frame, in order
+const output = await denoiser.denoise({
+  color, diffuseAlbedo, specularAlbedo, normal, roughness, depth, motion,
+  motionScale: [1, 1], jitter: [jx, jy],
+  outputWidth: 2 * width, outputHeight: 2 * height, // optional, 1x to 3x
+});
+```
+
+`Oidn3SpatialDenoiser` takes only `color`, `albedo` and `normal`, one frame at a time.
+
+Each filter fetches its own weights file (under 2 MB) from
+`https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas` (`DEFAULT_OIDN3_TZA_URL`). In
+production, host it yourself and pass `weights`, a URL or an `ArrayBuffer`:
+`rtvsd_col_alb_nrm_i8.tza` for the spatial filter, `rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza` for the
+temporal one. `tzaUrl` is for the OIDN 2 weights and does not apply here.
+
+What each input means, the jitter and motion conventions, and the measured speed are in the
+[`denoiser-oidn3` README](https://github.com/pmndrs/denoiser/tree/main/packages/denoiser-oidn3).
 
 ## Models / weights
 

@@ -28,13 +28,16 @@ export default defineConfig({
   plugins: [rtCapture(), {
     name: 'serve-oidn-weights',
     configureServer(server) {
-      server.middlewares.use('/tzas', (req, res) => {
-        const file = path.join(tzas, path.basename(decodeURIComponent((req.url ?? '').split('?')[0])));
-        // a real 404 (Vite's SPA fallback would answer index.html with 200)
-        if (!existsSync(file) || !statSync(file).isFile()) { res.statusCode = 404; res.end(); return; }
-        res.setHeader('Content-Type', 'application/octet-stream');
-        createReadStream(file).pipe(res);
-      });
+      // `/oidn3/*`: the OIDN 3 alpha weights (packages/denoiser-oidn3/tzas) for the `oidn3-*` entries
+      for (const [route, dir] of [['/tzas', tzas], ['/oidn3', path.join(root, 'packages/denoiser-oidn3/tzas')]]) {
+        server.middlewares.use(route, (req, res) => {
+          const file = path.join(dir, path.basename(decodeURIComponent((req.url ?? '').split('?')[0])));
+          // a real 404 (Vite's SPA fallback would answer index.html with 200)
+          if (!existsSync(file) || !statSync(file).isFile()) { res.statusCode = 404; res.end(); return; }
+          res.setHeader('Content-Type', 'application/octet-stream');
+          createReadStream(file).pipe(res);
+        });
+      }
     },
   }],
   server: {

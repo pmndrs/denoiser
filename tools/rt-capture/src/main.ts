@@ -8,6 +8,7 @@
 // (compare the two folders byte for byte).
 import { DENOISERS, registerDenoiser } from './denoisers';
 import { registerOidnDenoisers } from './oidn-entries';
+import { registerOidn3Denoisers } from './oidn3-entries';
 import { CaptureTextures, loadManifest } from './replay';
 import { replayFromQuery } from './run';
 import { CaptureWriter } from './writer';
@@ -16,6 +17,8 @@ import { CaptureClient } from './format';
 
 // Offline (async, replay-only) entries: OIDN 2 single-frame baseline (src/oidn-entries.ts).
 registerOidnDenoisers(registerDenoiser);
+// OIDN 3 alpha, experimental port (src/oidn3-entries.ts): beauty captures only.
+registerOidn3Denoisers(registerDenoiser);
 
 type State = { ready: boolean; error?: string; results?: unknown; frame?: number };
 const out: State = { ready: false };
