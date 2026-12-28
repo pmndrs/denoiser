@@ -14,9 +14,9 @@ WGSL and exposed as `denoiser/ffx`.
 
 > [!NOTE]
 > The OIDN RT weights are single-frame models. Running them per frame would
-> flicker, so they are not wired into this API. The interface is
-> source-agnostic, so a neural temporal model (OIDN 3, once upstream ships it)
-> can implement it later.
+> flicker, so they are not wired into this API. The OIDN 3 alpha has a temporal
+> filter, in [`denoiser/oidn3`](./oidn-3) (experimental). It has its own
+> `denoise()` and does not implement this interface yet.
 
 > [!TIP]
 > For our own per-signal denoisers (diffuse, specular, shadows, occlusion), written for

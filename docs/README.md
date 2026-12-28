@@ -16,6 +16,9 @@
   denoisers, their renderer contract, measured quality and cost, and the
   `realtime*()` TSL nodes.
 
+- [**OIDN 3 (experimental)**](site/guides/oidn-3.mdx) — `denoiser/oidn3`: the spatial
+  and temporal filters of Intel's OIDN 3 alpha, their inputs, weights, speed and limits.
+
 The package README ([`packages/denoiser/README.md`](../packages/denoiser/README.md))
 covers install, quick start, the API sketch, and the device-lifetime rules.
 

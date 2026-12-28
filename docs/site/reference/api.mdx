@@ -297,6 +297,7 @@ Entry points (one package, shared chunks, a single copy of the core):
 | `denoiser/auto` | `AutoRuntime` (also exported from `denoiser`): picks WebNN (fp16 base/large, when available) or WGSL per model, on one shared GPUDevice. See [Choosing a runtime](../guides/choosing-a-runtime) |
 | `denoiser/webnn` | **experimental** `WebnnRuntime`: the U-Net via `MLGraphBuilder` (WebNN). Needs Chrome with `--enable-features=WebMachineLearningNeuralNetwork` |
 | `denoiser/ffx` | `FfxShadowDenoiser` and `FfxReflectionDenoiser`, the real-time `TemporalDenoiser`s (WGSL port of AMD FidelityFX Denoiser v1.1.4). No dependencies |
+| `denoiser/oidn3` | **experimental** `Oidn3SpatialDenoiser` and `Oidn3TemporalDenoiser`, the viewport filters of the OIDN 3 alpha. No dependencies. See [OIDN 3](../guides/oidn-3) |
 | `denoiser/three` | three.js (`WebGPURenderer`) helpers and TSL nodes: `getDevice`, `getGPUTexture`, `CameraHistory`, `createDenoiserForRenderer`, `DenoiseNode`, `TemporalDenoiseNode` and more. `three` >= r185 is an optional peer dependency. See [three.js & TSL](../guides/three-and-tsl) |
 
 The classes from `denoiser` and `denoiser/core` are the same. The interface is
@@ -426,6 +427,25 @@ optional tile count and indirect `(x, y, z)` args, one 8x8 workgroup per tile wi
 workgroup `(wx, wy)` taking tile `wy * x + wx`. Reproject, prefilter and resolve
 then run over the listed tiles only, as in FFX; the output and history are not
 written elsewhere that frame. Without `tiles` every tile is dispatched.
+
+### `Oidn3SpatialDenoiser` / `Oidn3TemporalDenoiser` (experimental)
+
+From `denoiser/oidn3`. Input conventions and limits are in the [OIDN 3 guide](../guides/oidn-3).
+
+| export | meaning |
+|---|---|
+| `Oidn3SpatialDenoiser.create(device, options?)` | loads the weights and resolves to the denoiser. `denoise({ color, albedo, normal, exposure? })` resolves to the output `GPUTexture` |
+| `Oidn3TemporalDenoiser.create(device, options?)` | the same for the temporal filter. `denoise({ color, diffuseAlbedo, specularAlbedo, normal, roughness, depth, motion, motionScale?, jitter?, outputWidth?, outputHeight?, exposure?, resetHistory?, hwDepth? })` once per frame, in order; `reset()` drops the history |
+| `setSize(...)` | optional: allocate and compile ahead of the first frame |
+| `dispose()` | release GPU resources; never destroys the device |
+| `oidn3RequiredLimits(adapter)` | `requiredLimits` for `requestDevice`; needed at 1080p |
+| `DEFAULT_OIDN3_TZA_URL`, `OIDN3_WEIGHT_FILES` | base URL of the default weights (jsDelivr, `models-v4`) and the file name per filter |
+
+| `Oidn3Options` | default | meaning |
+|---|---|---|
+| `weights` | the filter's file under `DEFAULT_OIDN3_TZA_URL` | a URL or an `ArrayBuffer` |
+| `profile` | `false` | GPU time per pass in `lastProfile`; needs the `timestamp-query` device feature |
+| `tuning` | per device | kernel shapes, for benchmarking |
 
 ### `denoiser/three` helpers
 

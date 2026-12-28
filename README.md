@@ -17,8 +17,10 @@ Denoiser is a WebGPU denoising library for the web, in three parts:
    quality are in the [runtime guide](docs/site/guides/choosing-a-runtime.mdx).
 2. **Real-time temporal denoisers** for raster and hybrid pipelines, behind a
    `TemporalDenoiser` API: AMD's FidelityFX shadow and reflection denoisers ported
-   to WGSL (`denoiser/ffx`). An OIDN 3 temporal model is planned. See the
-   [real-time guide](docs/site/guides/realtime-temporal-denoising.mdx).
+   to WGSL (`denoiser/ffx`). See the
+   [real-time guide](docs/site/guides/realtime-temporal-denoising.mdx). The temporal and
+   spatial filters of Intel's OIDN 3 alpha are in `denoiser/oidn3`, **experimental**. See
+   the [OIDN 3 guide](docs/site/guides/oidn-3.mdx).
 3. **three.js `WebGPURenderer` / TSL nodes** (`denoise()`, `ffxShadows()`,
    `ffxReflections()`) that share the renderer's `GPUDevice` and compose with
    [@pmndrs/upscaler](https://github.com/pmndrs/upscaler) (FSR3). See the

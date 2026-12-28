@@ -17,8 +17,9 @@ Denoiser is a WebGPU denoising library for the web. It has three parts:
 - **Real-time temporal denoising** for raster and hybrid pipelines behind the
   `TemporalDenoiser` API, starting with AMD's FidelityFX shadow and reflection
   denoisers ported to WGSL. See
-  [Real-time (temporal) denoising](../guides/realtime-temporal-denoising.mdx). An
-  OIDN 3 temporal model is planned.
+  [Real-time (temporal) denoising](../guides/realtime-temporal-denoising.mdx). The
+  filters of Intel's OIDN 3 alpha, one of them temporal, are in `denoiser/oidn3`
+  (experimental). See [OIDN 3](../guides/oidn-3.mdx).
 - **three.js `WebGPURenderer` / TSL nodes** (`denoise()`, `ffxShadows()`,
   `ffxReflections()`) that share the renderer's `GPUDevice` and compose with
   `@pmndrs/upscaler` (FSR3). See [three.js & TSL](../guides/three-and-tsl.mdx).
@@ -56,9 +57,9 @@ ladder, albedo+normal toggle. For an interactive scene, see the
 - **Per-frame real-time denoising with the OIDN networks.** The OIDN models are
   single-frame, so running them every frame would flicker. For real-time shadows and
   reflections use the temporal FidelityFX denoisers (`denoiser/ffx`, see
-  [Real-time (temporal) denoising](../guides/realtime-temporal-denoising.mdx)); OIDN
-  doesn't ship temporal weights yet (upstream OIDN 3.x), and a temporal OIDN model is
-  planned.
+  [Real-time (temporal) denoising](../guides/realtime-temporal-denoising.mdx)); the
+  temporal filter of the OIDN 3 alpha is in [`denoiser/oidn3`](../guides/oidn-3.mdx)
+  (experimental, and slower than those).
 - **Non-WebGPU browsers.** v2 is a WebGPU-only rewrite with no fallback. If you need
   broader coverage, stay on `denoiser@0.0.11` (v1, TensorFlow.js-based — its WebGL2
   fallback covers non-WebGPU browsers) — see

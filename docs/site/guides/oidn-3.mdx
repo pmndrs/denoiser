@@ -1,0 +1,150 @@
+---
+title: OIDN 3 (experimental)
+description: "denoiser/oidn3: the spatial and temporal viewport denoisers of Intel's Open Image Denoise 3 alpha on WebGPU. Usage, inputs, default weights, measured speed and quality, and known limits."
+nav: 27.7
+---
+
+Open Image Denoise 3 is a new network, not an update of the OIDN 2 one behind `Denoiser`. It
+outputs filter kernels instead of a color, runs in 8-bit integers, and has a temporal version.
+`denoiser/oidn3` is our WGSL port of the two filters in Intel's alpha, with Intel's weights
+unchanged:
+
+| class | inputs | does |
+|---|---|---|
+| `Oidn3SpatialDenoiser` | color, albedo, normal | one frame in, one frame out |
+| `Oidn3TemporalDenoiser` | color, diffuse and specular albedo, normal, roughness, depth, motion | uses its own previous output, and can upscale 1x to 3x |
+
+> [!WARNING]
+> **Experimental.** Intel's release is an alpha and Intel says its API is not stable. The weights
+> and this entry's API can change in a minor release, so pin your version. `Denoiser` and the
+> other entries are not affected.
+
+## Which one do I want?
+
+- **A still image, or a preview that refines:** use `Denoiser` (OIDN 2). The spatial filter has
+  about the same quality.
+- **A sequence with depth and motion vectors:** the temporal filter. It is the reason to use OIDN 3.
+- **Shadows, reflections or GI at full frame rate in 1080p:** the
+  [FidelityFX](./realtime-temporal-denoising) or [realtime](./realtime-denoisers) denoisers. OIDN 3
+  is much slower, see [Speed](#speed).
+
+## Spatial
+
+```ts
+import { Oidn3SpatialDenoiser, oidn3RequiredLimits } from 'denoiser/oidn3';
+
+const adapter = await navigator.gpu.requestAdapter();
+const device = await adapter.requestDevice({ requiredLimits: oidn3RequiredLimits(adapter) });
+
+const denoiser = await Oidn3SpatialDenoiser.create(device);
+
+// GPUTextures. color: linear HDR. albedo: [0, 1]. normal: [-1, 1]. All three are required.
+const output = await denoiser.denoise({ color, albedo, normal });
+// output: rgba16float GPUTexture, linear, same size as the inputs
+```
+
+`create` takes your `GPUDevice`, so the inputs and the output stay on the GPU. The output texture
+belongs to the denoiser. Call `denoiser.dispose()` when you are done.
+
+## Temporal
+
+```ts
+import { Oidn3TemporalDenoiser } from 'denoiser/oidn3';
+
+const denoiser = await Oidn3TemporalDenoiser.create(device);
+
+// once per frame, in order
+const output = await denoiser.denoise({
+  color,           // noisy linear HDR, at render resolution
+  diffuseAlbedo,   // [0, 1]
+  specularAlbedo,  // [0, 1]
+  normal,          // [-1, 1]
+  roughness,       // [0, 1], red channel
+  depth,           // linear depth, red channel (or a depth buffer, see hwDepth)
+  motion,          // xy: to the previous position. z: depth then minus depth now
+  motionScale: [-0.5 * width, 0.5 * height], // turns motion.xy into input pixels (here: from NDC, +y up)
+  jitter: [jx, jy],                          // this frame's sub-pixel jitter, in input pixels
+  outputWidth: 2 * width,                    // optional, 1x to 3x
+  outputHeight: 2 * height,
+});
+```
+
+- **Motion** points backwards: `pixel + motion.xy * motionScale` is where that surface was in the
+  previous frame, in input pixels. `motion.z` is its depth in the previous frame minus its depth
+  now, in the units of `depth`. Leave z at 0 if you do not have it; fast depth changes then count
+  as disocclusions.
+- **Depth** is linear and positive (distance along the view axis). To pass a depth buffer, set
+  `hwDepth: { near, far, inverted }`. Use full float textures for depth and motion.
+- **Jitter** is the offset from a pixel's centre to where it was sampled, negated: if your
+  projection shifts the sample by (+0.25, 0) pixels, pass `[-0.25, 0]`. Upscaling needs jitter to
+  recover detail. At 1x it is optional.
+- **Camera cuts:** pass `resetHistory: true` on the first frame after a cut, or call `reset()`.
+  Changing the size also drops the history.
+- The output is anti-aliased, also at 1x.
+
+These conventions differ from [`TemporalDenoiser`](./realtime-temporal-denoising). The OIDN 3
+filter does not implement that interface yet.
+
+## Weights
+
+Without `weights`, each filter fetches its one file from jsDelivr, pinned to a tag:
+
+| filter | file | size |
+|---|---|---|
+| spatial | `rtvsd_col_alb_nrm_i8.tza` | 1.9 MB |
+| temporal | `rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza` | 1.8 MB |
+
+```
+https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas/<file>
+```
+
+In production, host the file yourself and pass its URL, or an `ArrayBuffer` you already have:
+
+```ts
+await Oidn3SpatialDenoiser.create(device, { weights: '/weights/rtvsd_col_alb_nrm_i8.tza' });
+await Oidn3TemporalDenoiser.create(device, { weights: arrayBuffer });
+```
+
+The files are Intel's, unmodified, under Apache 2.0. They are a newer version of the `.tza` format
+than the OIDN 2 weights, so the two sets are not interchangeable and `tzaUrl` does not apply here.
+
+## Speed
+
+Milliseconds per frame at the output size, in Chrome 159 on one machine: an NVIDIA RTX 3060 Laptop
+GPU (Windows, D3D12). The OIDN 2 columns are the WGSL runtime at fp16.
+
+| | OIDN 3 temporal | OIDN 3 temporal, 2x upscale | OIDN 3 spatial | OIDN 2 small | OIDN 2 | OIDN 2 large |
+|---|---:|---:|---:|---:|---:|---:|
+| 512x512 | 16.3 | 14.9 | 13.9 | 11.3 | 19.2 | 47.7 |
+| 1280x720 | 48.7 | 42.5 | 41.2 | 37.6 | 74.6 | 177.9 |
+| 1920x1080 | 116.1 | 106.2 | 101.0 | 108.4 | 213.3 | 521.1 |
+
+- The cost follows the **output** size. Upscaling 540p to 1080p costs about the same as denoising
+  1080p; what it saves is the rendering.
+- This laptop GPU slows down as it heats, so 1080p costs more than its pixel count suggests.
+- There are no Apple, AMD, Intel or phone timings yet.
+
+## Quality
+
+On seven path-traced sequences at 1 sample per pixel, against our real-time filters and OIDN 2, the
+temporal filter has the best FLIP on five and the best PSNR on six. It is as steady as our filters
+and follows a light switch in the same frame. The single-frame denoisers (OIDN 2 and OIDN 3 spatial)
+flicker 6 to 27 times more in still regions. It needs a few frames to get there: its first frame is
+about 1 dB behind OIDN 3 spatial.
+
+The numbers and the method are in the
+[report](https://github.com/pmndrs/denoiser/blob/main/docs/research/rt-denoiser/results/OIDN3-REPORT-2026-12-25.md).
+
+## Known limits
+
+- **Checked against a reference, not against native OIDN 3.** The alpha only runs on Intel Arc GPUs.
+  We compare with a NumPy version of the same math: the network's integer layers match bit for bit
+  on D3D12 and Vulkan (RTX 3060 laptop).
+- **Memory and size.** There is no tiling. Memory grows with the output, about 500 MB at 1080p.
+- **Device limits.** 1080p needs a storage buffer larger than WebGPU's default 128 MB. Create the
+  device with `oidn3RequiredLimits(adapter)`.
+- **All inputs are required.** There is no color-only mode.
+- **No final-frame or lightmap filter.** The alpha does not include them.
+- **Upscaling is measured on synthetic input only**, not on path-traced sequences.
+- **No three.js node yet.** Use the classes with
+  [`getDevice` and `getGPUTexture`](../reference/api#denoiserthree-helpers).

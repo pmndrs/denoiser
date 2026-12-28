@@ -34,24 +34,39 @@ any OIDN 3 work starts on it. Then run the exactness check
    - frame times on an M-series Mac, and the matrix kernel (`matrixConfig=f32.8.8.8`).
    - a phone, if one is at hand.
 2. **Fix what the Mac run finds.** Not exact on Metal is a fix inside the package.
-3. **Weights.** `denoiser/oidn3` has no default weights URL yet. The two files are 3.6 MB together.
-   Push them to `pmndrs/denoiser-weights` under a new tag, next to the OIDN 2 ones, then make that
-   URL the default.
+3. **Weights: code done, tag not pushed.** `weights` is optional: both filters default to
+   `https://cdn.jsdelivr.net/gh/pmndrs/denoiser-weights@models-v4/tzas/<file>`. **That tag does not
+   exist yet, so the default URL fails until it does.** Before merging:
+   - commit `rtvsd_col_alb_nrm_i8.tza` and `rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza` to `tzas/` in
+     `pmndrs/denoiser-weights`, as plain git blobs, not LFS. The licence is already there. Tag it
+     `models-v4`. Never move an existing tag.
+   - fetch both URLs and check the CORS header and the sha256:
+     `a0dc560f45f87058b53ec29e93d1a2ea6a36c150a1402788f332817a80ce0e4e` (rtvsd),
+     `24d1eb050a86b5b0c35ccdeb5b7c317297415ff6c1d3cab93650a979c5211b1f` (rtvtdu).
 4. **Label: decided.** 3.0.0 ships on Intel's alpha with `denoiser/oidn3` marked experimental
    (decided 2026-12-25). It does not wait for the beta (planned for 2027-02-01). The entry is
    separate, so a later weights change does not touch 2.x users.
-5. **Videos for the compare page.** 265 MB, not in git. Host them, or leave that page off the site.
+5. **Compare page: decided, left off the site** (2026-12-28). Its videos are 265 MB and not in git.
+   `oidn3-compare` stays `deployed: false` in `examples/_shared/examples.json` and runs locally.
+   Host the videos first if it is to be deployed later.
+6. **Live demo on the site.** `oidn3-live` also stays `deployed: false`: it has no `build` script yet
+   (work on `demo/oidn3-live`). When that is on `v3`, set `deployed: true`, give it a screenshot and
+   a public section, and run `node tools/build-site.mjs`.
 
 ## Release steps
 
 1. Merge `main` into `v3`. Run build, lint, tests and the exactness check on D3D12, Vulkan and Metal.
-2. On `v3`: set `packages/denoiser/package.json` to `3.0.0`, add OIDN 3 to the docs site
-   (`docs/site`), move the OIDN 3 line in `docs/status/ROADMAP.md` to done.
+   Not done for D3D12 and Metal on the release code. On a software Vulkan driver (Mesa lavapipe, no
+   GPU) the check passed on 2026-12-28 up to 1280x720; that does not replace the real runs.
+2. On `v3`: the version is `3.0.0` and OIDN 3 is on the docs site (`docs/site/guides/oidn-3.mdx`);
+   both are prepared on `feat/v3-release-prep`. Left: after the Mac run, move the OIDN 3 line in
+   `docs/status/ROADMAP.md` to done and add the Metal result to the docs.
 3. Optional dry run: run the Release workflow from `v3` with the dist-tag `next` and a version
    like `3.0.0-rc.0`, and install it in a clean project.
 4. Open the pull request `v3` into `main`. Merge when CI is green.
 5. Run the Release workflow on `main` with the dist-tag `latest`.
-6. Tag the commit, and check the examples site deployed with the two new pages.
+6. Tag the commit, and check that the docs site has the OIDN 3 page and the examples site deployed
+   (with `oidn3-live`, if it was ready).
 7. Delete `v3` and `feat/oidn3`.
 
 ## After 3.0

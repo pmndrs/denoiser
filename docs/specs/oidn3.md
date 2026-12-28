@@ -287,8 +287,12 @@ In short:
 - **Rounding.** `round(a * scale + bias)` is fused into one operation on Vulkan, which moved a
   few values by one to three codes. The kernels now round the product on its own (`prod` in
   shaders.ts), and D3D12 and Vulkan are both bit-identical to the reference. Metal is unchecked.
+  On 2026-12-28 the checks also passed on a software Vulkan driver (Mesa 25.2.8 lavapipe, dawn.node,
+  Linux): spatial at 512x512, 500x300 and 1280x720 with both kernels, temporal at 1x, 1.5x and 2x
+  over 8 frames, every integer tensor identical. 1080p did not run there: the driver's storage
+  buffer limit is 128 MB. This is a check of the arithmetic, not a stand-in for real GPUs.
 - **Memory.** No tiling, about 500 MB at 1080p. Upstream's alpha does not tile either.
-- **Hosting the weights.** They are vendored in `packages/denoiser-oidn3/tzas`. Putting them on
-  `pmndrs/denoiser-weights` is a decision for Dennis.
-- **A `denoiser/oidn3` entry** in the published package, once the above settles.
+- **Hosting the weights.** The default URL is the `models-v4` tag of `pmndrs/denoiser-weights`; its
+  status is in [the release plan](../status/v3-release-plan.md). A copy is in
+  `packages/denoiser-oidn3/tzas`.
 - **A check against native OIDN 3** on an Intel Arc GPU.
