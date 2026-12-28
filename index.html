@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Open Image Denoise 3 in the browser · live demo</title>
+    <meta name="description" content="Intel Open Image Denoise 3 (alpha) running live in the browser on WebGPU: a path tracer at one sample per pixel, denoised every frame." />
+    <meta name="theme-color" content="#0b0e14" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23141922'/%3E%3Ccircle cx='8' cy='8' r='4' fill='%2390cdf4'/%3E%3C/svg%3E" />
+    <style>
+      #stage {
+        position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; margin: 0 0 0.75rem;
+        border-radius: 10px; overflow: hidden; border: 1px solid var(--border, #232b3a); background: #05070a;
+        cursor: grab; touch-action: none;
+      }
+      #stage:active { cursor: grabbing; }
+      #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      .badge {
+        position: absolute; bottom: 10px; z-index: 2; padding: 4px 10px; border-radius: 6px;
+        background: rgba(11, 14, 20, 0.72); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none;
+      }
+      .badge:empty { display: none; }
+      #left-badge { left: 10px; color: #7ee787; }
+      #right-badge { right: 10px; color: #e6edf3; }
+      #status { color: var(--muted, #9aa7b8); font-size: 0.85rem; min-height: 1.3em; margin: 0 0 0.25rem; }
+      #problem { border-left-color: var(--dn-bad, #f28b82); }
+      #problem p { margin: 0.35rem 0 0; }
+      #problem .detail { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+      .failed .dn-panel, .failed #stage, .failed #status { display: none; }
+      .about { color: var(--muted, #9aa7b8); font-size: 0.85rem; max-width: 60rem; }
+    </style>
+    <script type="module" crossorigin src="./assets/index-CYwkOZ1p.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Ke2S-T0L.css">
+  </head>
+  <body>
+    <div class="dn-page">
+      <header class="dn-head">
+        <h1><span class="name">Open Image Denoise 3</span> · live in the browser</h1>
+        <p class="dn-lede">
+          A small path tracer draws this scene with <strong>one random sample per pixel</strong>, and a neural
+          network cleans up every frame on your GPU with WebGPU. Pick <strong>noisy</strong> to see what the network
+          is given. Drag the picture to look around.
+        </p>
+      </header>
+      <div id="problem" class="dn-note" role="alert" hidden></div>
+      <section class="dn-panel" aria-label="controls"></section>
+      <div id="stage">
+        <canvas id="canvas" width="640" height="360"></canvas>
+        <div id="left-badge" class="badge">starting…</div>
+        <div id="right-badge" class="badge"></div>
+      </div>
+      <p id="status">loading…</p>
+      <p class="about">
+        <strong>Experimental.</strong> This is a WebGPU port of the Intel Open Image Denoise 3 <em>alpha</em>, using
+        Intel's weights unchanged. It is not an Intel product. The spatial filter treats each frame alone; the
+        temporal one keeps its own history, so it is steady where the spatial one flickers.
+        Code: <a href="https://github.com/pmndrs/denoiser">pmndrs/denoiser</a>.
+      </p>
+    </div>
+  </body>
+</html>
